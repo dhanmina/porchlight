@@ -75,7 +75,7 @@ export function titles(list, again) {
               const byKey = e.detail === 0;
               if (by !== key) sortBy(list, key, false, again);
               else sortBy(list, back ? '' : key, !back, again);
-              if (byKey) document.querySelector(`.${list} [data-sort=${key}]`)?.focus();
+              if (byKey) document.querySelector(`.${list} [data-sort=${key}]`)?.focus({ preventScroll: true });
             },
           },
           name,

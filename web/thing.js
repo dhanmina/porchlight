@@ -107,6 +107,7 @@ export function thingPage(app, id, more) {
     };
     const field = graphs.contains(document.activeElement) && document.activeElement;
     if (field && field.matches('input') && !fresh) return; // do not draw over what you type
+    const place = scrollY;
     const label = field && field.dataset.key;
     graphs.replaceChildren(
       ...graphsAndEvents(
@@ -146,7 +147,9 @@ export function thingPage(app, id, more) {
           }),
       ),
     );
-    if (label) graphs.querySelector(`[data-key="${CSS.escape(label)}"]`)?.focus();
+    if (label) graphs.querySelector(`[data-key="${CSS.escape(label)}"]`)?.focus({ preventScroll: true });
+    // Safari may move the page when so much of it is new.
+    if (scrollY !== place) scrollTo(0, place);
   };
   const load = async (fresh) => {
     const mine = ++turn;
