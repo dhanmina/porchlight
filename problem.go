@@ -23,6 +23,7 @@ const (
 	isCert   = "cert"
 	isGraph  = "graph"
 	isGone   = "gone"
+	isBackup = "backup"
 )
 
 // Problem is one thing to fix. One problem is always one message.
@@ -36,6 +37,7 @@ type Problem struct {
 	End      int64    `json:"end,omitempty"`
 	Members  []string `json:"members,omitempty"` // names of what stopped with it
 	Why      string   `json:"why,omitempty"`
+	Details  []string `json:"details,omitempty"` // one line for each backup
 	Clue     string   `json:"clue,omitempty"`
 	Fix      string   `json:"fix,omitempty"`
 	Value    float64  `json:"value,omitempty"`
@@ -147,7 +149,7 @@ func (a *App) judgeDown(now time.Time) {
 		a.openProblem(p)
 	}
 	for _, p := range a.problems {
-		if _, ok := a.settings.thing(p.Thing); !ok && p.End == 0 && p.Kind != isBlind && p.Kind != isGraph {
+		if _, ok := a.settings.thing(p.Thing); !ok && p.End == 0 && p.Kind != isBlind && p.Kind != isGraph && p.Kind != isBackup {
 			p.Removed = true
 			a.endProblem(p, now)
 		}
@@ -306,15 +308,24 @@ func (a *App) judgeGraphs(now time.Time) {
 		if !g.Warn {
 			continue
 		}
-		for _, id := range g.Things {
+		for _, key := range g.Things {
+			id, drive, isDrive := strings.Cut(key, ":")
 			t, ok := a.settings.thing(id)
 			st := a.states[id]
 			if !ok || st == nil || !st.Known {
 				continue
 			}
-			alive[g.ID+id] = true
-			p := a.problem(id, isGraph, g.ID)
-			v := st.number(g.What)
+			name, graph, v := t.Name, g.ID, st.number(g.What)
+			if isDrive {
+				name, graph, v = "", g.ID+":"+drive, nil
+				for _, d := range st.Drives {
+					if d.ID == drive && !d.Gone {
+						name, v = t.Name+": "+d.Name, d.number(g.What)
+					}
+				}
+			}
+			alive[graph+id] = true
+			p := a.problem(id, isGraph, graph)
 			if v == nil || !st.FirstFail.IsZero() || st.Unknown || a.pausedBy(id, now) != "" {
 				continue
 			}
@@ -324,9 +335,9 @@ func (a *App) judgeGraphs(now time.Time) {
 				}
 				return v > g.Limit
 			}
-			key := id + " graph " + g.ID
+			key := id + " graph " + graph
 			if a.lasted(key, beyond(*v), 2*time.Minute, now) && p == nil {
-				a.openProblem(&Problem{Thing: id, Name: t.Name, Kind: isGraph, Graph: g.ID, Why: g.What, Side: g.Side, Start: a.over[key].Unix(), Value: *v, Limit: g.Limit})
+				a.openProblem(&Problem{Thing: id, Name: name, Kind: isGraph, Graph: graph, Why: g.What, Side: g.Side, Start: a.over[key].Unix(), Value: *v, Limit: g.Limit})
 			} else if p != nil && !beyond(*v) {
 				a.endProblem(p, now)
 			}
@@ -338,6 +349,16 @@ func (a *App) judgeGraphs(now time.Time) {
 			a.endProblem(p, now)
 		}
 	}
+}
+
+func (d Drive) number(what string) *float64 {
+	switch what {
+	case "disk":
+		return d.Disk
+	case "heat":
+		return d.Heat
+	}
+	return nil
 }
 
 func (s *State) number(what string) *float64 {
@@ -370,6 +391,8 @@ func (p *Problem) title(look Look) string {
 			return p.Name + " is working again"
 		case p.Kind == isGone:
 			return p.Name + " is back"
+		case p.Kind == isBackup:
+			return "The backups are fine again"
 		case p.Kind == isBlind:
 			return "Porchlight can see your network again"
 		case p.Kind == isSlow:
@@ -380,6 +403,12 @@ func (p *Problem) title(look Look) string {
 		return p.Name + " is fine again"
 	}
 	value := fmt.Sprintf("%.0f%%", p.Value)
+	if p.Kind == isBackup {
+		if len(p.Members) == 1 {
+			return p.Members[0] + " has no fresh backup"
+		}
+		return count(len(p.Members), "server") + " have no fresh backup"
+	}
 	switch p.Kind {
 	case isDown:
 		return p.Name + " is down"
@@ -420,6 +449,12 @@ func (p *Problem) lines(s Settings) []string {
 	}
 	if p.Allowed {
 		return []string{"You will not hear about it when it is off."}
+	}
+	if p.Kind == isBackup {
+		if p.End != 0 {
+			return nil
+		}
+		return p.Details
 	}
 	if p.End != 0 {
 		end := time.Unix(p.End, 0).In(zone)

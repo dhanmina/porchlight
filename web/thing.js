@@ -14,6 +14,7 @@ import {
   scriptCommand,
   kept,
   keepHere,
+  lighter,
   sure,
   toHeat,
   fromHeat,
@@ -157,7 +158,7 @@ export function thingPage(app, id, more) {
   page.fresh = () => {
     showStatus();
     // New numbers came: move the graphs, but not while someone points at them.
-    if (app.state.checked !== checked && !graphs.querySelector('.pointing')) {
+    if (app.state.checked !== checked && !graphs.querySelector('.pointing, .legend button:hover')) {
       checked = app.state.checked;
       load();
     }
@@ -173,6 +174,7 @@ export function thingPage(app, id, more) {
       uptime: 0,
       drives: 0,
       fullest: 0,
+      hottest: 0,
     });
     if (now === was || el.querySelector('.popup:not([hidden])')) return;
     was = now;
@@ -205,7 +207,8 @@ function howLong(state, t) {
     return big(till) + '.';
   }
   if (t.status !== 'working') return why;
-  if (t.uptime) return `On for ${span(t.uptime)}.`;
+  const backup = t.backup ? ` Last backup ${moment(t.backup)}.` : '';
+  if (t.uptime) return `On for ${span(t.uptime)}.${backup}`;
   if (t.since === Math.max(t.added, t.cleared || 0)) return `No problems so far, in ${span(state.now - t.since)}.`;
   return `No problems for ${span(state.now - t.since)}.`;
 }
@@ -252,6 +255,71 @@ function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, r
   );
 }
 
+// The heat of the CPU and of every drive in one graph. Point at a name, and the others fade.
+function heatCard(lines, t, data, range) {
+  const chart = s('svg', { class: 'chart' });
+  const count = lines[0].values.length;
+  let at = null;
+  let only = null;
+  lines.forEach((l, i) => {
+    l.color = `var(--c${i + 1})`;
+    l.shown = h('b', {}, heat(l.now));
+  });
+  const when = h('b', {}, 'Now');
+  const paint = () => {
+    when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
+    for (const l of lines) l.shown.textContent = heat(at === null ? l.now : l.values[at]);
+    draw(chart, {
+      lines,
+      what: 'heat',
+      end: data.end,
+      step: data.step,
+      height: 220,
+      filled: true,
+      downs: data.outages,
+      only,
+      at,
+      label: `Temperature for the last ${range}. ${lines.map((l) => `${l.name} ${heat(l.now)}`).join(', ')}`,
+    });
+  };
+  const point = (e) => {
+    at = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    chart.classList.add('pointing');
+    paint();
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', () => {
+    at = null;
+    chart.classList.remove('pointing');
+    paint();
+  });
+  const { props } = lighter((id) => {
+    only = id;
+    paint();
+  });
+  requestAnimationFrame(paint);
+  return h(
+    'div',
+    { class: 'graph' },
+    h('div', { class: 'graph-top' }, h('span', {}, 'Temperature'), when),
+    chart,
+    h(
+      'div',
+      { class: 'legend' },
+      lines.map((l) =>
+        h(
+          'button',
+          { type: 'button', style: '--mine: ' + l.color, ...props(l.id) },
+          h('i'),
+          h('span', {}, l.name),
+          l.shown,
+        ),
+      ),
+    ),
+  );
+}
+
 function graphsAndEvents(t, data, range, pick, drives) {
   const now = {
     cpu: percent(t.cpu),
@@ -274,6 +342,15 @@ function graphsAndEvents(t, data, range, pick, drives) {
         height: what === 'time' ? 260 : 170,
       }),
     );
+  const hot = (t.drives || []).filter((d) => !d.gone && data.drives?.[d.id]?.heat);
+  if (hot.length) {
+    const lines = [
+      data.graphs.heat && { id: 'cpu', name: 'CPU', now: t.heat, values: data.graphs.heat },
+      ...hot.map((d) => ({ id: d.id, name: d.name, now: d.heat, values: data.drives[d.id].heat })),
+    ].filter(Boolean);
+    if (data.graphs.heat) cards.pop(); // the CPU is one of the lines now
+    cards.push(heatCard(lines.slice(0, 8), t, data, range));
+  }
   const events = [
     ...data.outages.map((o) => ({
       t: o.start,

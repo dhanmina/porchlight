@@ -22,6 +22,9 @@ type ThingView struct {
 	DownFor    int64    `json:"downFor"`
 	PausedBy   string   `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
 	PausedTill int64    `json:"pausedTill,omitempty"`
+	Hottest    *float64 `json:"hottest"`             // the hottest drive
+	Hot        []string `json:"hot,omitempty"`       // "cpu" or "drive" when it is above its limit
+	Backup     int64    `json:"backup,omitempty"`    // last good backup
 	Fullest    *float64 `json:"fullest"`             // percent of the fullest drive
 	OldScript  bool     `json:"oldScript,omitempty"` // its script cannot see drives yet
 	At         []string `json:"at,omitempty"`        // its addresses
@@ -62,6 +65,23 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 	}
 	v.Since = t.since()
 	v.Fullest = fullest(v.Disk, v.Drives)
+	if v.Heat != nil && *v.Heat > float64(or(t.Own.Heat, a.settings.Alerts.Heat)) {
+		v.Hot = append(v.Hot, "cpu")
+	}
+	for _, d := range v.Drives {
+		if d.Heat == nil || d.Gone {
+			continue
+		}
+		if v.Hottest == nil || *d.Heat > *v.Hottest {
+			v.Hottest = d.Heat
+		}
+		if *d.Heat > a.settings.driveHeat(t, d) && !slices.Contains(v.Hot, "drive") {
+			v.Hot = append(v.Hot, "drive")
+		}
+	}
+	if t.Kind == KindProxmox {
+		v.Backup = a.backups.Good[t.Address]
+	}
 	report := a.reports[t.ID]
 	v.OldScript = t.isHost() && !report.Waiting && now.Sub(report.At) < 5*time.Minute && report.Script < 2
 	for i, o := range outages {
@@ -118,6 +138,10 @@ func (a *App) view() (any, error) {
 		}
 		return cmp.Or(cmp.Compare(rank(x), rank(y)), cmp.Compare(x.Start, y.Start))
 	})
+	lately, err := a.lately(now)
+	if err != nil {
+		return nil, err
+	}
 	settings := copyOf(a.settings)
 	settings.Things = nil
 	copies := listCopies(a.store.dir)
@@ -129,7 +153,7 @@ func (a *App) view() (any, error) {
 		"now": now.Unix(), "checked": a.checked.Unix(), "version": version,
 		"things": things, "problems": problems, "settings": settings,
 		"telegram": map[string]any{"connected": a.secrets.Telegram != "" && settings.Telegram.Chat != 0, "last": a.telegram.Last, "error": a.telegram.Error},
-		"links":    a.links(), "fresh": a.newGuests(),
+		"links":    a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
 		"proxmox": a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last,
 	}, nil
 }
@@ -246,14 +270,15 @@ func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	lines, downs := map[string][]*float64{}, map[string][]Outage{}
 	for _, id := range ids {
-		if _, ok := a.settings.thing(id); !ok {
+		thing, _, _ := strings.Cut(id, ":") // after it, a drive
+		if _, ok := a.settings.thing(thing); !ok {
 			continue
 		}
 		var err error
 		if lines[id], err = a.store.line(id, what, span, now); err != nil {
 			return nil, err
 		}
-		if downs[id], err = a.store.outages(id, now.Add(-span.Length)); err != nil {
+		if downs[id], err = a.store.outages(thing, now.Add(-span.Length)); err != nil {
 			return nil, err
 		}
 	}

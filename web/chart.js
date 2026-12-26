@@ -1,5 +1,5 @@
 // Draws the graphs. Every line is a list of values, where null means "no answer".
-import { s, say, clock, day, moment } from './ui.js';
+import { s, say, clock, day, moment, hourName } from './ui.js';
 
 const LEFT = 48;
 const RIGHT = 8;
@@ -9,7 +9,30 @@ export function niceTop(what, lists) {
   if (what !== 'time' && what !== 'heat') return 100;
   const most = Math.max(...lists.flat().filter((v) => v !== null), what === 'heat' ? 60 : 20) * 1.1;
   const size = 10 ** Math.floor(Math.log10(most));
-  return [1, 2, 3, 4, 5, 6, 8, 10].map((n) => n * size).find((n) => n >= most);
+  // These can all be cut in four without a broken number.
+  return [1.2, 1.6, 2, 2.4, 2.8, 3.2, 4, 6, 8, 10].map((n) => Math.round(n * size)).find((n) => n >= most);
+}
+
+// Round times for the bottom: every 10 minutes, every 3 hours, every day.
+const MINUTES = [1, 2, 5, 10, 15, 20, 30, 60, 120, 180, 240, 360, 720];
+function times(start, end, room) {
+  const seconds = end - start;
+  const fits = (every, least) => (every / seconds) * room >= least;
+  const every = MINUTES.map((m) => m * 60).find((e) => fits(e, room < 420 ? (e < 3600 ? 72 : 56) : 80));
+  const first = new Date(start * 1000);
+  first.setHours(0, 0, 0, 0);
+  const out = [];
+  if (every && seconds < 172800) {
+    for (let t = first / 1000; t < end; t += every) {
+      if (t >= start) out.push([t, every < 3600 ? clock(t) : hourName(new Date(t * 1000).getHours())]);
+    }
+    return out;
+  }
+  const days = [1, 2, 5, 7, 14].find((d) => fits(d * 86400, room < 420 ? 56 : 80)) || 30;
+  const last = new Date(end * 1000);
+  last.setHours(0, 0, 0, 0);
+  for (; last / 1000 >= start; last.setDate(last.getDate() - days)) out.unshift([last / 1000, day(last / 1000)]);
+  return out;
 }
 
 function path(values, x, y) {
@@ -67,9 +90,11 @@ export function draw(svg, data) {
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', label || '');
     const parts = [];
+    const ticks = [];
+    const fills = []; // under the light lines
     const faded = (l) => data.only && l.id !== data.only;
-    for (const share of plain ? [0] : [0, 0.5, 1]) {
-      parts.push(s('path', { d: `M${left} ${y(most * share)}H${width - right}`, stroke: 'var(--line)' }));
+    for (const share of plain ? [0] : [0, 0.25, 0.5, 0.75, 1]) {
+      parts.push(s('path', { d: `M${left} ${y(most * share)}H${width - right}`, stroke: 'var(--grid)' }));
       if (!plain)
         parts.push(s('text', { x: 0, y: y(most * share) + 4 }, say(what, most * share).replace('under 1 ms', '0 ms')));
     }
@@ -99,7 +124,8 @@ export function draw(svg, data) {
       }
     }
     for (const l of lines) {
-      if (filled) parts.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
+      if (filled && lines.length === 1)
+        fills.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
       parts.push(
         s('path', {
           d: path(l.values, x, y),
@@ -122,12 +148,16 @@ export function draw(svg, data) {
         }),
       );
     if (!plain) {
-      const marks = width < 560 ? 3 : 5;
-      for (let i = 0; i < marks; i++) {
-        const n = Math.round((i / marks) * (count - 1));
-        const t = start + (n + 1) * step;
-        parts.push(s('text', { x: x(n), y: height - 6 }, count * step > 172800 ? day(t) : clock(t)));
+      const until = Math.min(end, Date.now() / 1000);
+      const place = (t) => left + ((t - start - step) / (until - start - step)) * (width - left - right);
+      for (const [t, words] of times(start, until, width - left - right)) {
+        const at = place(t);
+        if (at < left || at > width - right) continue;
+        ticks.push(s('path', { d: `M${at.toFixed(1)} ${top}V${floor}`, stroke: 'var(--grid)' }));
+        const half = words.length * 3.6;
+        if (at + half < width - 44) parts.push(s('text', { x: at, y: height - 6, 'text-anchor': 'middle' }, words));
       }
+      parts.push(s('text', { x: width, y: height - 6, 'text-anchor': 'end' }, 'Now'));
     }
     // The moment you look at is a dot on each line. No data, no dot.
     const here = at === undefined || at === null ? [] : lines.filter((l) => (l.values[at] ?? null) !== null);
@@ -138,7 +168,7 @@ export function draw(svg, data) {
       const dot = { cx: x(at), cy: y(l.values[at]), r: 5, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 };
       parts.push(s('circle', { ...dot, opacity: faded(l) ? 0.15 : 1 }));
     }
-    svg.replaceChildren(...parts);
+    svg.replaceChildren(...fills, ...ticks, ...parts);
     svg.at = (px) => Math.max(0, Math.min(count - 1, Math.round(((px - left) / (width - left - right)) * (count - 1))));
     svg.edges = { left, right };
   };

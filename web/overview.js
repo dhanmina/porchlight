@@ -7,6 +7,10 @@ import {
   percent,
   ms,
   span,
+  heat,
+  day,
+  moment,
+  clock,
   pauseButton,
   pausedWords,
   isForever,
@@ -30,7 +34,17 @@ export function overviewPage(app) {
   const paint = () => {
     const s = app.state;
     // Draw again only when something changed, so nothing jumps under your finger.
-    const now = JSON.stringify([s.things, s.problems, s.telegram, s.links, s.fresh, s.settings.paused, app.lost]);
+    const now = JSON.stringify([
+      s.things,
+      s.problems,
+      s.telegram,
+      s.links,
+      s.fresh,
+      s.unsaved,
+      s.lately,
+      s.settings,
+      app.lost,
+    ]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
       const [first, rest] = build(app, again);
@@ -74,7 +88,7 @@ function underTitle(app) {
     ];
   }
   if (!p) return [s.problems.length ? '' : 'Checked just now', false];
-  if (p.kind === 'cert') return ['', false];
+  if (p.kind === 'cert' || p.kind === 'backup') return ['', false];
   return [`For ${span(now - p.start)}. ${p.why && p.kind === 'down' ? p.why : ''}`.trim(), false];
 }
 
@@ -300,6 +314,7 @@ function build(app, again) {
     pauses(app),
     notice(s),
     freshGuests(app),
+    unsaved(app),
     links(app),
   ];
   const rest = [
@@ -335,6 +350,7 @@ function build(app, again) {
       ),
     !seen.length &&
       h('p', { class: 'card soft' }, search.text ? `Nothing is called “${search.text}”.` : 'Nothing here.'),
+    s.settings.overview.lately && s.lately.length > 0 && !search.text && search.show === 'all' && lately(s),
     away > 0 &&
       h(
         'p',
@@ -370,6 +386,66 @@ function pauses(app) {
           h('small', {}, `No messages ${pausedWords(p.till)}`),
         ),
         pauseButton(p.id, p.till, app.refresh),
+      ),
+    ),
+  );
+}
+
+// The last things that happened, so you know what went on while you slept.
+function lately(s) {
+  const today = day(s.now);
+  const yesterday = day(s.now - 86400);
+  const when = (t) =>
+    day(t) === today ? 'Today, ' + clock(t) : day(t) === yesterday ? 'Yesterday, ' + clock(t) : moment(t);
+  const line = (e) => [h('span', {}, e.text), h('span', {}, when(e.t))];
+  return [
+    h('h2', { class: 'section' }, 'Lately'),
+    h(
+      'div',
+      { class: 'card rows' },
+      s.lately.map((e) =>
+        e.thing
+          ? h('a', { class: 'event', href: '/thing/' + e.thing }, line(e))
+          : h('div', { class: 'event' }, line(e)),
+      ),
+    ),
+  ];
+}
+
+// These are in no backup job. It only asks people who have backup jobs.
+function unsaved(app) {
+  const list = app.state.unsaved
+    .map((u) => ({ ...u, name: app.state.things.find((t) => t.id === u.thing)?.name }))
+    .filter((u) => u.name);
+  if (!list.length) return null;
+  const names = list.map((u) => u.name);
+  const all = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
+  const last =
+    list.length > 1
+      ? ''
+      : list[0].last
+        ? `Its last backup is from ${moment(list[0].last)}. `
+        : 'It has no backup from the last month. ';
+  return h(
+    'div',
+    { class: 'card rows offers' },
+    h(
+      'div',
+      { class: 'choice' },
+      h(
+        'span',
+        { class: 'words' },
+        h('span', { class: 'strong' }, `${all} ${names.length > 1 ? 'are' : 'is'} in no backup job`),
+        h(
+          'small',
+          {},
+          last + 'Add it in Proxmox: Datacenter, then Backup.'.replace('it', names.length > 1 ? 'them' : 'it'),
+        ),
+      ),
+      h(
+        'button',
+        { class: 'button', onclick: press(app, () => ask('POST', 'no', { backup: list.map((u) => u.thing) })) },
+        'That is okay',
       ),
     ),
   );
@@ -551,12 +627,13 @@ function problemCard(app, p, named) {
   );
 }
 
-function meter(value, limit) {
+function meter(value, limit, hot, tooHot) {
   if (value === null) return h('span', { class: 'wide soft' }, '–');
   return h(
     'span',
     { class: 'wide' },
     percent(value),
+    hot !== null && hot !== undefined && h('span', { class: 'degrees' + (tooHot ? ' bad' : '') }, heat(hot)),
     h(
       'div',
       { class: 'meter' },
@@ -572,13 +649,16 @@ const chip = (t) => {
 
 function serverRow(s, t) {
   const a = s.settings.alerts;
+  const show = s.settings.overview.heat;
+  const [cpuHeat, driveHeat] = show ? [t.heat, t.hottest] : [null, null];
+  const tooHot = (what) => (t.hot || []).includes(what);
   const short = [
-    ['CPU', t.cpu],
+    ['CPU', t.cpu, cpuHeat],
     ['memory', t.memory],
-    ['disk', t.fullest],
+    ['disk', t.fullest, driveHeat],
   ]
     .filter(([, v]) => v !== null)
-    .map(([n, v]) => n + ' ' + percent(v))
+    .map(([n, v, hot]) => n + ' ' + percent(v) + (hot ? ' ' + heat(hot) : ''))
     .join(', ');
   return h(
     'a',
@@ -591,9 +671,9 @@ function serverRow(s, t) {
       h('span', { class: 'short' }, short || (t.status === 'off' ? t.about : t.why || t.about)),
     ),
     chip(t),
-    meter(t.cpu, 101),
+    meter(t.cpu, 101, cpuHeat, tooHot('cpu')),
     meter(t.memory, t.own.memory ?? a.memory),
-    meter(t.fullest, t.own.disk ?? a.disk),
+    meter(t.fullest, t.own.disk ?? a.disk, driveHeat, tooHot('drive')),
     chevron(),
   );
 }

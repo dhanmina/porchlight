@@ -74,7 +74,14 @@ type Alerts struct {
 	CPUFor   int  `json:"cpuFor"` // minutes above 90%, 0 is off
 	Slow     bool `json:"slow"`
 	Cert     bool `json:"cert"`
+	Backup   int  `json:"backup"` // days a backup may be old, 0 is off
 	Remind   int  `json:"remind"` // minutes, 0 is off. 60 is once, longer repeats.
+}
+
+// Overview is what the first page shows beside the lists.
+type Overview struct {
+	Heat   bool `json:"heat"`
+	Lately bool `json:"lately"`
 }
 
 type QuietHours struct {
@@ -124,9 +131,11 @@ type Settings struct {
 	Graphs   []Graph          `json:"graphs"`
 	Proxmox  ProxmoxLink      `json:"proxmox"`
 	Telegram TelegramLink     `json:"telegram"`
-	Paused   map[string]int64 `json:"paused"` // thing, or "" for everything: no messages until then
-	Seen     []string         `json:"seen"`   // what Proxmox had when the owner last looked
-	NoLink   []string         `json:"noLink"` // do not ask again what these run on
+	Paused   map[string]int64 `json:"paused"`   // thing, or "" for everything: no messages until then
+	Seen     []string         `json:"seen"`     // what Proxmox had when the owner last looked
+	NoLink   []string         `json:"noLink"`   // do not ask again what these run on
+	NoBackup []string         `json:"noBackup"` // these need no backup
+	Overview Overview         `json:"overview"`
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -140,15 +149,16 @@ type Secrets struct {
 
 func normalSettings() Settings {
 	return Settings{
-		Things: []Thing{{ID: internetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
-		Alerts: Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Remind: 60},
-		Quiet:  QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
-		Look:   Look{Theme: "auto", Clock: "auto", Heat: "c"},
-		Often:  20,
-		Keep:   365,
-		Zone:   "UTC",
-		Graphs: []Graph{},
-		Paused: map[string]int64{},
+		Things:   []Thing{{ID: internetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
+		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Backup: 8, Remind: 60},
+		Quiet:    QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
+		Look:     Look{Theme: "auto", Clock: "auto", Heat: "c"},
+		Often:    20,
+		Keep:     365,
+		Zone:     "UTC",
+		Graphs:   []Graph{},
+		Paused:   map[string]int64{},
+		Overview: Overview{Heat: true, Lately: true},
 	}
 }
 
@@ -221,6 +231,9 @@ func (s *Settings) check() error {
 		if v < 1 || v > 150 {
 			return errors.New("That temperature is too far off.")
 		}
+	}
+	if s.Alerts.Backup < 0 || s.Alerts.Backup > 365 {
+		return errors.New("A backup can be up to a year old.")
 	}
 	if s.Quiet.From < 0 || s.Quiet.From > 23 || s.Quiet.Until < 0 || s.Quiet.Until > 23 {
 		return errors.New("Quiet hours need an hour from 0 to 23.")

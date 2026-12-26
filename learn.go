@@ -61,6 +61,7 @@ func (a *App) study(ctx context.Context) {
 		}
 		a.learnAddresses(ctx)
 		a.learnPast(ctx, tried)
+		a.readBackups(ctx, time.Now())
 	}
 }
 

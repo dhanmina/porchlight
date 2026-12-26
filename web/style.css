@@ -22,6 +22,7 @@
   --ink: #1a1f1d;
   --soft: #56615c;
   --line: #e6eae8;
+  --grid: rgb(20 50 38 / 0.11);
   --press: #e7ecea;
   --press-more: #dbe2df;
   --edge: #8b9892;
@@ -51,6 +52,7 @@
   --ink: #eef2f0;
   --soft: #a7b3ad;
   --line: #2c3532;
+  --grid: rgb(225 245 235 / 0.1);
   --press: #2a322f;
   --press-more: #36403c;
   --edge: #6b7a73;
@@ -1142,6 +1144,50 @@ dialog .buttons {
 .sort:focus-within {
   outline: 3px solid #2f6fe0;
   border-radius: 8px;
+}
+
+/* The names under a graph with many lines. */
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 24px;
+  margin-top: 6px;
+}
+.legend button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.legend i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--mine);
+}
+.legend b {
+  font-weight: 600;
+}
+.degrees {
+  margin-left: 8px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.degrees.bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+a.event {
+  text-decoration: none;
 }
 
 /* The drives of a server. */

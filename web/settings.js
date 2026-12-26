@@ -36,12 +36,19 @@ const NORMAL = {
   cpuFor: 0,
   slow: true,
   cert: true,
+  backup: 8,
   remind: 60,
 };
 const CPU = [
   [0, 'Never tell me'],
   [10, 'For 10 minutes'],
   [60, 'For 1 hour'],
+];
+const BACKUP = [
+  [0, 'Never tell me'],
+  [2, '2 days'],
+  [8, '8 days'],
+  [32, '32 days'],
 ];
 const REMIND = [
   [0, 'Never'],
@@ -168,6 +175,7 @@ const PARTS = {
         () => 'on',
         toggle('A certificate stops working soon', a.cert, change('cert')),
       ),
+      app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'From your backup jobs in Proxmox'),
       list('remind', 'Remind me if it is still down', REMIND),
     ];
   },
@@ -220,6 +228,12 @@ const PARTS = {
   },
 
   overview(app, save, again, say) {
+    const part = (key, name, help) =>
+      choice({
+        name,
+        help,
+        field: toggle(name, app.state.settings.overview[key], (v, f) => save({ overview: { [key]: v } }, f)),
+      });
     const group = (title, things) => {
       if (!things.length) return null;
       const list = h(
@@ -262,6 +276,14 @@ const PARTS = {
       group(
         'Websites and services',
         app.state.things.filter((t) => !t.server),
+      ),
+      h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, 'Also show'),
+      h(
+        'div',
+        {},
+        app.state.things.some((t) => t.host) &&
+          part('heat', 'Temperature', 'Beside CPU and Disk, for servers that have it'),
+        part('lately', 'Lately', 'The last five things that happened'),
       ),
     ];
   },

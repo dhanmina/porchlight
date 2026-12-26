@@ -469,7 +469,11 @@ func (s *Store) saveProblem(p *Problem) error {
 }
 
 func (s *Store) openProblems() ([]*Problem, error) {
-	rows, err := s.db.Query("SELECT id, data FROM problem WHERE open")
+	return s.readProblems("SELECT id, data FROM problem WHERE open")
+}
+
+func (s *Store) readProblems(query string) ([]*Problem, error) {
+	rows, err := s.db.Query(query)
 	if err != nil {
 		return nil, err
 	}
@@ -516,6 +520,29 @@ func (s *Store) forget(thing string) error {
 		}
 	}
 	return nil
+}
+
+// pastProblems gives the newest problems that are over.
+func (s *Store) pastProblems() ([]*Problem, error) {
+	return s.readProblems("SELECT id, data FROM problem WHERE NOT open ORDER BY id DESC LIMIT 40")
+}
+
+// restarts gives what restarted since then, newest first.
+func (s *Store) restarts(since int64) ([]Event, error) {
+	rows, err := s.db.Query("SELECT t, thing FROM note WHERE text = 'Restarted' AND t >= ? ORDER BY t DESC LIMIT 100", since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		if err := rows.Scan(&e.T, &e.Thing); err != nil {
+			return nil, err
+		}
+		out = append(out, e)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) drives(thing string) ([]Drive, error) {

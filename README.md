@@ -14,6 +14,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
 - **Every drive has its own row.** How full it is, how hot it is, and a message when it is gone.
+- **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
 - **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
 ![Making a graph, and one server opened on a phone](docs/graphs.png)

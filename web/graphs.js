@@ -1,4 +1,4 @@
-import { h, s, icon, ask, WHAT, big, say, toHeat, fromHeat, heatUnit } from './ui.js';
+import { h, s, icon, ask, WHAT, big, say, toHeat, fromHeat, heatUnit, lighter } from './ui.js';
 import { draw, timeAt, niceTop, secondsAt, missing } from './chart.js';
 
 const MOST = 8;
@@ -8,8 +8,16 @@ const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
 
 export function graphsPage(app) {
   const el = h('div');
+  // A host also has its drives, each with its own line. "pve:1234" is a drive of pve.
   const things = (what) =>
-    app.state.things.filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)));
+    app.state.things
+      .filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)))
+      .flatMap((t) => [
+        what === 'heat' ? { ...t, name: t.name + ' CPU' } : t,
+        ...(t.drives || [])
+          .filter((d) => !d.gone && d[what] != null)
+          .map((d) => ({ id: t.id + ':' + d.id, name: t.name + ': ' + d.name, status: t.status })),
+      ]);
   const kinds = Object.keys(WHAT).filter((w) => things(w).length);
   const fresh = (what) => ({
     what,
@@ -21,7 +29,12 @@ export function graphsPage(app) {
     side: 'above',
     limit: START[what],
   });
-  const nameOf = (id) => app.state.things.find((t) => t.id === id)?.name ?? 'Removed';
+  const nameOf = (id, kind = g.what) => {
+    const [thing, drive] = id.split(':');
+    const t = app.state.things.find((x) => x.id === thing);
+    if (!t || !drive) return t ? t.name + (kind === 'heat' ? ' CPU' : '') : 'Removed';
+    return t.name + ': ' + (t.drives?.find((d) => d.id === drive)?.name ?? 'a drive');
+  };
   let g = fresh(kinds[0]);
   let data = null;
   let at = null; // null is the newest moment
@@ -169,33 +182,10 @@ export function graphsPage(app) {
     return COLORS[slots.indexOf(id)];
   };
 
-  // Point at a name, or hold it on a phone, and the other lines fade.
-  let held = false;
-  const standOut = (id) => {
-    let timer;
-    const light = (next) => {
-      clearTimeout(timer);
-      only = next;
-      paint();
-    };
-    return {
-      onpointerenter: (e) => e.pointerType === 'mouse' && light(id),
-      onpointerleave: () => light(null),
-      onpointerdown: (e) => {
-        held = false;
-        if (e.pointerType === 'mouse') return;
-        timer = setTimeout(() => {
-          held = true;
-          light(id);
-        }, 350);
-      },
-      onpointerup: () => light(held || only === null ? null : only),
-      onpointercancel: () => light(null),
-      oncontextmenu: (e) => e.preventDefault(),
-      onfocus: (e) => e.target.matches(':focus-visible') && light(id),
-      onblur: () => light(null),
-    };
-  };
+  const { props: standOut, isHeld } = lighter((id) => {
+    only = id;
+    paint();
+  });
 
   async function show() {
     what.value = g.what;
@@ -224,7 +214,7 @@ export function graphsPage(app) {
             style: on ? '--mine: ' + color(t.id) : '',
             ...(on && standOut(t.id)),
             onclick: () => {
-              if (held) return;
+              if (isHeld()) return;
               only = null;
               if (on && g.things.length === 1) return;
               g.things = on ? g.things.filter((x) => x !== t.id) : [...g.things, t.id];
@@ -256,7 +246,7 @@ export function graphsPage(app) {
 
   const valueOf = (l, i, count) => {
     if (l.values[i] !== null) return say(g.what, l.values[i]);
-    const thing = app.state.things.find((t) => t.id === l.id);
+    const thing = app.state.things.find((t) => t.id === l.id.split(':')[0]);
     if (thing?.status === 'off') return 'off';
     return missing(secondsAt(i, count, data.end, data.step), thing?.added ?? 0, data.downs[l.id]);
   };
@@ -369,7 +359,7 @@ export function graphsPage(app) {
           'div',
           { class: 'card' },
           h('div', { class: 'strong' }, `${big(WHAT[k.what])}, last ${k.range}`),
-          h('div', { class: 'small soft' }, k.things.map(nameOf).join(', ')),
+          h('div', { class: 'small soft' }, k.things.map((id) => nameOf(id, k.what)).join(', ')),
           small,
           k.warn && h('div', { class: 'small soft gap' }, `Tells you when it goes ${k.side} ${say(k.what, k.limit)}`),
           h(

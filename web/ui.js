@@ -157,6 +157,38 @@ export const usedOf = (used, total) => bytes(used) + ' of ' + bytes(total) + ' u
 export const WHAT = { memory: 'memory', cpu: 'CPU', disk: 'disk', heat: 'temperature', time: 'answer time' };
 export const big = (text) => text[0].toUpperCase() + text.slice(1);
 
+// Point at a name, or hold it on a phone, and the other lines fade.
+export function lighter(light) {
+  let held = false;
+  let on = null;
+  const props = (id) => {
+    let timer;
+    const set = (next) => {
+      clearTimeout(timer);
+      on = next;
+      light(next);
+    };
+    return {
+      onpointerenter: (e) => e.pointerType === 'mouse' && set(id),
+      onpointerleave: () => set(null),
+      onpointerdown: (e) => {
+        held = false;
+        if (e.pointerType === 'mouse') return;
+        timer = setTimeout(() => {
+          held = true;
+          set(id);
+        }, 350);
+      },
+      onpointerup: () => set(held || on === null ? null : on),
+      onpointercancel: () => set(null),
+      oncontextmenu: (e) => e.preventDefault(),
+      onfocus: (e) => e.target.matches(':focus-visible') && set(id),
+      onblur: () => set(null),
+    };
+  };
+  return { props, isHeld: () => held };
+}
+
 export const STATUS = {
   working: ['Working', 'good fine'],
   down: ['Down', 'bad'],

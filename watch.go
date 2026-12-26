@@ -23,7 +23,8 @@ type App struct {
 	checked  time.Time
 	copied   string // day of the last nightly copy
 	telegram TelegramState
-	guests   []Guest             // what Proxmox had the last time
+	guests   []Guest // what Proxmox had the last time
+	backups  Backups
 	ips      map[string][]string // server, its addresses
 	names    map[string]string   // name of a host, its address
 
@@ -289,6 +290,7 @@ func (a *App) judge(results map[string]Result, now time.Time) {
 	a.judgeDown(now)
 	a.judgeNumbers(now)
 	a.judgeGraphs(now)
+	a.judgeBackups(now)
 }
 
 // applyPauses forgets every failure of what is paused. When the pause is over,

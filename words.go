@@ -36,6 +36,8 @@ func clockWords(t time.Time, look Look) string {
 	return t.Format("3:04 PM")
 }
 
+func dayWords(t time.Time, look Look) string { return t.Format("Jan 2") + ", " + clockWords(t, look) }
+
 func heatWords(c float64, look Look) string {
 	if look.Heat == "f" {
 		return fmt.Sprintf("%.0f °F", c*9/5+32)

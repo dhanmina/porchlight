@@ -155,8 +155,9 @@ func (a *App) removeThing(w http.ResponseWriter, r *http.Request) (any, error) {
 		s.Things = slices.DeleteFunc(s.Things, func(t Thing) bool { return t.ID == id })
 		s.Quiet.Loud = slices.DeleteFunc(s.Quiet.Loud, func(x string) bool { return x == id })
 		for i := range s.Graphs {
-			s.Graphs[i].Things = slices.DeleteFunc(s.Graphs[i].Things, func(x string) bool { return x == id })
+			s.Graphs[i].Things = slices.DeleteFunc(s.Graphs[i].Things, func(x string) bool { return x == id || strings.HasPrefix(x, id+":") })
 		}
+		s.NoBackup = slices.DeleteFunc(s.NoBackup, func(x string) bool { return x == id })
 		s.Graphs = slices.DeleteFunc(s.Graphs, func(g Graph) bool { return len(g.Things) == 0 })
 		delete(s.Paused, id)
 		return nil
@@ -341,8 +342,9 @@ func (a *App) fullCopy(w http.ResponseWriter, r *http.Request) (any, error) {
 // noThanks remembers a "no", so Porchlight does not ask the same thing again.
 func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Link  []string // things that do not run on that server
-		Guest string   // something new in Proxmox
+		Link   []string // things that do not run on that server
+		Guest  string   // something new in Proxmox
+		Backup []string // these need no backup
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -353,6 +355,11 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		for _, id := range in.Link {
 			if !slices.Contains(s.NoLink, id) {
 				s.NoLink = append(s.NoLink, id)
+			}
+		}
+		for _, id := range in.Backup {
+			if !slices.Contains(s.NoBackup, id) {
+				s.NoBackup = append(s.NoBackup, id)
 			}
 		}
 		if in.Guest != "" && !slices.Contains(s.Seen, in.Guest) {
