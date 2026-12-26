@@ -275,3 +275,12 @@ export function quietButton(thing, until, changed) {
   addEventListener('pointerdown', outside);
   return holder;
 }
+
+// One container, VM or host from Proxmox, ready to add. What is off now may stay off.
+export const fromProxmox = (g) => ({
+  name: g.name || g.ref,
+  kind: 'proxmox',
+  address: g.ref,
+  okayOff: !g.up,
+  runsOn: g.type === 'node' ? '' : 'node/' + g.node,
+});

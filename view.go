@@ -20,6 +20,8 @@ type ThingView struct {
 	Downs     int      `json:"downs"` // in the last 30 days
 	DownFor   int64    `json:"downFor"`
 	QuietTill int64    `json:"quietTill,omitempty"`
+	At        []string `json:"at,omitempty"` // its addresses
+	TurnedOff bool     `json:"turnedOff,omitempty"`
 	FullIn    int      `json:"fullIn,omitempty"` // days until the disk is full
 	HasScript bool     `json:"hasScript"`
 	Numbers
@@ -27,7 +29,7 @@ type ThingView struct {
 
 func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 	st := a.state(t.ID)
-	v := ThingView{Thing: t, Server: t.isServer(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != ""}
+	v := ThingView{Thing: t, Server: t.isServer(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
 	switch {
 	case t.OkayOff && !st.FirstFail.IsZero():
 		v.Status = "off"
@@ -121,7 +123,8 @@ func (a *App) view() (any, error) {
 		"now": now.Unix(), "checked": a.checked.Unix(), "version": version,
 		"things": things, "problems": problems, "settings": settings,
 		"telegram": map[string]any{"connected": a.secrets.Telegram != "" && settings.Telegram.Chat != 0, "last": a.telegram.Last, "error": a.telegram.Error},
-		"proxmox":  a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last,
+		"links":    a.links(), "fresh": a.newGuests(),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last,
 	}, nil
 }
 
@@ -138,12 +141,20 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	graphs := map[string][]*float64{}
+	name := cmp.Or(r.URL.Query().Get("range"), "day")
+	if name != "hour" && name != "day" {
+		return nil, bad("Porchlight cannot draw that.")
+	}
+	span, err := a.store.fit(name, []string{id}, a.settings.Often, now)
+	if err != nil {
+		return nil, err
+	}
 	names := []string{"time"}
 	if t.isServer() {
 		names = []string{"cpu", "memory", "disk", "heat"}
 	}
 	for _, what := range names {
-		line, err := a.store.line(id, what, spans["day"], now)
+		line, err := a.store.line(id, what, span, now)
 		if err != nil {
 			return nil, err
 		}
@@ -164,7 +175,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"thing": v, "graphs": graphs, "end": lineEnd(now, spans["day"]), "step": spans["day"].Step, "outages": outages, "notes": notes}, nil
+	return map[string]any{"thing": v, "graphs": graphs, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "notes": notes}, nil
 }
 
 func lineEnd(now time.Time, span Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }
@@ -198,15 +209,19 @@ func (a *App) fullIn(id string, disk *float64, now time.Time) (int, error) {
 
 func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
-	span, ok := spans[q.Get("range")]
+	_, ok := spans[q.Get("range")]
 	what := q.Get("what")
 	ids := strings.Split(q.Get("things"), ",")
-	if !ok || columns[what] == "" || len(ids) > 4 {
+	if !ok || columns[what] == "" || len(ids) > 8 {
 		return nil, bad("Porchlight cannot draw that.")
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := time.Now()
+	span, err := a.store.fit(q.Get("range"), ids, a.settings.Often, now)
+	if err != nil {
+		return nil, err
+	}
 	lines, downs := map[string][]*float64{}, map[string][]Outage{}
 	for _, id := range ids {
 		if _, ok := a.settings.thing(id); !ok {

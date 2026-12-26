@@ -112,6 +112,8 @@ type Settings struct {
 	Proxmox  ProxmoxLink      `json:"proxmox"`
 	Telegram TelegramLink     `json:"telegram"`
 	Paused   map[string]int64 `json:"paused"` // thing, or "" for everything: no messages until then
+	Seen     []string         `json:"seen"`   // what Proxmox had when the owner last looked
+	NoLink   []string         `json:"noLink"` // do not ask again what these run on
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -229,8 +231,8 @@ func (s *Settings) check() error {
 		}
 	}
 	for _, g := range s.Graphs {
-		if len(g.Things) == 0 || len(g.Things) > 4 {
-			return errors.New("A graph shows 1 to 4 things.")
+		if len(g.Things) == 0 || len(g.Things) > 8 {
+			return errors.New("A graph shows 1 to 8 things.")
 		}
 	}
 	return nil

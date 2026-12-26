@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS outage (id INTEGER PRIMARY KEY, thing TEXT, start INT
 CREATE INDEX IF NOT EXISTS outage_thing ON outage (thing, start);
 CREATE TABLE IF NOT EXISTS note (t INTEGER, thing TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS note_thing ON note (thing, t);
+CREATE TABLE IF NOT EXISTS past (thing TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS problem (id INTEGER PRIMARY KEY, open INTEGER, data TEXT);
 `
 
@@ -138,6 +139,72 @@ func (s *Store) squeeze(now time.Time, keepDays int) error {
 	return nil
 }
 
+// addPast puts old numbers from Proxmox into the history. Our own numbers always win.
+func (s *Store) addPast(thing string, step int64, past []Past, now time.Time) error {
+	// First finish our own blocks, so an old number never takes the place of a new one.
+	if err := s.squeeze(now, 0); err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	percent := func(used, total *amount) *float64 {
+		if used == nil || total == nil {
+			return nil
+		}
+		return share(int64(*used), int64(*total))
+	}
+	first := func(a, b *amount) *amount {
+		if a != nil {
+			return a
+		}
+		return b
+	}
+	// Only the time before Porchlight. After that, a gap is a real gap.
+	last := now.Unix()
+	var own sql.NullInt64
+	if err := tx.QueryRow("SELECT min(t) FROM history WHERE step = 0 AND thing = ?", thing).Scan(&own); err != nil {
+		return err
+	}
+	if own.Valid {
+		last = min(last, own.Int64)
+	}
+	last = last / step * step
+	for i, p := range past {
+		if p.CPU == nil {
+			continue // it was off, or Proxmox does not know
+		}
+		cpu := float64(*p.CPU) * 100
+		memory := percent(first(p.Mem, p.MemUsed), first(p.MaxMem, p.MemTotal))
+		disk := percent(first(p.Disk, p.RootUsed), first(p.MaxDisk, p.RootTotal))
+		// Proxmox may keep one number for a longer time than our step.
+		start := int64(p.Time)
+		end := start + step
+		if i+1 < len(past) {
+			end = min(int64(past[i+1].Time), start+13*3600)
+		}
+		for t := start / step * step; t < end && t < last; t += step {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (?,?,?,NULL,?,?,?,NULL)", step, thing, t, cpu, memory, disk); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) hasPast(thing string) bool {
+	var n int
+	s.db.QueryRow("SELECT count(*) FROM past WHERE thing = ?", thing).Scan(&n)
+	return n > 0
+}
+
+func (s *Store) markPast(thing string) error {
+	_, err := s.db.Exec("INSERT OR IGNORE INTO past VALUES (?)", thing)
+	return err
+}
+
 // Span is what the graphs need to know about a range.
 type Span struct {
 	Length time.Duration
@@ -146,10 +213,41 @@ type Span struct {
 }
 
 var spans = map[string]Span{
-	"hour":  {time.Hour, stepRaw, 60},
+	"hour":  {time.Hour, stepRaw, 20},
 	"day":   {24 * time.Hour, stepFive, 300},
 	"week":  {7 * 24 * time.Hour, stepHour, 3600},
 	"month": {30 * 24 * time.Hour, stepHour, 4 * 3600},
+}
+
+// fit makes a range shorter when there is not enough history to fill it, so a
+// new graph is never an empty box with a dot in the corner.
+func (s *Store) fit(name string, things []string, often int, now time.Time) (Span, error) {
+	span := spans[name]
+	if name == "hour" {
+		span.Step = int64(max(often, 20))
+	}
+	var first int64
+	for _, id := range things {
+		var t sql.NullInt64
+		if err := s.db.QueryRow("SELECT min(t) FROM (SELECT min(t) AS t FROM history WHERE step = 0 AND thing = ?1 UNION ALL SELECT min(t) FROM history WHERE step = 300 AND thing = ?1 UNION ALL SELECT min(t) FROM history WHERE step = 3600 AND thing = ?1)", id).Scan(&t); err != nil {
+			return span, err
+		}
+		if t.Valid && (first == 0 || t.Int64 < first) {
+			first = t.Int64
+		}
+	}
+	age := now.Sub(time.Unix(first, 0))
+	if first == 0 || age >= span.Length {
+		return span, nil
+	}
+	switch {
+	case age < 2*time.Hour:
+		span.From, span.Step = stepRaw, int64(max(often, 20))
+	case age < 48*time.Hour:
+		span.From, span.Step = stepFive, stepFive
+	}
+	span.Length = max(age, 5*time.Duration(span.Step)*time.Second)
+	return span, nil
 }
 
 var columns = map[string]string{"time": "ms", "cpu": "cpu", "memory": "memory", "disk": "disk", "heat": "heat"}
@@ -160,7 +258,7 @@ func (s *Store) line(thing, what string, span Span, now time.Time) ([]*float64, 
 	end := now.Unix()/span.Step*span.Step + span.Step
 	count := int64(span.Length.Seconds()) / span.Step
 	start := end - count*span.Step
-	out := make([]*float64, count)
+	out, asked := make([]*float64, count), make([]bool, count)
 	fill := func(step int) error {
 		rows, err := s.db.Query("SELECT t / ?, avg("+column+") FROM history WHERE step = ? AND thing = ? AND t >= ? AND t < ? GROUP BY 1", span.Step, step, thing, start, end)
 		if err != nil {
@@ -173,7 +271,12 @@ func (s *Store) line(thing, what string, span Span, now time.Time) ([]*float64, 
 			if err := rows.Scan(&at, &v); err != nil {
 				return err
 			}
-			if i := at - start/span.Step; v.Valid && i >= 0 && i < count && out[i] == nil {
+			i := at - start/span.Step
+			if i < 0 || i >= count {
+				continue
+			}
+			asked[i] = true
+			if v.Valid && out[i] == nil {
 				out[i] = &v.Float64
 			}
 		}
@@ -181,6 +284,11 @@ func (s *Store) line(thing, what string, span Span, now time.Time) ([]*float64, 
 	}
 	if err := fill(span.From); err != nil {
 		return nil, err
+	}
+	if span.From == stepRaw && span.Length >= time.Hour {
+		if err := s.coarse(out, asked, thing, column, start, span.Step); err != nil {
+			return nil, err
+		}
 	}
 	// The newest block is not finished yet, so read it from the smaller steps.
 	if span.From == stepHour {
@@ -193,7 +301,36 @@ func (s *Store) line(thing, what string, span Span, now time.Time) ([]*float64, 
 			return nil, err
 		}
 	}
+	// A check that came a second late skips a step. That is not a gap.
+	for i := int64(1); i < count; i++ {
+		if !asked[i] && out[i-1] != nil && asked[i-1] && (i+1 == count || out[i+1] != nil) {
+			out[i] = out[i-1]
+		}
+	}
 	return out, nil
+}
+
+// coarse fills an hour with 5 minute numbers where there are no single checks,
+// like the time before Porchlight was here.
+func (s *Store) coarse(out []*float64, asked []bool, thing, column string, start, step int64) error {
+	rows, err := s.db.Query("SELECT t, "+column+" FROM history WHERE step = 300 AND thing = ? AND t > ? AND "+column+" IS NOT NULL", thing, start-stepFive)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var t int64
+		var v float64
+		if err := rows.Scan(&t, &v); err != nil {
+			return err
+		}
+		for at := t; at < t+stepFive; at += step {
+			if i := (at - start) / step; at >= start && i < int64(len(out)) && !asked[i] {
+				out[i], asked[i] = &v, true
+			}
+		}
+	}
+	return rows.Err()
 }
 
 // average of one number between two moments, from every check.
@@ -347,7 +484,7 @@ func (s *Store) openProblems() ([]*Problem, error) {
 
 // forget removes everything about one thing.
 func (s *Store) forget(thing string) error {
-	for _, q := range []string{"DELETE FROM history WHERE step IN (0, 300, 3600) AND thing = ?", "DELETE FROM outage WHERE thing = ?", "DELETE FROM note WHERE thing = ?"} {
+	for _, q := range []string{"DELETE FROM history WHERE step IN (0, 300, 3600) AND thing = ?", "DELETE FROM outage WHERE thing = ?", "DELETE FROM note WHERE thing = ?", "DELETE FROM past WHERE thing = ?"} {
 		if _, err := s.db.Exec(q, thing); err != nil {
 			return err
 		}

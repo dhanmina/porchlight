@@ -1,4 +1,4 @@
-import { h, icon, mark, chevron, ask, percent, ms, span, quietButton, STATUS } from './ui.js';
+import { h, mark, chevron, ask, percent, ms, span, quietButton, fromProxmox, STATUS } from './ui.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -6,25 +6,43 @@ export function overviewPage(app) {
   const paint = () => {
     const s = app.state;
     // Draw again only when something changed, so nothing jumps under your finger.
-    const now = JSON.stringify([s.things, s.problems, s.telegram, app.lost]);
+    const now = JSON.stringify([s.things, s.problems, s.telegram, s.links, s.fresh, app.lost]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
       el.replaceChildren(...build(app));
     }
+    subtitle();
+  };
+  const subtitle = () => {
     const line = el.querySelector('.checked');
-    if (line) line.textContent = app.lost || lastChecked(s);
+    if (!line) return;
+    const [text, late] = underTitle(app);
+    if (line.textContent !== text) line.textContent = text;
+    line.classList.toggle('warn', late);
   };
   paint();
-  const tick = setInterval(() => {
-    const line = el.querySelector('.checked');
-    if (line) line.textContent = app.lost || lastChecked(app.state);
-  }, 1000);
+  const tick = setInterval(subtitle, 1000);
   return { el, fresh: paint, leave: () => clearInterval(tick) };
 }
 
-function lastChecked(s) {
-  if (s.checked <= 0) return 'Checking for the first time';
-  return 'Last checked ' + span(Math.max(1, s.now - s.checked + (Date.now() - s.got) / 1000)) + ' ago';
+// The line under the title. The time of the last check matters only when it is late.
+function underTitle(app) {
+  const s = app.state;
+  if (app.lost) return [app.lost, true];
+  if (s.checked <= 0) return ['Checking for the first time', false];
+  const now = s.now + (Date.now() - s.got) / 1000;
+  const old = now - s.checked;
+  if (old > s.settings.often + 60) return [`Last checked ${span(old)} ago`, true];
+  const p = headline(s);
+  if (!p) return [s.problems.length ? '' : 'Checked just now', false];
+  if (p.kind === 'cert') return ['', false];
+  return [`For ${span(now - p.start)}. ${p.why && p.kind === 'down' ? p.why : ''}`.trim(), false];
+}
+
+// headline is the one problem that the title talks about.
+function headline(s) {
+  const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
+  return s.problems.length === 1 ? s.problems[0] : down.length === 1 ? down[0] : null;
 }
 
 function build(app) {
@@ -37,8 +55,7 @@ function build(app) {
   const only = s.things.length === 1;
   let title = 'Everything is working';
   if (app.lost) title = 'Porchlight does not answer';
-  else if (s.problems.length === 1) title = s.problems[0].title;
-  else if (down.length === 1) title = down[0].title;
+  else if (headline(s)) title = headline(s).title;
   else if (s.problems.length) title = s.problems.length + ' things need you';
   else if (s.checked <= 0) title = 'Having a first look';
   return [
@@ -52,9 +69,11 @@ function build(app) {
       h(
         'div',
         { class: 'trouble' },
-        s.problems.map((p) => problemCard(app, p, s.problems.length > 1)),
+        s.problems.map((p) => problemCard(app, p, p !== headline(s))),
       ),
     notice(s),
+    freshGuests(app),
+    links(app),
     servers.length > 0 && [
       h('h2', { class: 'section', style: 'margin-top: 0' }, 'Servers'),
       h(
@@ -127,7 +146,7 @@ function notice(s) {
       h(
         'span',
         {},
-        h('b', { class: 'strong' }, 'Your last message did not arrive. '),
+        h('b', { class: 'strong' }, 'Telegram is not working. '),
         h('span', { class: 'soft' }, s.telegram.error),
       ),
       h('a', { class: 'button', href: '/settings/telegram' }, 'Look at Telegram'),
@@ -136,31 +155,146 @@ function notice(s) {
   return null;
 }
 
+// press runs what a button does. If it fails, the button says why.
+const press = (app, work) => async (e) => {
+  const button = e.currentTarget;
+  button.disabled = true;
+  try {
+    await work();
+    await app.refresh();
+  } catch (err) {
+    button.parentElement.after(h('p', { class: 'wrong-text', role: 'alert' }, err.message));
+  }
+  button.disabled = false;
+};
+
+// Something new is in Proxmox. Never add it without asking.
+function freshGuests(app) {
+  const list = app.state.fresh;
+  if (!list.length) return null;
+  const TYPE = { lxc: 'container', qemu: 'VM', node: 'host' };
+  return h(
+    'div',
+    { class: 'card rows offers' },
+    list.map((g) =>
+      h(
+        'div',
+        { class: 'choice' },
+        h(
+          'span',
+          { class: 'words' },
+          h('span', { class: 'strong' }, 'New in Proxmox: ' + (g.name || g.ref)),
+          h('small', {}, `A ${TYPE[g.type]}${g.up ? '' : ', off now'}. Watch it?`),
+        ),
+        h(
+          'span',
+          { class: 'buttons' },
+          h(
+            'button',
+            { class: 'button', onclick: press(app, () => ask('POST', 'things', [fromProxmox(g)])) },
+            'Watch it',
+          ),
+          h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { guest: g.ref })) }, 'No'),
+        ),
+      ),
+    ),
+  );
+}
+
+// Apps that seem to run on a server, but are not linked to it.
+function links(app) {
+  const servers = Map.groupBy(app.state.links, (l) => l.server);
+  if (!servers.size) return null;
+  const nameOf = (id) => app.state.things.find((t) => t.id === id)?.name;
+  return h(
+    'div',
+    { class: 'card rows offers' },
+    [...servers].map(([server, list]) => {
+      const names = list.map((l) => nameOf(l.thing));
+      const all = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
+      return h(
+        'div',
+        { class: 'choice' },
+        h(
+          'span',
+          { class: 'words' },
+          h(
+            'span',
+            { class: 'strong' },
+            `${all} ${names.length > 1 ? 'look like they are' : 'looks like it is'} on ${nameOf(server)}`,
+          ),
+          h(
+            'small',
+            {},
+            `Link ${names.length > 1 ? 'them' : 'it'}, and you get one message when ${nameOf(server)} goes down`,
+          ),
+        ),
+        h(
+          'span',
+          { class: 'buttons' },
+          h(
+            'button',
+            {
+              class: 'button',
+              onclick: press(app, async () => {
+                for (const l of list) await ask('PATCH', 'things/' + l.thing, { runsOn: server });
+              }),
+            },
+            'Link',
+          ),
+          h(
+            'button',
+            { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { link: list.map((l) => l.thing) })) },
+            'No',
+          ),
+        ),
+      );
+    }),
+  );
+}
+
 function problemCard(app, p, named) {
   const thing = app.state.things.find((t) => t.id === p.thing);
+  const know = press(app, () => ask('POST', `problems/${p.id}/know`));
+  if (p.known) {
+    return h(
+      'div',
+      { class: 'problem is-known' },
+      h(
+        'span',
+        {},
+        h('b', { class: 'strong' }, 'You know about ' + p.name + '. '),
+        h('span', { class: 'soft' }, 'No more reminders.'),
+      ),
+      h(
+        'span',
+        { class: 'buttons' },
+        thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
+        h('button', { class: 'button plain', onclick: know }, 'Undo'),
+      ),
+    );
+  }
   return h(
     'section',
     { class: 'problem' + (p.kind === 'down' || p.kind === 'blind' ? ' is-down' : '') },
     named && h('h2', {}, p.title),
-    p.lines.map((line) => h('p', {}, line)),
+    p.lines.filter((line) => named || line !== p.why).map((line) => h('p', {}, line)),
     p.fix && h('p', { class: 'note' }, h('b', { class: 'strong' }, 'Your note: '), p.fix),
     h(
       'div',
       { class: 'buttons' },
       thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
-      h(
-        'button',
-        {
-          class: 'button',
-          'aria-pressed': String(p.known),
-          title: 'No more reminders about this',
-          onclick: async () => {
-            await ask('POST', `problems/${p.id}/know`);
-            app.refresh();
+      h('button', { class: 'button', title: 'No more reminders about this', onclick: know }, 'I know'),
+      thing?.turnedOff &&
+        h(
+          'button',
+          {
+            class: 'button',
+            title: 'Never tell me when this is off',
+            onclick: press(app, () => ask('PATCH', 'things/' + p.thing, { okayOff: true })),
           },
-        },
-        p.known ? 'You know about this' : 'I know',
-      ),
+          'It is okay to be off',
+        ),
       thing && quietButton(p.thing, thing.quietTill, app.refresh),
     ),
   );
@@ -216,7 +350,9 @@ function serverRow(s, t) {
 function siteRow(t) {
   const downs =
     t.downs === 0
-      ? 'Never down'
+      ? Date.now() / 1000 - t.added < 86400
+        ? 'Added ' + span(Date.now() / 1000 - t.added) + ' ago'
+        : 'Never down'
       : t.downs === 1
         ? 'Down once, ' + span(t.downFor)
         : `Down ${t.downs} times, ${span(t.downFor)} in all`;

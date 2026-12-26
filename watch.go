@@ -23,15 +23,20 @@ type App struct {
 	checked  time.Time
 	copied   string // day of the last nightly copy
 	telegram TelegramState
+	guests   []Guest             // what Proxmox had the last time
+	ips      map[string][]string // server, its addresses
+	names    map[string]string   // name of a host, its address
 
 	hurry chan struct{} // check again now
 	tell  chan struct{} // messages may be waiting
+	learn chan struct{} // Proxmox may know something new
 }
 
 // State is what we know about one thing right now.
 type State struct {
 	Known     bool
 	Unknown   bool // nobody could tell this time
+	Off       bool // turned off in Proxmox
 	Why       string
 	FirstFail time.Time
 	Fails     int
@@ -55,7 +60,8 @@ func newApp(dir string) (*App, error) {
 	a := &App{
 		files: files, settings: settings, secrets: secrets, store: store,
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
-		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1),
+		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1),
+		ips: map[string][]string{}, names: map[string]string{},
 	}
 	if repaired != "" {
 		log.Println(repaired)
@@ -136,6 +142,7 @@ func (a *App) round(ctx context.Context) {
 	a.mu.Unlock()
 
 	results := map[string]Result{}
+	var found []Guest
 	var lock sync.Mutex
 	var group sync.WaitGroup
 	slots := make(chan struct{}, 20)
@@ -154,6 +161,7 @@ func (a *App) round(ctx context.Context) {
 			for id, r := range proxmoxResults(things, guests, err) {
 				results[id] = r
 			}
+			found = guests
 		})
 	}
 	for _, t := range things {
@@ -175,6 +183,9 @@ func (a *App) round(ctx context.Context) {
 	now := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if found != nil {
+		a.seeGuests(found)
+	}
 	a.addReports(results, now)
 	a.judge(results, now)
 	a.checked = now
@@ -226,7 +237,7 @@ func (a *App) judge(results map[string]Result, now time.Time) {
 			continue
 		}
 		st := a.state(t.ID)
-		st.Unknown, st.Why = r.Unknown, r.Why
+		st.Unknown, st.Off, st.Why = r.Unknown, r.Off, r.Why
 		if r.Unknown {
 			continue
 		}

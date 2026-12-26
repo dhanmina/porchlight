@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"log"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
@@ -186,26 +185,13 @@ func (a *App) routes() http.Handler {
 		if t.Kind == KindWebsite && res.OK {
 			out["title"] = pageTitle(r.Context(), t.Address)
 		}
+		a.mu.Lock()
+		out["server"] = a.serverAt(hostOf(t))
+		a.mu.Unlock()
 		return out, nil
 	})
-	private("POST /api/find", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Host string }
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		in.Host = strings.TrimSpace(in.Host)
-		if in.Host == "" || strings.ContainsAny(in.Host, " /:@") {
-			return nil, bad("Type only the address, like 192.168.1.5.")
-		}
-		if ips, err := net.DefaultResolver.LookupIPAddr(r.Context(), in.Host); err != nil || len(ips) == 0 {
-			return nil, bad("That name leads nowhere.")
-		}
-		found := findApps(r.Context(), in.Host)
-		if found == nil {
-			found = []Found{}
-		}
-		return found, nil
-	})
+	private("POST /api/find", a.find)
+	private("POST /api/no", a.noThanks)
 	private("POST /api/proxmox", a.connectProxmox)
 	private("GET /api/proxmox", a.listProxmox)
 	private("DELETE /api/proxmox", func(w http.ResponseWriter, r *http.Request) (any, error) {

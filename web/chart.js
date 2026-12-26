@@ -67,6 +67,7 @@ export function draw(svg, data) {
     svg.setAttribute('role', 'img');
     svg.setAttribute('aria-label', label || '');
     const parts = [];
+    const faded = (l) => data.only && l.id !== data.only;
     for (const share of plain ? [0] : [0, 0.5, 1]) {
       parts.push(s('path', { d: `M${left} ${y(most * share)}H${width - right}`, stroke: 'var(--line)' }));
       if (!plain)
@@ -107,6 +108,7 @@ export function draw(svg, data) {
           'stroke-width': plain ? 2 : 2.5,
           'stroke-linejoin': 'round',
           'stroke-linecap': 'round',
+          opacity: faded(l) ? 0.15 : 1,
         }),
       );
     }
@@ -127,8 +129,15 @@ export function draw(svg, data) {
         parts.push(s('text', { x: x(n), y: height - 6 }, count * step > 172800 ? day(t) : clock(t)));
       }
     }
-    if (at !== undefined && at !== null)
-      parts.push(s('path', { d: `M${x(at)} ${top}V${floor}`, stroke: 'var(--ink)', 'stroke-width': 1.5 }));
+    // The moment you look at is a dot on each line. No data, no dot.
+    const here = at === undefined || at === null ? [] : lines.filter((l) => (l.values[at] ?? null) !== null);
+    if (here.length && !plain) {
+      parts.push(s('path', { d: `M${x(at)} ${top}V${floor}`, stroke: 'var(--edge)', 'stroke-dasharray': '2 5' }));
+    }
+    for (const l of here) {
+      const dot = { cx: x(at), cy: y(l.values[at]), r: 5, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 };
+      parts.push(s('circle', { ...dot, opacity: faded(l) ? 0.15 : 1 }));
+    }
     svg.replaceChildren(...parts);
     svg.at = (px) => Math.max(0, Math.min(count - 1, Math.round(((px - left) / (width - left - right)) * (count - 1))));
     svg.edges = { left, right };
@@ -141,7 +150,14 @@ export function draw(svg, data) {
   paint();
 }
 
+// What to say about a moment without a value.
+export function missing(t, watched, downs) {
+  if (t < watched) return 'not watched yet';
+  return downs.some((d) => d.start <= t && t <= (d.end ?? Infinity)) ? 'down' : 'no answer';
+}
+
+export const secondsAt = (i, count, end, step) => Math.min(end - (count - 1 - i) * step, Date.now() / 1000);
 export const timeAt = (i, count, end, step) => {
-  const t = Math.min(end - (count - 1 - i) * step, Date.now() / 1000); // the newest block is not over yet
+  const t = secondsAt(i, count, end, step); // the newest block is not over yet
   return count * step > 172800 ? moment(t) : clock(t);
 };

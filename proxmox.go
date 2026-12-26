@@ -42,9 +42,9 @@ func proxmoxAddress(typed string) (string, error) {
 	return "https://" + u.Host, nil
 }
 
-// askProxmox lists everything in Proxmox with one question.
-// It trusts the certificate it saw when the owner connected, and no other.
-func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []Guest, print string, err error) {
+// proxmoxGet asks one question. It trusts the certificate it saw when the owner
+// connected, and no other.
+func proxmoxGet(ctx context.Context, link ProxmoxLink, secret, path string, into any) (print string, err error) {
 	ctx, cancel := context.WithTimeout(ctx, checkTimeout)
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
@@ -61,37 +61,44 @@ func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []
 			},
 		},
 	}}
-	req, err := http.NewRequestWithContext(ctx, "GET", link.Address+"/api2/json/cluster/resources", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", link.Address+"/api2/json"+path, nil)
 	if err != nil {
-		return nil, "", errors.New("That is not an address.")
+		return "", errors.New("That is not an address.")
 	}
 	req.Header.Set("Authorization", "PVEAPIToken="+link.User+"="+secret)
 	res, err := client.Do(req)
 	if errors.Is(err, errProxmoxCert) {
-		return nil, print, errProxmoxCert
+		return print, errProxmoxCert
 	}
 	if err != nil {
-		return nil, print, errors.New(plainError(err))
+		return print, errors.New(plainError(err))
 	}
 	defer res.Body.Close()
 	switch {
 	case res.StatusCode == 401:
-		return nil, print, errors.New("Proxmox does not accept that key.")
+		return print, errors.New("Proxmox does not accept that key.")
 	case res.StatusCode != 200:
-		return nil, print, fmt.Errorf("Proxmox answers with error %d.", res.StatusCode)
+		return print, fmt.Errorf("Proxmox answers with error %d.", res.StatusCode)
 	}
-	var answer struct {
-		Data []struct {
-			ID, Type, Name, Node, Status       string
-			CPU                                float64
-			MaxMem, Mem, MaxDisk, Disk, Uptime int64
-			Template                           int
-		}
-	}
+	answer := struct{ Data any }{into}
 	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
-		return nil, print, errors.New("That does not look like Proxmox.")
+		return print, errors.New("That does not look like Proxmox.")
 	}
-	for _, d := range answer.Data {
+	return print, nil
+}
+
+// askProxmox lists everything in Proxmox with one question.
+func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []Guest, print string, err error) {
+	var answer []struct {
+		ID, Type, Name, Node, Status       string
+		CPU                                float64
+		MaxMem, Mem, MaxDisk, Disk, Uptime int64
+		Template                           int
+	}
+	if print, err = proxmoxGet(ctx, link, secret, "/cluster/resources", &answer); err != nil {
+		return nil, print, err
+	}
+	for _, d := range answer {
 		if (d.Type != "lxc" && d.Type != "qemu" && d.Type != "node") || d.Template == 1 {
 			continue
 		}
@@ -108,7 +115,7 @@ func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []
 			n.Disk = share(d.Disk, d.MaxDisk) // Proxmox cannot see inside a VM's disk
 			g.Result = Result{OK: true, Numbers: n}
 		} else {
-			g.Result = failed("It is turned off in Proxmox.")
+			g.Result = Result{Why: "Turned off in Proxmox.", Off: true}
 			if d.Type == "node" {
 				g.Result = failed("This Proxmox host is offline.")
 			}

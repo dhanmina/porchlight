@@ -22,7 +22,15 @@ export function saver(send) {
       return false;
     }
   };
-  return { word, save };
+  const say = (text) => {
+    clearTimeout(timer);
+    word.className = 'saved';
+    word.textContent = text;
+    timer = setTimeout(() => {
+      word.textContent = '';
+    }, 4000);
+  };
+  return { word, save, say };
 }
 
 const words = (name, help) =>

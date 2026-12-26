@@ -4,6 +4,7 @@ import (
 	"cmp"
 	_ "embed"
 	"io"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -12,7 +13,10 @@ import (
 )
 
 func (a *App) connectProxmox(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct{ Address, User, Secret string }
+	var in struct {
+		Address, User, Secret string
+		Test                  bool // only try it, save nothing
+	}
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
@@ -31,6 +35,9 @@ func (a *App) connectProxmox(w http.ResponseWriter, r *http.Request) (any, error
 	}
 	if len(guests) == 0 {
 		return nil, bad("The key works, but it may not see anything. Give it the PVEAuditor role.")
+	}
+	if in.Test {
+		return map[string]int{"count": len(guests)}, nil
 	}
 	link.Print = print
 	a.mu.Lock()
@@ -67,7 +74,10 @@ func (a *App) listProxmox(w http.ResponseWriter, r *http.Request) (any, error) {
 var tokenShape = regexp.MustCompile(`^\d+:[A-Za-z0-9_-]{20,}$`)
 
 func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct{ Token string }
+	var in struct {
+		Token string
+		Test  bool // only try it, save nothing
+	}
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
@@ -75,12 +85,19 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	if !tokenShape.MatchString(in.Token) {
 		return nil, bad("That is not a bot token. BotFather gives you one.")
 	}
-	bot, chat, err := findChat(r.Context(), in.Token)
+	bot, who, chat, err := findChat(r.Context(), in.Token)
 	if err != nil {
 		return nil, bad(err.Error())
 	}
-	if _, err := sendMessage(r.Context(), in.Token, chat, "<b>Porchlight is connected</b>\nIt will tell you here when something is wrong.", false, 0); err != nil {
+	text := "<b>Porchlight is connected</b>\nIt will tell you here when something is wrong."
+	if in.Test {
+		text = "<b>Porchlight can reach you here</b>\nThis is only a test. Nothing is saved yet."
+	}
+	if _, err := sendMessage(r.Context(), in.Token, chat, text, false, 0); err != nil {
 		return nil, bad(err.Error())
+	}
+	if in.Test {
+		return map[string]string{"bot": bot, "who": who}, nil
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -140,6 +157,11 @@ func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	first := a.reports[id].At.IsZero() || a.reports[id].Waiting
 	a.reports[id] = Report{At: time.Now(), Numbers: n}
+	if t, _ := a.settings.thing(id); t.Kind == KindScript {
+		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+			a.ips[id] = []string{host}
+		}
+	}
 	if first {
 		nudge(a.hurry)
 	}

@@ -19,6 +19,7 @@ type Found struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Address string `json:"address"`
+	Minor   bool   `json:"minor"` // a way in, not an app
 }
 
 // Ports that home servers often use. The name is only a guess, so the page's own
@@ -36,6 +37,9 @@ var knownPorts = map[int]string{
 
 // These are never websites, so do not send them a web request.
 var notWeb = []int{21, 22, 25, 53, 445, 548, 1433, 1883, 3306, 3389, 5432, 5900, 6379, 25565, 27017}
+
+// These are ways into a server. If the server is watched, they say nothing new.
+var waysIn = []int{21, 22, 25, 445, 548, 631, 3389, 5900}
 
 // findApps looks at the usual ports of one server.
 func findApps(ctx context.Context, host string) []Found {
@@ -58,7 +62,7 @@ func findApps(ctx context.Context, host string) []Found {
 			if !checkPort(dial, address).OK {
 				return
 			}
-			found := Found{Name: guess, Kind: KindPort, Address: address}
+			found := Found{Name: guess, Kind: KindPort, Address: address, Minor: slices.Contains(waysIn, port)}
 			if port == 53 {
 				found.Kind, found.Address = KindDNS, host
 			} else if !slices.Contains(notWeb, port) {
@@ -134,3 +138,30 @@ func pageTitle(ctx context.Context, site string) string {
 }
 
 var plainTitles = map[string]bool{"": true, "login": true, "log in": true, "sign in": true, "home": true, "dashboard": true, "index": true, "welcome": true, "react app": true, "loading...": true, "302 found": true, "401 unauthorized": true, "403 forbidden": true}
+
+// find looks for apps on a server we know, or on an address the owner typed.
+func (a *App) find(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct{ Host string }
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	in.Host = strings.TrimSpace(in.Host)
+	if in.Host == "" || strings.ContainsAny(in.Host, " /:@") {
+		return nil, bad("Type only the address, like 192.168.1.5.")
+	}
+	ips, err := net.DefaultResolver.LookupIP(r.Context(), "ip4", in.Host)
+	if err != nil || len(ips) == 0 {
+		return nil, bad("That name leads nowhere.")
+	}
+	found := findApps(r.Context(), in.Host)
+	if found == nil {
+		found = []Found{}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	server := a.serverAt(in.Host)
+	if server == "" {
+		server = a.serverAt(ips[0].String())
+	}
+	return map[string]any{"apps": found, "server": server}, nil
+}

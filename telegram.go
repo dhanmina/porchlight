@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -124,7 +125,12 @@ func (s Settings) isSilent(id string, now time.Time) bool {
 
 // messenger keeps Telegram the same as our list of problems.
 func (a *App) messenger(ctx context.Context) {
+	var asked time.Time
 	for {
+		if time.Since(asked) > 24*time.Hour {
+			asked = time.Now()
+			a.checkBot(ctx)
+		}
 		wait := a.sendAll(ctx, time.Now())
 		select {
 		case <-ctx.Done():
@@ -237,26 +243,50 @@ func (a *App) remindDue(p *Problem, now time.Time) bool {
 }
 
 // findChat gets the chat from the last message the owner sent to the bot.
-func findChat(ctx context.Context, token string) (bot string, chat int64, err error) {
+func findChat(ctx context.Context, token string) (bot, who string, chat int64, err error) {
 	var me struct{ Username string }
 	if err := telegram(ctx, token, "getMe", struct{}{}, &me); err != nil {
-		return "", 0, err
+		return "", "", 0, err
 	}
 	var updates []struct {
 		Message *struct {
-			Chat struct{ ID int64 }
+			Chat struct {
+				ID        int64
+				Title     string
+				FirstName string `json:"first_name"`
+			}
 		}
 	}
 	if err := telegram(ctx, token, "getUpdates", map[string]any{"limit": 100, "allowed_updates": []string{"message"}}, &updates); err != nil {
-		return me.Username, 0, err
+		return me.Username, "", 0, err
 	}
 	for _, u := range updates {
 		if u.Message != nil {
-			chat = u.Message.Chat.ID
+			chat, who = u.Message.Chat.ID, cmp.Or(u.Message.Chat.Title, u.Message.Chat.FirstName)
 		}
 	}
 	if chat == 0 {
-		return me.Username, 0, fmt.Errorf("Open Telegram, send any message to @%s, then press the button again.", me.Username)
+		return me.Username, "", 0, fmt.Errorf("Open Telegram, send any message to @%s, then try again.", me.Username)
 	}
-	return me.Username, chat, nil
+	return me.Username, who, chat, nil
+}
+
+// checkBot asks Telegram once a day if the bot still works. It sends no message.
+// Without this, a dead bot is only noticed when there is something to tell.
+func (a *App) checkBot(ctx context.Context) {
+	a.mu.Lock()
+	token, chat := a.secrets.Telegram, a.settings.Telegram.Chat
+	a.mu.Unlock()
+	if token == "" || chat == 0 {
+		return
+	}
+	err := telegram(ctx, token, "getChat", map[string]any{"chat_id": chat}, nil)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	var refused *telegramError
+	if errors.As(err, &refused) && refused.code != 429 {
+		a.telegram.Error = refused.text
+	} else if err == nil {
+		a.telegram.Error = ""
+	}
 }

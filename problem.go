@@ -42,6 +42,7 @@ type Problem struct {
 	Side     string   `json:"side,omitempty"`
 	Known    bool     `json:"known"`
 	Removed  bool     `json:"removed,omitempty"`
+	Allowed  bool     `json:"allowed,omitempty"` // the owner said it may be off
 	Message  int64    `json:"message,omitempty"` // the message in Telegram
 	Sent     string   `json:"sent,omitempty"`    // what that message says now
 	SentAt   int64    `json:"sentAt,omitempty"`
@@ -100,6 +101,7 @@ func (a *App) judgeDown(now time.Time) {
 		st := a.state(t.ID)
 		own := a.problem(t.ID, isDown, "")
 		if own != nil && (st.FirstFail.IsZero() || t.OkayOff) {
+			own.Allowed = t.OkayOff
 			a.endProblem(own, now)
 			continue
 		}
@@ -327,6 +329,8 @@ func (p *Problem) title(look Look) string {
 		switch {
 		case p.Removed:
 			return p.Name + " is not watched any more"
+		case p.Allowed:
+			return p.Name + " is okay to be off"
 		case p.Kind == isDown:
 			return p.Name + " is working again"
 		case p.Kind == isBlind:
@@ -372,6 +376,9 @@ func (p *Problem) lines(s Settings) []string {
 	var out []string
 	zone := s.location()
 	start := time.Unix(p.Start, 0).In(zone)
+	if p.Allowed {
+		return []string{"You will not hear about it when it is off."}
+	}
 	if p.End != 0 {
 		end := time.Unix(p.End, 0).In(zone)
 		if p.Kind == isDown {

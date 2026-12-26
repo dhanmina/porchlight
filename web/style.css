@@ -38,6 +38,10 @@
   --c2: #c2511f;
   --c3: #17734a;
   --c4: #7a46b5;
+  --c5: #b3246f;
+  --c6: #8a6a00;
+  --c7: #00808f;
+  --c8: #66706c;
   --down: #f7d3cc;
 }
 :root[data-theme='dark'] {
@@ -62,6 +66,10 @@
   --c2: #f2915f;
   --c3: #5fc792;
   --c4: #bd97ee;
+  --c5: #f07fb4;
+  --c6: #dcb644;
+  --c7: #56c4d3;
+  --c8: #a9b3ae;
   --down: #5a2620;
 }
 
@@ -355,6 +363,36 @@ pre {
   justify-content: space-between;
   gap: 8px 16px;
   margin-bottom: 40px;
+}
+
+/* "I know" makes the big box one calm line. */
+.problem.is-known {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 12px 12px 12px 20px;
+  background: var(--card);
+}
+.problem.is-known .buttons {
+  margin: 0;
+}
+.problem.is-known .button:not(.plain) {
+  background: var(--press);
+}
+.button.plain,
+.problem .button.plain {
+  background: none;
+}
+.offers {
+  margin-bottom: 40px;
+}
+
+.offers.card,
+.notice.card {
+  padding-left: 20px;
+  padding-right: 20px;
 }
 
 /* Lists of servers and websites. */
@@ -726,6 +764,38 @@ textarea.field {
   background: var(--mine);
 }
 
+.chip .off {
+  font-weight: 400;
+}
+.chip {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.ranges {
+  display: inline-flex;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--press);
+}
+.ranges button {
+  min-width: 72px;
+  min-height: 40px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--soft);
+  font-size: 15px;
+  font-weight: 600;
+}
+.ranges button[aria-pressed='true'] {
+  background: var(--card);
+  color: var(--ink);
+}
+
 /* Make a graph. */
 .sentence {
   display: flex;
@@ -1047,6 +1117,7 @@ dialog .buttons {
     font-size: 15px;
   }
   .trouble,
+  .offers,
   .notice {
     margin-bottom: 26px;
   }
@@ -1058,6 +1129,14 @@ dialog .buttons {
   }
   .card.rows {
     padding: 0 16px;
+  }
+  .offers.card,
+  .notice.card {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+  .problem.is-known {
+    padding: 12px 16px;
   }
   .list {
     padding: 0 16px;

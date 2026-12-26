@@ -60,6 +60,9 @@ func (a *App) addThings(w http.ResponseWriter, r *http.Request) (any, error) {
 			s.Things = append(s.Things, t)
 		}
 		linkGuests(s)
+		if slices.ContainsFunc(in, func(t Thing) bool { return t.Kind == KindProxmox }) {
+			s.Seen = refs(a.guests) // the owner just saw the whole list
+		}
 		return nil
 	})
 	if err != nil {
@@ -71,6 +74,7 @@ func (a *App) addThings(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	nudge(a.hurry)
+	nudge(a.learn)
 	return ids, nil
 }
 
@@ -254,6 +258,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		}
 		keep := copyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
+		s.Seen, s.NoLink = keep.Seen, keep.NoLink
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, newID(4))
 		}
@@ -320,4 +325,28 @@ func (a *App) fullCopy(w http.ResponseWriter, r *http.Request) (any, error) {
 		log.Println("could not send the copy:", err)
 	}
 	return nil, nil
+}
+
+// noThanks remembers a "no", so Porchlight does not ask the same thing again.
+func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Link  []string // things that do not run on that server
+		Guest string   // something new in Proxmox
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return done, a.change(func(s *Settings) error {
+		for _, id := range in.Link {
+			if !slices.Contains(s.NoLink, id) {
+				s.NoLink = append(s.NoLink, id)
+			}
+		}
+		if in.Guest != "" && !slices.Contains(s.Seen, in.Guest) {
+			s.Seen = append(s.Seen, in.Guest)
+		}
+		return nil
+	})
 }

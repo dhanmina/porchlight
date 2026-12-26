@@ -47,7 +47,7 @@ export function settingsPage(app, id) {
     const now = SECTIONS.find(([x]) => x === id);
     const [key, name, , text] = now || SECTIONS[0];
     const set = app.state.settings;
-    const { word, save } = saver(async (change) => {
+    const { word, save, say } = saver(async (change) => {
       await ask('PATCH', 'settings', change);
       await app.refresh();
     });
@@ -68,7 +68,7 @@ export function settingsPage(app, id) {
       card.replaceChildren(
         h('div', { class: 'card-top' }, h('h2', {}, name), word),
         h('p', {}, text),
-        h('div', {}, PARTS[key](app, save, again)),
+        h('div', {}, PARTS[key](app, save, again, say)),
       );
     fill();
     page.title = name;
@@ -272,7 +272,7 @@ const PARTS = {
     ];
   },
 
-  telegram(app, save, again) {
+  telegram(app, save, again, say) {
     const t = app.state.telegram;
     const link = app.state.settings.telegram;
     const wrong = h('p', { class: 'wrong-text', role: 'alert' });
@@ -289,6 +289,79 @@ const PARTS = {
         button.disabled = false;
         button.textContent = words;
       }
+    };
+    const place = h('div');
+    // Save always tests first, so a token that does not work is never saved.
+    const form = () => {
+      const token = h('input', { class: 'field', type: 'password', autocomplete: 'off', required: true });
+      const good = h('p', { class: 'right-text', role: 'status' });
+      const bad = h('p', { class: 'wrong-text', role: 'alert' });
+      const test = h('button', { class: 'button', type: 'button' }, 'Send a test');
+      const button = h('button', { class: 'button main' }, 'Save');
+      const run = async (pressed, busy, work) => {
+        if (!token.reportValidity()) return;
+        const words = pressed.textContent;
+        test.disabled = button.disabled = true;
+        pressed.textContent = busy;
+        good.textContent = bad.textContent = '';
+        try {
+          await work();
+        } catch (e) {
+          bad.textContent = e.message + (pressed === button ? ' Nothing was saved.' : '');
+        }
+        test.disabled = button.disabled = false;
+        pressed.textContent = words;
+      };
+      test.addEventListener('click', () =>
+        run(test, 'Sending', async () => {
+          const { who, bot } = await ask('POST', 'telegram', { token: token.value, test: true });
+          good.textContent = `Sent to ${who || 'you'} by @${bot}. Did it arrive?`;
+        }),
+      );
+      const send = (e) => {
+        e.preventDefault();
+        run(button, 'Testing', async () => {
+          await ask('POST', 'telegram', { token: token.value });
+          await app.refresh();
+          again();
+          say('Working and saved');
+        });
+      };
+      return h(
+        'ol',
+        { class: 'steps', style: 'padding: 12px 0' },
+        h(
+          'li',
+          {},
+          h(
+            'div',
+            {},
+            'In Telegram, open ',
+            h('b', { class: 'strong' }, '@BotFather'),
+            ' and send /newbot. It asks for a name, then gives you a token. A bot you already have works too.',
+          ),
+        ),
+        h('li', {}, h('div', {}, 'Open your bot and send it any message, like “hi”.')),
+        h(
+          'li',
+          {},
+          h('div', {}, 'Put the token here.'),
+          h(
+            'form',
+            { class: 'form', style: 'margin-top: 14px', onsubmit: send },
+            h(
+              'label',
+              {},
+              h('span', {}, 'Token'),
+              h('small', {}, 'It stays on your server and is never shown again.'),
+              token,
+            ),
+            good,
+            bad,
+            h('div', { class: 'buttons' }, button, test),
+          ),
+        ),
+      );
     };
     if (t.connected) {
       const test = h('button', { class: 'button' }, 'Send a test');
@@ -309,7 +382,13 @@ const PARTS = {
         }),
         choice({
           name: 'Use another bot',
-          help: 'Disconnect this one first',
+          help: 'This one keeps working until the new one is saved',
+          field: h('button', { class: 'button', onclick: () => place.replaceChildren(form()) }, 'Change'),
+        }),
+        place,
+        choice({
+          name: 'Stop all messages',
+          help: 'Porchlight forgets the bot',
           field: h(
             'button',
             {
@@ -334,47 +413,7 @@ const PARTS = {
         wrong,
       ];
     }
-    const token = h('input', { class: 'field', type: 'password', autocomplete: 'off', required: true });
-    const button = h('button', { class: 'button main' }, 'Connect');
-    const send = act(button, 'Connecting', async () => {
-      await ask('POST', 'telegram', { token: token.value });
-      await app.refresh();
-      again();
-    });
-    return h(
-      'ol',
-      { class: 'steps', style: 'padding: 12px 0' },
-      h(
-        'li',
-        {},
-        h(
-          'div',
-          {},
-          'In Telegram, open ',
-          h('b', { class: 'strong' }, '@BotFather'),
-          ' and send /newbot. It asks for a name, then gives you a token. A bot you already have works too.',
-        ),
-      ),
-      h('li', {}, h('div', {}, 'Open your new bot and send it any message, like “hi”.')),
-      h(
-        'li',
-        {},
-        h('div', {}, 'Put the token here.'),
-        h(
-          'form',
-          { class: 'form', style: 'margin-top: 14px', onsubmit: send },
-          h(
-            'label',
-            {},
-            h('span', {}, 'Token'),
-            h('small', {}, 'It stays on your server and is never shown again.'),
-            token,
-          ),
-          wrong,
-          h('div', {}, button),
-        ),
-      ),
-    );
+    return form();
   },
 
   proxmox(app, save, again) {

@@ -21,7 +21,7 @@ import {
   say,
   WHAT,
 } from './ui.js';
-import { draw, timeAt } from './chart.js';
+import { draw, timeAt, secondsAt, missing } from './chart.js';
 import { saver, choice, tall, select, toggle, number, AFTER, wordFor } from './rows.js';
 
 export function thingPage(app, id, more) {
@@ -31,6 +31,8 @@ export function thingPage(app, id, more) {
   let data = null;
   let failed = '';
   let left = false;
+  let range = 'day';
+  let turn = 0;
   const find = () => app.state.things.find((t) => t.id === id);
 
   const top = h('div');
@@ -39,12 +41,23 @@ export function thingPage(app, id, more) {
   const panel = h('div', { class: 'card panel' });
   el.append(top, body);
 
+  const status = h('p', { class: 'soft' });
+  const showStatus = () => {
+    const t = find();
+    if (!t) return;
+    const [word, tone] = STATUS[t.status];
+    const about = t.about && (/[.!?]$/.test(t.about) ? t.about : t.about + '.');
+    status.replaceChildren(
+      h('b', { class: 'strong ' + tone }, word),
+      '. ',
+      ...[howLong(app.state, t), about].filter(Boolean).join(' '),
+    );
+  };
   const showTop = () => {
     const t = find();
     if (!t) return;
     page.title = t.name;
-    const [word, tone] = STATUS[t.status];
-    const lasted = (t.status === 'working' || t.status === 'down') && ' for ' + span(app.state.now - t.since);
+    showStatus();
     top.replaceChildren(
       h(
         'a',
@@ -55,20 +68,7 @@ export function thingPage(app, id, more) {
       h(
         'div',
         { class: 'title' + (open ? ' away' : '') },
-        h(
-          'div',
-          {},
-          h('h1', {}, t.name),
-          h(
-            'p',
-            { class: 'soft' },
-            h('b', { class: 'strong ' + tone }, word),
-            lasted,
-            '. ',
-            t.status !== 'working' && t.why ? t.why + ' ' : '',
-            t.about && (/[.!?]$/.test(t.about) ? t.about : t.about + '.'),
-          ),
-        ),
+        h('div', {}, h('h1', {}, t.name), status),
         h(
           'div',
           { class: 'buttons' },
@@ -100,11 +100,20 @@ export function thingPage(app, id, more) {
       return;
     }
     if (!data || !t) return;
-    graphs.replaceChildren(...graphsAndEvents(t, data));
+    const pick = (next) => {
+      range = next;
+      load();
+    };
+    const typing = graphs.contains(document.activeElement);
+    graphs.replaceChildren(...graphsAndEvents(t, data, range, pick));
+    if (typing) graphs.querySelector('.ranges [aria-pressed=true]')?.focus();
   };
   const load = async () => {
+    const mine = ++turn;
     try {
-      data = await ask('GET', 'things/' + id);
+      const next = await ask('GET', `things/${id}?range=${range}`);
+      if (mine !== turn) return;
+      data = next;
       failed = '';
     } catch (e) {
       failed = e.message;
@@ -123,12 +132,27 @@ export function thingPage(app, id, more) {
   showBody();
   settingsPanel(app, id, panel);
   load();
-  const timer = setInterval(load, 60000);
-  let was = JSON.stringify(find());
+  let checked = app.state.checked;
+  let was = '';
   page.fresh = () => {
-    const now = JSON.stringify(find());
+    showStatus();
+    // New numbers came: move the graphs, but not while someone points at them.
+    if (app.state.checked !== checked && !graphs.querySelector('.pointing')) {
+      checked = app.state.checked;
+      load();
+    }
+    const now = JSON.stringify({
+      ...find(),
+      ms: 0,
+      cpu: 0,
+      memory: 0,
+      disk: 0,
+      heat: 0,
+      memUsed: 0,
+      diskUsed: 0,
+      uptime: 0,
+    });
     if (now === was || el.querySelector('.popup:not([hidden])')) return;
-    if (JSON.parse(was).status !== find()?.status) load();
     was = now;
     showTop();
   };
@@ -142,12 +166,22 @@ export function thingPage(app, id, more) {
   };
   page.leave = () => {
     left = true;
-    clearInterval(timer);
   };
   return page;
 }
 
-function graphsAndEvents(t, data) {
+// How long it has been like this. A server knows when it started. For a website,
+// nobody knows what happened before Porchlight was here.
+function howLong(state, t) {
+  const why = t.why && !/[.!?]$/.test(t.why) ? t.why + '.' : t.why;
+  if (t.status === 'down') return `For ${span(state.now - t.since)}. ${why || ''}`;
+  if (t.status !== 'working') return why;
+  if (t.uptime) return `On for ${span(t.uptime)}.`;
+  if (t.since === t.added) return `No problems since you added it, ${span(state.now - t.added)} ago.`;
+  return `No problems for ${span(state.now - t.since)}.`;
+}
+
+function graphsAndEvents(t, data, range, pick) {
   const now = {
     cpu: percent(t.cpu),
     memory: percent(t.memory),
@@ -168,12 +202,16 @@ function graphsAndEvents(t, data) {
         note.textContent =
           timeAt(i, values.length, data.end, data.step) +
           ': ' +
-          (values[i] === null ? 'no answer' : say(what, values[i]));
+          (values[i] === null
+            ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages)
+            : say(what, values[i]));
+        chart.classList.add('pointing');
         draw(chart, { ...view, at: i });
       };
       chart.addEventListener('pointermove', point);
       chart.addEventListener('pointerdown', point);
       chart.addEventListener('pointerleave', () => {
+        chart.classList.remove('pointing');
         note.textContent = calm;
         draw(chart, view);
       });
@@ -185,7 +223,7 @@ function graphsAndEvents(t, data) {
         height: 84,
         plain: true,
         downs: data.outages,
-        label: `${big(WHAT[what])} over the last 24 hours, now ${now[what]}`,
+        label: `${big(WHAT[what])} for the last ${range}, now ${now[what]}`,
       };
       requestAnimationFrame(() => draw(chart, view));
       return h(
@@ -205,7 +243,16 @@ function graphsAndEvents(t, data) {
   ]
     .sort((a, b) => b.t - a.t)
     .slice(0, 30);
+  const shown = (Object.values(data.graphs)[0]?.length || 0) * data.step;
   return [
+    cards.length > 0 &&
+      h(
+        'div',
+        { class: 'ranges', role: 'group', 'aria-label': 'How far back' },
+        ['hour', 'day'].map((r) =>
+          h('button', { 'aria-pressed': String(r === range), onclick: () => pick(r) }, big(r)),
+        ),
+      ),
     cards.length
       ? h('div', { class: 'card rows' }, cards)
       : h('div', { class: 'card soft' }, 'The graphs start after the first few checks.'),
@@ -213,9 +260,9 @@ function graphsAndEvents(t, data) {
       h(
         'p',
         { class: 'small soft', style: 'margin: 8px 4px 0' },
-        'Graphs show the last 24 hours. ' +
+        (shown < (range === 'day' ? 86000 : 3500) ? `Only the last ${span(shown)} so far. It grows by itself. ` : '') +
           (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') +
-          ' them to see each moment.',
+          ' a graph to see each moment.',
       ),
     h('h2', { class: 'section', style: 'margin-top: 28px' }, 'What happened'),
     h(

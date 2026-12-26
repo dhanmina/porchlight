@@ -35,6 +35,7 @@ type Numbers struct {
 // Result is the answer of one check.
 type Result struct {
 	OK      bool
+	Off     bool // someone turned it off, it did not break
 	Unknown bool // nobody could tell, for example when Proxmox does not answer
 	Why     string
 	MS      *float64

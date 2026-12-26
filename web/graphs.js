@@ -1,7 +1,8 @@
 import { h, s, icon, ask, WHAT, big, say, toHeat, fromHeat, heatUnit } from './ui.js';
-import { draw, timeAt, niceTop } from './chart.js';
+import { draw, timeAt, niceTop, secondsAt, missing } from './chart.js';
 
-const COLORS = ['var(--c1)', 'var(--c2)', 'var(--c3)', 'var(--c4)'];
+const MOST = 8;
+const COLORS = Array.from({ length: MOST }, (_, i) => `var(--c${i + 1})`);
 const RANGES = ['hour', 'day', 'week', 'month'];
 const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
 
@@ -25,7 +26,8 @@ export function graphsPage(app) {
   const nameOf = (id) => app.state.things.find((t) => t.id === id)?.name ?? 'Removed';
   let g = fresh(kinds[0]);
   let data = null;
-  let at = null;
+  let at = null; // null is the newest moment
+  let only = null; // the line that stands out
   let turn = 0;
   let slots = [];
 
@@ -57,6 +59,7 @@ export function graphsPage(app) {
     RANGES.map((r) => h('option', {}, r)),
   );
   const chips = h('div', { class: 'chips' });
+  const full = h('p', { class: 'small soft', role: 'status', style: 'margin-top: 8px' });
   const chart = s('svg', { class: 'chart big-chart' });
   const slider = h('input', {
     type: 'range',
@@ -64,7 +67,7 @@ export function graphsPage(app) {
     min: 0,
     'aria-label': 'Move to any moment',
     oninput: () => {
-      at = Number(slider.value);
+      at = Number(slider.value) === Number(slider.max) ? null : Number(slider.value);
       paint();
     },
   });
@@ -135,6 +138,7 @@ export function graphsPage(app) {
         h('span', {}, 'of'),
       ),
       chips,
+      full,
       chart,
       slider,
       readout,
@@ -167,6 +171,34 @@ export function graphsPage(app) {
     return COLORS[slots.indexOf(id)];
   };
 
+  // Point at a name, or hold it on a phone, and the other lines fade.
+  let held = false;
+  const standOut = (id) => {
+    let timer;
+    const light = (next) => {
+      clearTimeout(timer);
+      only = next;
+      paint();
+    };
+    return {
+      onpointerenter: (e) => e.pointerType === 'mouse' && light(id),
+      onpointerleave: () => light(null),
+      onpointerdown: (e) => {
+        held = false;
+        if (e.pointerType === 'mouse') return;
+        timer = setTimeout(() => {
+          held = true;
+          light(id);
+        }, 350);
+      },
+      onpointerup: () => light(held || only === null ? null : only),
+      onpointercancel: () => light(null),
+      oncontextmenu: (e) => e.preventDefault(),
+      onfocus: (e) => e.target.matches(':focus-visible') && light(id),
+      onblur: () => light(null),
+    };
+  };
+
   async function show() {
     what.value = g.what;
     range.value = g.range;
@@ -177,20 +209,25 @@ export function graphsPage(app) {
     keepButton.textContent = g.id ? 'Save this graph' : 'Keep this graph';
     another.hidden = !g.id;
     wrong.textContent = '';
-    slots = slots.filter((x) => g.things.includes(x));
     g.things.forEach(color);
+    const isFull = g.things.length === MOST;
+    // What is off has nothing to draw, so it goes to the end.
+    const list = things(g.what).sort((x, y) => (x.status === 'off') - (y.status === 'off'));
+    full.textContent = isFull && list.length > MOST ? MOST + ' is the most. Turn one off first.' : '';
     chips.replaceChildren(
-      ...things(g.what).map((t) => {
+      ...list.map((t) => {
         const on = g.things.includes(t.id);
         return h(
           'button',
           {
             class: 'chip',
             'aria-pressed': String(on),
-            disabled: !on && g.things.length === 4,
-            title: !on && g.things.length === 4 ? 'Four lines is the most' : '',
+            disabled: !on && isFull,
             style: on ? '--mine: ' + color(t.id) : '',
+            ...(on && standOut(t.id)),
             onclick: () => {
+              if (held) return;
+              only = null;
               if (on && g.things.length === 1) return;
               g.things = on ? g.things.filter((x) => x !== t.id) : [...g.things, t.id];
               show();
@@ -198,6 +235,7 @@ export function graphsPage(app) {
           },
           h('i'),
           t.name,
+          t.status === 'off' && h('span', { class: 'off' }, 'off'),
         );
       }),
     );
@@ -218,13 +256,20 @@ export function graphsPage(app) {
     paint();
   }
 
+  const valueOf = (l, i, count) => {
+    if (l.values[i] !== null) return say(g.what, l.values[i]);
+    const thing = app.state.things.find((t) => t.id === l.id);
+    if (thing?.status === 'off') return 'off';
+    return missing(secondsAt(i, count, data.end, data.step), thing?.added ?? 0, data.downs[l.id]);
+  };
+
   function paint() {
     if (!data) return;
     const ids = g.things.filter((id) => data.lines[id]);
     if (!ids.length) return;
     const count = data.lines[ids[0]].length;
-    if (at === null || at >= count) at = count - 1;
-    const lines = ids.map((id) => ({ name: nameOf(id), color: color(id), values: data.lines[id] }));
+    const spot = at === null || at >= count ? count - 1 : at;
+    const lines = ids.map((id) => ({ id, name: nameOf(id), color: color(id), values: data.lines[id] }));
     draw(chart, {
       lines,
       what: g.what,
@@ -232,23 +277,20 @@ export function graphsPage(app) {
       step: data.step,
       height: innerWidth < 760 ? 220 : 280,
       limit: g.warn ? g.limit : 0,
-      at,
+      at: spot,
+      only,
       downs: ids.flatMap((id) => data.downs[id].map((d) => ({ ...d, name: nameOf(id) }))),
       label: `${big(WHAT[g.what])} of ${lines.map((l) => l.name).join(', ')} for the last ${g.range}`,
     });
     const edges = chart.edges || { left: 48, right: 8 };
     slider.max = count - 1;
-    slider.value = at;
+    slider.value = spot;
     slider.style.width = `calc(100% - ${edges.left + edges.right - 16}px)`;
     slider.style.marginLeft = edges.left - 8 + 'px';
-    slider.setAttribute('aria-valuetext', timeAt(at, count, data.end, data.step));
+    slider.setAttribute('aria-valuetext', timeAt(spot, count, data.end, data.step));
     readout.replaceChildren(
-      h('b', { class: 'strong' }, timeAt(at, count, data.end, data.step) + ': '),
-      h(
-        'span',
-        { class: 'soft' },
-        lines.map((l) => l.name + ' ' + (l.values[at] === null ? 'no answer' : say(g.what, l.values[at]))).join(', '),
-      ),
+      h('b', { class: 'strong' }, timeAt(spot, count, data.end, data.step) + ': '),
+      h('span', { class: 'soft' }, lines.map((l) => l.name + ' ' + valueOf(l, spot, count)).join(', ')),
     );
     guess.textContent = guessWords(lines);
   }
@@ -386,6 +428,12 @@ export function graphsPage(app) {
     show();
     showKept();
   });
-  const timer = setInterval(load, 60000);
-  return { el, title: 'Graphs', leave: () => clearInterval(timer) };
+  let checked = app.state.checked;
+  // A new check came, so the graph moves too.
+  const moveOn = () => {
+    if (app.state.checked === checked || only) return;
+    checked = app.state.checked;
+    load();
+  };
+  return { el, title: 'Graphs', fresh: moveOn };
 }

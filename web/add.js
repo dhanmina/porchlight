@@ -1,4 +1,4 @@
-import { h, icon, chevron, ask, ms, command } from './ui.js';
+import { h, icon, chevron, ask, ms, command, fromProxmox } from './ui.js';
 
 const WAYS = [
   ['apps', 'apps', 'Find apps on a server', 'Jellyfin, Home Assistant, Plex and others. Porchlight looks for them.'],
@@ -88,25 +88,35 @@ const isHome = (host) =>
   !host.includes('.') ||
   /\.(lan|local|home|internal|arpa|ts\.net)$/.test(host);
 
-// A public website needs the internet. Something on the same address as a server runs on that server.
-function parentFor(app, kind, address) {
-  const host = hostOf(address);
-  const twin = app.state.things.find(
-    (t) => !t.server && t.address && hostOf(t.address) === host && t.runsOn && t.runsOn !== 'internet',
-  );
-  if (twin) return twin.runsOn;
-  return kind === 'website' && host && !isHome(host) ? 'internet' : '';
-}
+// A public website needs the internet. The server already knows what runs at home.
+const parentFor = (kind, address, server) =>
+  server || (kind === 'website' && hostOf(address) && !isHome(hostOf(address)) ? 'internet' : '');
 
+// Nothing is chosen when nobody knows, so an app is never left alone by accident.
 function runsOnField(app, value) {
   const hosts = app.state.things.filter((t) => t.server || t.kind === 'internet' || t.kind === 'ping');
   const field = h(
     'select',
-    { class: 'field', style: 'max-width: 100%', value },
-    h('option', { value: '' }, 'I do not know'),
+    { class: 'field', style: 'max-width: 100%', value: value || '?', required: true },
+    h('option', { value: '?', disabled: true }, 'Choose one'),
     hosts.map((t) => h('option', { value: t.id }, t.name)),
+    h('option', { value: '' }, 'Not on any of these'),
   );
   return field;
+}
+
+// Says what "Not on any of these" means, right when it is chosen.
+function alone(field, wrong, words = 'You get a separate message for each one.') {
+  const text = h('p', { class: 'small soft', style: 'margin-top: -10px' });
+  const look = () => {
+    text.textContent = field.value === '' ? words : '';
+    text.hidden = field.value !== '';
+  };
+  field.addEventListener('change', look);
+  field.addEventListener('change', () => (wrong.textContent = ''));
+  field.addEventListener('look', look);
+  look();
+  return text;
 }
 
 function single(app, kind) {
@@ -127,6 +137,7 @@ function single(app, kind) {
     answer,
     label('Name', '', name),
     label('Runs on', 'If that is down, you get one message, not two.', runsOn),
+    alone(runsOn, wrong, 'You get a separate message when this is down.'),
   );
   const run = runner(button, wrong);
   let tried = '';
@@ -140,6 +151,11 @@ function single(app, kind) {
   const send = async (e) => {
     e.preventDefault();
     if (!more.hidden) {
+      if (runsOn.value === '?') {
+        wrong.textContent = 'Choose what it runs on first.';
+        runsOn.focus();
+        return;
+      }
       await run('Adding', async () => {
         const [id] = await ask('POST', 'things', [
           { kind, address: address.value, name: name.value, runsOn: runsOn.value },
@@ -155,7 +171,8 @@ function single(app, kind) {
       answer.className = r.ok ? 'right-text' : 'wrong-text';
       answer.textContent = r.ok ? 'It works. It answered in ' + ms(r.ms) + '.' : r.why + ' You can still add it.';
       if (!name.value) name.value = r.title || (kind === 'dns' ? 'Pi-hole' : hostOf(r.address) || r.address);
-      if (!chosen) runsOn.value = parentFor(app, kind, r.address);
+      if (!chosen) runsOn.value = parentFor(kind, r.address, r.server) || '?';
+      runsOn.dispatchEvent(new Event('look'));
       more.hidden = false;
       name.required = true;
     });
@@ -179,7 +196,7 @@ function pickList(items, button) {
     h('input', {
       type: 'checkbox',
       class: 'tick',
-      checked: !x.have && !x.later,
+      checked: !x.have && !x.later && !x.minor,
       disabled: x.have,
       onchange: () => count(),
     }),
@@ -187,95 +204,175 @@ function pickList(items, button) {
   const count = () => {
     const n = boxes.filter((b) => b.checked && !b.disabled).length;
     button.disabled = !n;
-    button.textContent = n ? 'Add ' + n : 'Nothing chosen';
+    button.textContent = n ? 'Add ' + n : items.every((x) => x.have || x.minor) ? 'Nothing new here' : 'Nothing chosen';
   };
   count();
-  return {
-    el: h(
-      'div',
-      { class: 'card rows' },
-      items.map((x, i) =>
+  const rows = (minor) =>
+    items.map(
+      (x, i) =>
+        !!x.minor === minor &&
         h(
           'label',
           { class: 'found' },
           boxes[i],
           h('span', {}, x.name, h('small', {}, x.have ? 'You already watch this' : x.text)),
         ),
-      ),
+    );
+  return {
+    el: h(
+      'div',
+      {},
+      items.some((x) => !x.minor) && h('div', { class: 'card rows' }, rows(false)),
+      items.some((x) => x.minor) && [
+        h('p', { class: 'small soft', style: 'margin: 20px 4px 8px' }, 'Also open, but you probably do not need these'),
+        h('div', { class: 'card rows' }, rows(true)),
+      ],
     ),
     chosen: () => items.filter((_, i) => boxes[i].checked && !boxes[i].disabled),
   };
 }
 
 function findApps(app) {
-  const host = input({ required: true, name: 'host', inputmode: 'url' });
-  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const button = h('button', { class: 'button main' }, 'Look for apps');
   const result = h('div', { class: 'gap' });
-  const run = runner(button, wrong);
-  const look = (e) => {
-    e.preventDefault();
-    result.replaceChildren();
-    run('Looking, about 10 seconds', async () => {
-      const found = await ask('POST', 'find', { host: host.value });
-      if (!found.length) {
-        result.replaceChildren(
-          h(
-            'div',
-            { class: 'card' },
-            h('p', { class: 'strong' }, 'Nothing answered there.'),
-            h('p', { class: 'soft' }, 'The app may use a different port. Add it as a website or a port instead.'),
-          ),
-        );
-        return;
-      }
-      const have = new Set(app.state.things.map((t) => t.address));
-      const add = h('button', { class: 'button main' });
-      const list = pickList(
-        found.map((f) => ({ ...f, text: f.address, have: have.has(f.address) })),
-        add,
-      );
-      const runsOn = runsOnField(app, parentFor(app, 'port', host.value));
-      const bad = h('p', { class: 'wrong-text', role: 'alert' });
-      const save = runner(add, bad);
-      add.addEventListener('click', () =>
-        save('Adding', async () => {
-          await ask(
-            'POST',
-            'things',
-            list.chosen().map(({ name, kind, address }) => ({ name, kind, address, runsOn: runsOn.value })),
-          );
-          await app.refresh();
-          app.go('/');
-        }),
-      );
+  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
+  const host = input({ required: true, name: 'host', inputmode: 'url' });
+  const button = h('button', { class: 'button main' }, 'Look for apps');
+  const servers = app.state.things.filter((t) => t.server && t.status === 'working' && t.at?.length);
+  let busy = false;
+
+  const look = async (address, name) => {
+    if (busy) return;
+    busy = true;
+    button.disabled = true;
+    wrong.textContent = '';
+    result.replaceChildren(
+      h('div', { class: 'card soft', role: 'status' }, `Looking on ${name || address}. It takes about 10 seconds.`),
+    );
+    try {
+      show(await ask('POST', 'find', { host: address }), name || address);
+    } catch (e) {
+      result.replaceChildren();
+      wrong.textContent = e.message;
+    }
+    busy = false;
+    button.disabled = false;
+  };
+
+  const show = ({ apps, server }, name) => {
+    if (!apps.length) {
       result.replaceChildren(
-        h('h2', { class: 'section' }, 'Found on ' + host.value),
-        list.el,
         h(
           'div',
-          { class: 'card gap form', style: 'max-width: none' },
-          label('Which server is this?', 'If it goes down, you get one message for all of them.', runsOn),
-          bad,
-          h('div', {}, add),
+          { class: 'card' },
+          h('p', { class: 'strong' }, `Nothing answered on ${name}.`),
+          h('p', { class: 'soft' }, 'The app may use a different port. Add it as a website or a port instead.'),
         ),
       );
+      return;
+    }
+    const have = new Set(app.state.things.map((t) => t.address));
+    const add = h('button', { class: 'button main' });
+    const list = pickList(
+      apps.map((f) => ({ ...f, text: f.address, have: have.has(f.address) })),
+      add,
+    );
+    const runsOn = runsOnField(app, server);
+    const bad = h('p', { class: 'wrong-text', role: 'alert' });
+    const save = runner(add, bad);
+    add.addEventListener('click', () => {
+      if (runsOn.value === '?') {
+        bad.textContent = 'Choose the server first.';
+        runsOn.focus();
+        return;
+      }
+      save('Adding', async () => {
+        await ask(
+          'POST',
+          'things',
+          list.chosen().map(({ name, kind, address }) => ({ name, kind, address, runsOn: runsOn.value })),
+        );
+        await app.refresh();
+        app.go('/');
+      });
     });
+    const question = h(
+      'div',
+      { class: 'form' },
+      label('Which server is this?', 'If it goes down, you get one message for all of them.', runsOn),
+      alone(runsOn, bad),
+    );
+    // When we know the server, there is no question. Only a way to change it.
+    const known = app.state.things.find((t) => t.id === server);
+    const place = h(
+      'div',
+      {},
+      known
+        ? h(
+            'p',
+            {},
+            'These are on ',
+            h('b', { class: 'strong' }, known.name),
+            '. If it goes down, you get one message. ',
+            h('button', { class: 'link', type: 'button', onclick: () => place.replaceChildren(question) }, 'Change'),
+          )
+        : question,
+    );
+    result.replaceChildren(
+      h('h2', { class: 'section' }, 'Found on ' + name),
+      list.el,
+      h('div', { class: 'card gap form', style: 'max-width: none' }, place, bad, h('div', {}, add)),
+    );
   };
-  setTimeout(() => host.focus());
+
+  const typed = h(
+    'form',
+    {
+      class: 'form',
+      onsubmit: (e) => {
+        e.preventDefault();
+        look(host.value.trim());
+      },
+    },
+    label('Address of the server', 'Like 192.168.1.5. Only look at your own servers.', host),
+    h('div', {}, button),
+  );
+  if (!servers.length) {
+    setTimeout(() => host.focus());
+    return h('div', {}, h('div', { class: 'card' }, typed, wrong), result);
+  }
+  const other = h('div', { class: 'gap', hidden: true }, typed);
+  const chips = [...servers.map((t) => [t.name, () => look(t.at[0], t.name), t]), ['Another address', null]].map(
+    ([name, go]) =>
+      h(
+        'button',
+        {
+          class: 'chip',
+          type: 'button',
+          'aria-pressed': 'false',
+          onclick: (e) => {
+            if (busy) return;
+            for (const c of chips) c.setAttribute('aria-pressed', String(c === e.currentTarget));
+            other.hidden = !!go;
+            if (go) go();
+            else {
+              result.replaceChildren();
+              host.focus();
+            }
+          },
+        },
+        name,
+      ),
+  );
   return h(
     'div',
     {},
     h(
       'div',
       { class: 'card' },
-      h(
-        'form',
-        { class: 'form', onsubmit: look },
-        label('Address of the server', 'Like 192.168.1.5. Only look at your own servers.', host),
-        wrong,
-        h('div', {}, button),
-      ),
+      h('p', { class: 'strong', style: 'margin-bottom: 12px' }, 'Where should Porchlight look?'),
+      h('div', { class: 'chips' }, chips),
+      other,
+      wrong,
     ),
     result,
   );
@@ -297,7 +394,7 @@ function proxmox(app) {
           text:
             TYPE[g.type] +
             (g.type === 'node' ? '' : ' ' + g.ref.split('/')[1]) +
-            (g.up ? '' : ', turned off now. That will be okay.'),
+            (g.up ? '' : ', off now. You get no messages while it is off.'),
           later: !g.up,
         })),
         add,
@@ -306,17 +403,7 @@ function proxmox(app) {
       const save = runner(add, wrong);
       add.addEventListener('click', () =>
         save('Adding', async () => {
-          await ask(
-            'POST',
-            'things',
-            list.chosen().map((g) => ({
-              name: g.name || g.ref,
-              kind: 'proxmox',
-              address: g.ref,
-              okayOff: !g.up,
-              runsOn: g.type === 'node' ? '' : 'node/' + g.node,
-            })),
-          );
+          await ask('POST', 'things', list.chosen().map(fromProxmox));
           await app.refresh();
           app.go('/');
         }),
@@ -347,8 +434,20 @@ function proxmox(app) {
     const user = input({ required: true, name: 'user', value: 'porchlight@pve!read' });
     const secret = input({ required: true, name: 'secret', type: 'password', autocomplete: 'new-password' });
     const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-    const button = h('button', { class: 'button main' }, 'Connect');
+    const good = h('p', { class: 'right-text', role: 'status' });
+    const button = h('button', { class: 'button main' }, 'Save');
+    const test = h('button', { class: 'button', type: 'button' }, 'Test it');
+    const what = () => ({ address: address.value, user: user.value, secret: secret.value });
     const run = runner(button, wrong);
+    const tryIt = runner(test, wrong);
+    test.addEventListener('click', () => {
+      good.textContent = '';
+      if (!test.form.reportValidity()) return;
+      tryIt('Testing', async () => {
+        const { count } = await ask('POST', 'proxmox', { ...what(), test: true });
+        good.textContent = `It works. Porchlight can see ${count} of your servers.`;
+      });
+    });
     el.replaceChildren(
       h(
         'div',
@@ -386,8 +485,8 @@ function proxmox(app) {
                 style: 'margin-top: 14px',
                 onsubmit: (e) => {
                   e.preventDefault();
-                  run('Connecting', async () => {
-                    await ask('POST', 'proxmox', { address: address.value, user: user.value, secret: secret.value });
+                  run('Testing', async () => {
+                    await ask('POST', 'proxmox', what());
                     await app.refresh();
                     connected();
                   });
@@ -396,8 +495,9 @@ function proxmox(app) {
               label('Address of Proxmox', 'Like 192.168.1.10', address),
               label('Name of the key', '', user),
               label('The key', '', secret),
+              good,
               wrong,
-              h('div', {}, button),
+              h('div', { class: 'buttons' }, button, test),
             ),
           ),
         ),

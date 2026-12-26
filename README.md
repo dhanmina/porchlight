@@ -10,7 +10,8 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **A clue.** The message says what was unusual just before, like "memory was at 97%".
 - **Your own note.** Write how to fix it once, and it comes with the message.
 - **Graphs you make by finishing a sentence.** "Show memory for the last day of..." Any graph can warn you, with your own number.
-- **It finds your apps.** Give it an address, and it looks for Jellyfin, Home Assistant, Plex and others.
+- **It finds your apps.** Choose a server, and it looks for Jellyfin, Home Assistant, Plex and others.
+- **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **Quiet when you want.** Quiet hours, quiet for one server, or "okay to be off".
 
 ![Making a graph, and one server opened on a phone](docs/graphs.png)

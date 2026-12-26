@@ -284,6 +284,16 @@ func TestOkayToBeOff(t *testing.T) {
 	h.want(0)
 }
 
+func TestOkayToBeOffWhileDown(t *testing.T) {
+	h := newHouse(t)
+	h.pass(time.Minute)
+	h.fail["media"] = true
+	h.pass(5 * time.Minute)
+	h.app.change(func(s *Settings) error { s.Things[2].OkayOff = true; return nil })
+	h.pass(time.Minute)
+	h.want(1, "media is okay to be off")
+}
+
 func TestMemoryNeedsTenMinutesAndGivesTheClue(t *testing.T) {
 	h := newHouse(t)
 	h.pass(time.Minute)
