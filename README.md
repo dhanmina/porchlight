@@ -67,7 +67,7 @@ sh build.sh
 ./porchlight
 ```
 
-`watch.go` decides what is down, `problem.go` decides what is one problem, and `telegram.go` keeps the messages right.
+`watch.go` decides what is down, `problem.go` decides what is one problem, `message.go` says it in words, and `telegram.go` keeps the messages right. `store.go` writes the history and `history.go` reads it.
 
 ## License
 

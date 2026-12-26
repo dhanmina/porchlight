@@ -100,7 +100,7 @@ function endNames(lines, what, y, x, top, floor, faded, width) {
       opacity: faded(l) ? 0.2 : 1,
       style: `fill: ${l.color}; font-weight: 600; font-size: 14px`,
     });
-    text.textContent = say(what, l.now ?? v).replace(/ .*/, '°') + (width < 520 ? '' : ' ' + nameOf(l));
+    text.textContent = say(what, l.shows ?? v).replace(/ .*/, '°') + (width < 520 ? '' : ' ' + nameOf(l));
     return text;
   });
 }
@@ -110,7 +110,7 @@ export function draw(svg, data) {
   const paint = () => {
     const width = svg.clientWidth;
     if (!width) return;
-    const { lines, what, end, step, height = 280, plain, mini, filled, names, downs = [], limit, at, label } = data;
+    const { lines, what, end, step, height = 280, plain, filled, names, downs = [], limit, at, label } = data;
     const count = lines[0]?.values.length || 1;
     const left = plain ? 0 : LEFT,
       right = plain ? 0 : names ? room(lines, width) : RIGHT,

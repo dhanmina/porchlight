@@ -20,10 +20,15 @@ const TABS = [
   ['Settings', '/settings', 'gear'],
 ];
 
+// Where you were on the overview, so going back does not start at the top again.
+let wasAt = 0;
+
 export function go(path, replace) {
+  const from = location.pathname;
+  if (from === '/') wasAt = scrollY;
   if (path !== location.pathname) history[replace ? 'replaceState' : 'pushState']({}, '', path);
   show();
-  scrollTo(0, 0);
+  scrollTo(0, path === '/' && from.startsWith('/thing/') ? wasAt : 0);
 }
 
 addEventListener('popstate', show);
@@ -74,7 +79,7 @@ function show() {
           h(
             'span',
             { class: 'buttons' },
-            h('a', { class: 'button with-icon', href: '/add' }, icon('plus', 20), 'Add'),
+            h('a', { class: 'button with-icon', href: '/add', 'aria-current': here('/add') }, icon('plus', 20), 'Add'),
             h(
               'a',
               {
@@ -152,7 +157,7 @@ async function start() {
   let hello;
   try {
     hello = await ask('GET', 'hello');
-  } catch (e) {
+  } catch {
     root.replaceChildren(
       h(
         'div',

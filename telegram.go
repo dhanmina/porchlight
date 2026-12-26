@@ -11,7 +11,6 @@ import (
 	"log"
 	"net/http"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -88,18 +87,6 @@ func sendMessage(ctx context.Context, token string, chat int64, text string, sil
 	}
 	err := telegram(ctx, token, "sendMessage", message, &sent)
 	return sent.ID, err
-}
-
-// messageText is one problem as a Telegram message.
-func (p *Problem) messageText(s Settings) string {
-	lines := []string{"<b>" + html.EscapeString(p.title(s.Look)) + "</b>"}
-	for _, line := range p.lines(s) {
-		lines = append(lines, html.EscapeString(line))
-	}
-	if p.Fix != "" && p.End == 0 {
-		lines = append(lines, "", "<i>Your note:</i> "+html.EscapeString(p.Fix))
-	}
-	return strings.Join(lines, "\n")
 }
 
 // isSilent tells if a message should come without a sound.

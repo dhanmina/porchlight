@@ -77,7 +77,7 @@ func serve(dir, listen string) error {
 	}
 	app.mu.Lock()
 	defer app.mu.Unlock()
-	return app.store.db.Close()
+	return app.store.close()
 }
 
 // newPassword is for someone who forgot the password. It signs out every device.

@@ -270,42 +270,6 @@ func (p Past) percents() (cpu, memory, disk *float64) {
 	return cpu, percent(cmp.Or(p.Mem, p.MemUsed), cmp.Or(p.MaxMem, p.MemTotal)), percent(cmp.Or(p.Disk, p.RootUsed), cmp.Or(p.MaxDisk, p.RootTotal))
 }
 
-// fillGaps asks Proxmox what happened while Porchlight was off, like during an update.
-func (a *App) fillGaps(ctx context.Context, now time.Time) {
-	gaps, err := a.store.emptyGaps(now)
-	if err != nil || len(gaps) == 0 {
-		return
-	}
-	a.mu.Lock()
-	link, secret, every := a.settings.Proxmox, a.secrets.Proxmox, int64(a.settings.Often)
-	guests, things := slices.Clone(a.guests), slices.Clone(a.settings.Things)
-	a.mu.Unlock()
-	if link.Address != "" && len(guests) == 0 {
-		return // not connected yet, try again later
-	}
-	for _, t := range things {
-		i := slices.IndexFunc(guests, func(g Guest) bool { return g.Ref == t.Address })
-		if t.Kind != KindProxmox || i < 0 {
-			continue
-		}
-		var past []Past
-		if _, err := proxmoxGet(ctx, link, secret, rrdPath(guests[i])+"?timeframe=day&cf=AVERAGE", &past); err != nil {
-			return
-		}
-		for _, g := range gaps {
-			if g.Start < t.Cleared {
-				continue
-			}
-			if err := a.store.fillGap(t.ID, g, past, every); err != nil {
-				log.Println("could not fill a gap:", err)
-			}
-		}
-	}
-	for _, g := range gaps {
-		a.store.gapFilled(g)
-	}
-}
-
 func rrdPath(g Guest) string {
 	path := "/nodes/" + url.PathEscape(g.Node)
 	if g.Type != "node" {

@@ -1,0 +1,147 @@
+// The drives of a server, each with its graphs and its own numbers.
+import { ask, fromHeat, h, heat, heatUnit, icon, percent, toHeat, usedOf } from './ui.js';
+import { choice, number, saver } from './rows.js';
+import { graphCard, peak } from './cards.js';
+
+const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storage in Proxmox' };
+
+// Every drive has one row. Press it for its graphs and its own numbers.
+const FEW = 5;
+export function drivesPart(app, t, data, range, { open, toggle, again, all, showAll }) {
+  const limits = (d) => {
+    const mine = t.ownDrives?.[d.id] || {};
+    const a = app.state.settings.alerts;
+    return {
+      mine,
+      hot: mine.heat ?? (d.kind === 'hdd' ? a.heatHdd : a.heatNvme),
+      full: mine.disk ?? t.own.disk ?? a.disk,
+    };
+  };
+  // What needs you comes first, then the fullest.
+  const score = (d) => {
+    const { hot, full } = limits(d);
+    return (d.gone || d.heat > hot || d.disk > full ? 1000 : 0) + (d.disk ?? 0);
+  };
+  const list = (t.drives || []).toSorted((a, b) => score(b) - score(a));
+  const rest = list.length > FEW + 1 && !all ? list.length : 0;
+  const hint =
+    t.oldScript || (t.host && t.kind === 'proxmox' && !t.hasScript)
+      ? h(
+          'p',
+          { class: 'small soft', style: 'margin: 8px 4px 0' },
+          t.oldScript
+            ? 'The script on this server is an old one. Run its command once more, and every drive gets a row here. '
+            : 'With a small script, you also see each drive and its temperature. ',
+          h('a', { href: `/thing/${t.id}/settings` }, 'Show the command'),
+        )
+      : null;
+  if (!list.length && !hint) return [];
+  return [
+    h('h2', { class: 'section', style: 'margin-top: 28px' }, 'Drives'),
+    list.length > 0 &&
+      h(
+        'div',
+        { class: 'card rows' },
+        list.slice(0, rest ? FEW : undefined).map((d) => {
+          const { mine, hot, full } = limits(d);
+          if (d.gone) return goneDrive(t, d, again);
+          const isOpen = open === d.id;
+          return h(
+            'div',
+            { class: 'drive' },
+            h(
+              'button',
+              { type: 'button', 'aria-expanded': String(isOpen), 'data-key': d.id, onclick: () => toggle(d.id) },
+              h('span', {}, h('span', { class: 'strong' }, d.name), h('small', {}, KIND[d.kind] || 'Drive')),
+              h(
+                'span',
+                { class: 'full' },
+                d.disk === null
+                  ? h('small', {}, 'Its space is not known here')
+                  : [
+                      percent(d.disk) + ' full',
+                      h(
+                        'div',
+                        { class: 'meter' },
+                        h('i', {
+                          class: d.disk > full && 'high',
+                          style: `width: ${Math.max(2, Math.min(100, d.disk))}%`,
+                        }),
+                      ),
+                    ],
+              ),
+              h('span', { class: 'heat' + (d.heat > hot ? ' bad strong' : '') }, d.heat === null ? '' : heat(d.heat)),
+              h('span', { class: 'turn' }, icon('next', 18)),
+            ),
+            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again }),
+          );
+        }),
+        rest > 0 &&
+          h(
+            'div',
+            { class: 'choice' },
+            h('button', { class: 'link', type: 'button', onclick: showAll }, `Show all ${rest}`),
+          ),
+      ),
+    hint,
+  ];
+}
+
+function goneDrive(t, d, again) {
+  return h(
+    'div',
+    { class: 'choice' },
+    h(
+      'span',
+      { class: 'words' },
+      h('span', { class: 'strong' }, d.name),
+      h('small', { class: 'bad' }, 'Gone. The server does not see it any more.'),
+    ),
+    h(
+      'button',
+      {
+        class: 'button',
+        onclick: async () => {
+          await ask('DELETE', `things/${t.id}/drives/${encodeURIComponent(d.id)}`);
+          again();
+        },
+      },
+      'I took it out',
+    ),
+  );
+}
+
+function driveDetails(app, t, d, data, range, { hot, full, mine, again }) {
+  const lines = data.drives?.[d.id] || {};
+  const { word, save } = saver(async (change) => {
+    await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...mine, ...change } } });
+  });
+  const limit = (key, name, value, unit, show, read) =>
+    choice({
+      name,
+      field: number(name, show(value), unit, async (v, f) => (await save({ [key]: read(v) }, f)) && again(), 300),
+      note: mine[key] != null && 'Only for this drive',
+      back: 'Use the normal number',
+      reset: async () => (await save({ [key]: null })) && again(),
+    });
+  const same = (v) => v;
+  const card = (what, name, now, calm) =>
+    lines[what] && graphCard({ what, name, now, calm, values: lines[what], t, data, range, height: 150 });
+  return h(
+    'div',
+    { class: 'drive-more' },
+    card('disk', 'Space', percent(d.disk), d.total ? usedOf(d.used, d.total) : ''),
+    card('heat', 'Temperature', heat(d.heat), lines.heat && peak('heat', lines.heat, data)),
+    d.disk !== null && limit('disk', 'Tell me when it is fuller than', full, '%', same, same),
+    d.heat !== null &&
+      limit(
+        'heat',
+        'Tell me when it is hotter than',
+        hot,
+        heatUnit(),
+        (v) => Math.round(toHeat(v)),
+        (v) => Math.round(fromHeat(v)),
+      ),
+    word,
+  );
+}

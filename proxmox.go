@@ -24,6 +24,9 @@ type Guest struct {
 	Result Result `json:"-"`
 }
 
+// proxmoxSessions makes the next connection cheaper for both sides.
+var proxmoxSessions = tls.NewLRUClientSessionCache(8)
+
 var errProxmoxCert = errors.New("The certificate of Proxmox is not the one Porchlight knows. If you changed it, connect Proxmox again in Settings.")
 
 // proxmoxAddress fills in what people leave out: https and port 8006.
@@ -51,6 +54,7 @@ func proxmoxGet(ctx context.Context, link ProxmoxLink, secret, path string, into
 		DisableKeepAlives: true,
 		DialContext:       dial,
 		TLSClientConfig: &tls.Config{
+			ClientSessionCache: proxmoxSessions,
 			InsecureSkipVerify: true, // checked by fingerprint just below
 			VerifyConnection: func(c tls.ConnectionState) error {
 				sum := sha256.Sum256(c.PeerCertificates[0].Raw)

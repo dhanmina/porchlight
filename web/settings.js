@@ -12,9 +12,10 @@ import {
   toHeat,
   fromHeat,
   heatUnit,
+  isPhone,
 } from './ui.js';
 import { sortable } from './drag.js';
-import { saver, choice, tall, select, toggle, number, AFTER, wordFor } from './rows.js';
+import { saver, choice, select, toggle, number, AFTER, wordFor } from './rows.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'For everything. One server can have its own numbers: open it, then press its gear.'],
@@ -56,7 +57,6 @@ const REMIND = [
   [180, 'Every 3 hours'],
   [1440, 'Every day'],
 ];
-const isPhone = () => matchMedia('(max-width: 760px)').matches;
 
 export function settingsPage(app, id) {
   const el = h('div');
@@ -500,7 +500,7 @@ const PARTS = {
     ];
   },
 
-  checks(app, save, again) {
+  checks(app, save) {
     const s = app.state.settings;
     const place = h('div', { style: 'flex: 1 0 100%' });
     const chat = s.telegram.chat;
@@ -577,7 +577,7 @@ const PARTS = {
     ];
   },
 
-  safety(app, save, again) {
+  safety(app) {
     const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
     const wrong = h('p', { class: 'wrong-text', role: 'alert' });
     file.addEventListener('change', async () => {

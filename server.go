@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"crypto/tls"
 	"embed"
 	"encoding/json"
@@ -10,9 +11,13 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"mime"
 	"net/http"
+	"path"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -60,7 +65,7 @@ func (a *App) routes() http.Handler {
 			}
 			if data != nil {
 				w.Header().Set("Content-Type", "application/json")
-				json.NewEncoder(w).Encode(data)
+				sendJSON(w, r, data)
 			}
 		}
 	}
@@ -272,30 +277,97 @@ func read(r *http.Request, into any) error {
 }
 
 // webPages gives the files of the page. Every address without a file is the page itself.
+// sendJSON packs what is big, because a page asks for it every few seconds.
+func sendJSON(w http.ResponseWriter, r *http.Request, data any) {
+	text, err := json.Marshal(data)
+	if err != nil {
+		log.Println("could not write an answer:", err)
+		return
+	}
+	if len(text) < 1400 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Write(text)
+		return
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	zip := packers.Get().(*gzip.Writer)
+	defer packers.Put(zip)
+	zip.Reset(w)
+	zip.Write(text)
+	zip.Close()
+}
+
+var packers = sync.Pool{New: func() any {
+	zip, _ := gzip.NewWriterLevel(nil, gzip.BestSpeed)
+	return zip
+}}
+
 func webPages() http.HandlerFunc {
 	files, _ := fs.Sub(webFiles, "web")
+	pages := map[string][]byte{} // text files, ready and packed
+	links := ""
+	names, _ := fs.Glob(files, "*")
+	for _, name := range names {
+		if !slices.Contains([]string{".js", ".css", ".svg", ".webmanifest"}, path.Ext(name)) {
+			continue
+		}
+		text, _ := fs.ReadFile(files, name)
+		pages[name] = pack(text)
+		if path.Ext(name) == ".js" && name != "theme.js" {
+			links += `<link rel="modulepreload" href="/` + version + "/" + name + `" />`
+		}
+	}
 	index, _ := fs.ReadFile(files, "index.html")
 	index = bytes.ReplaceAll(index, []byte("VERSION"), []byte(version))
+	// The page asks for all its parts at once, not one after the other.
+	index = pack(bytes.Replace(index, []byte("</head>"), []byte(links+"</head>"), 1))
+
 	return func(w http.ResponseWriter, r *http.Request) {
-		path := strings.TrimPrefix(r.URL.Path, "/")
+		name := strings.TrimPrefix(r.URL.Path, "/")
 		// Files are asked with the version in front, so an update never mixes old and new ones.
-		path, exact := strings.CutPrefix(path, version+"/")
-		_, err := fs.Stat(files, path)
-		if err != nil && (strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".css")) {
-			http.NotFound(w, r) // a file of an older version
+		name, exact := strings.CutPrefix(name, version+"/")
+		cache := "no-cache"
+		if exact {
+			cache = "public, max-age=31536000, immutable"
+		}
+		if text, ok := pages[name]; ok {
+			w.Header().Set("Content-Type", mime.TypeByExtension(path.Ext(name)))
+			w.Header().Set("Cache-Control", cache)
+			sendPacked(w, r, text)
 			return
 		}
-		if err != nil || path == "" || path == "index.html" {
+		_, err := fs.Stat(files, name)
+		switch {
+		case err != nil && slices.Contains([]string{".js", ".css"}, path.Ext(name)):
+			http.NotFound(w, r) // a file of an older version
+		case err != nil || name == "" || name == "index.html":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Write(index)
-			return
+			sendPacked(w, r, index)
+		default:
+			w.Header().Set("Cache-Control", cache)
+			http.ServeFileFS(w, r, files, name)
 		}
-		if exact {
-			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
-		} else {
-			w.Header().Set("Cache-Control", "no-cache")
-		}
-		http.ServeFileFS(w, r, files, path)
+	}
+}
+
+func pack(text []byte) []byte {
+	var out bytes.Buffer
+	zip, _ := gzip.NewWriterLevel(&out, gzip.BestCompression)
+	zip.Write(text)
+	zip.Close()
+	return out.Bytes()
+}
+
+// sendPacked sends packed text, and unpacks it first for the few that cannot do that.
+func sendPacked(w http.ResponseWriter, r *http.Request, text []byte) {
+	w.Header().Set("Vary", "Accept-Encoding")
+	if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Set("Content-Length", strconv.Itoa(len(text)))
+		w.Write(text)
+		return
+	}
+	if zip, err := gzip.NewReader(bytes.NewReader(text)); err == nil {
+		io.Copy(w, zip)
 	}
 }

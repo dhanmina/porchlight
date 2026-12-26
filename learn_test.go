@@ -78,7 +78,7 @@ func TestProxmoxKnowsAddressesAndThePast(t *testing.T) {
 			t.Fatalf("%s: %d of %d points, first %v", name, have, len(line), line[0])
 		}
 	}
-	if v, _, _ := h.app.store.average("media", "memory", h.now.Add(-time.Minute), h.now); v != 80 {
+	if v, _ := h.app.store.line("media", "memory", Span{time.Minute, stepRaw, 20}, h.now); v[len(v)-1] == nil || *v[len(v)-1] != 80 {
 		t.Fatal("the past took the place of our own number", v)
 	}
 	if !h.app.store.hasPast("media") || h.app.store.hasPast("jelly") {

@@ -1,0 +1,149 @@
+// The graphs on the page of one server or website.
+import { WHAT, big, h, heat, lighter, s, say, span, usedOf } from './ui.js';
+import { draw, missing, secondsAt, timeAt } from './chart.js';
+
+// One graph with its name, the number now, and a line that follows your finger.
+export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height }) {
+  const chart = s('svg', { class: 'chart' });
+  const note = h('p', {}, calm);
+  const view = {
+    lines: [{ values, color: 'var(--good)' }],
+    what,
+    end: data.end,
+    step: data.step,
+    height,
+    filled: true,
+    downs: data.outages,
+    label: `${name} for the last ${range}, now ${now}`,
+  };
+  const point = (e) => {
+    const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    note.textContent =
+      timeAt(i, values.length, data.end, data.step) +
+      ': ' +
+      (values[i] === null
+        ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages, data.gaps, data.step)
+        : say(what, values[i]));
+    chart.classList.add('pointing');
+    draw(chart, { ...view, at: i });
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', () => {
+    chart.classList.remove('pointing');
+    note.textContent = calm;
+    draw(chart, view);
+  });
+  requestAnimationFrame(() => draw(chart, view));
+  return h(
+    'div',
+    { class: 'graph' },
+    h('div', { class: 'graph-top' }, h('span', {}, name), h('b', {}, now)),
+    chart,
+    note,
+  );
+}
+
+// The heat of the CPU and of every drive in one graph. Point at a name, and the others fade.
+export function heatCard(lines, t, data, range, height) {
+  const chart = s('svg', { class: 'chart' });
+  const count = lines[0].values.length;
+  let at = null;
+  let only = null;
+  lines.forEach((l, i) => {
+    l.color = `var(--c${i + 1})`;
+    l.shown = h('b', {}, heat(l.now));
+  });
+  const when = h('b', {}, 'Now');
+  const paint = () => {
+    when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
+    for (const l of lines) {
+      const v = at === null ? l.now : l.values[at];
+      l.shows = v ?? undefined; // the number beside its name
+      l.shown.textContent =
+        v !== null || at === null
+          ? heat(v)
+          : missing(secondsAt(at, count, data.end, data.step), t.added, data.outages, data.gaps, data.step);
+    }
+    draw(chart, {
+      lines,
+      what: 'heat',
+      end: data.end,
+      step: data.step,
+      height,
+      filled: true,
+      names: true,
+      downs: data.outages,
+      only,
+      at,
+      label: `Temperature for the last ${range}. ${lines.map((l) => `${l.name} ${heat(l.now)}`).join(', ')}`,
+    });
+  };
+  const point = (e) => {
+    at = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    chart.classList.add('pointing');
+    paint();
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', () => {
+    at = null;
+    chart.classList.remove('pointing');
+    paint();
+  });
+  const { props } = lighter((id) => {
+    only = id;
+    paint();
+  });
+  requestAnimationFrame(paint);
+  return h(
+    'div',
+    { class: 'graph' },
+    h('div', { class: 'graph-top' }, h('span', {}, 'Temperature'), when),
+    chart,
+    h(
+      'div',
+      { class: 'legend' },
+      lines.map((l) =>
+        h(
+          'button',
+          { type: 'button', style: '--mine: ' + l.color, ...props(l.id) },
+          h('i'),
+          h('span', {}, l.name),
+          l.shown,
+        ),
+      ),
+    ),
+  );
+}
+
+export function noteFor(what, values, t, data) {
+  if (what === 'memory' && t.memTotal) return usedOf(t.memUsed, t.memTotal);
+  if (what === 'disk' && t.diskTotal)
+    return (
+      usedOf(t.diskUsed, t.diskTotal) +
+      (t.fullIn || data.thing.fullIn ? `. At this speed it is full in about ${span(data.thing.fullIn * 86400)}` : '')
+    );
+  return usual(what, values) + peak(what, values, data);
+}
+
+// The usual value is the one in the middle, so one bad minute does not change it.
+function usual(what, values) {
+  const all = values.filter((v) => v !== null).sort((a, b) => a - b);
+  return what === 'time' && all.length > 4 ? `Usually ${say(what, all[Math.floor(all.length / 2)])}. ` : '';
+}
+
+export function peak(what, values, data) {
+  let most = -1,
+    at = 0;
+  values.forEach((v, i) => {
+    if (v !== null && v > most) {
+      most = v;
+      at = i;
+    }
+  });
+  return (
+    { cpu: 'Busiest', heat: 'Hottest', time: 'Slowest', memory: 'Highest', disk: 'Highest' }[what] +
+    ` at ${timeAt(at, values.length, data.end, data.step)}, ${say(what, most)}`
+  );
+}

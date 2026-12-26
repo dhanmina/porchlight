@@ -239,6 +239,7 @@ pre {
 .square {
   width: 44px;
 }
+.button[aria-current],
 .square[aria-current],
 .square[aria-expanded='true'] {
   background: var(--ink);
@@ -260,7 +261,7 @@ pre {
   text-decoration: none;
 }
 @media (hover: hover) {
-  .button:hover:not(.main, .danger, :disabled),
+  .button:hover:not(.main, .danger, :disabled, [aria-current]),
   .square:hover:not([aria-current], [aria-expanded='true']) {
     background: var(--press-more);
   }
@@ -560,6 +561,9 @@ pre {
   margin-top: 2px;
   font-size: 14px;
   color: var(--soft);
+}
+.choice > .words small.bad {
+  color: var(--bad);
 }
 .choice > .under {
   flex: 1 0 100%;
@@ -1146,7 +1150,15 @@ dialog .buttons {
   border-radius: 8px;
 }
 
-/* The names under a graph with many lines. */
+/* The names under a graph with many lines. A wide graph has them at the end of its lines. */
+.graph {
+  container-type: inline-size;
+}
+@container (min-width: 520px) {
+  .graph > .legend {
+    display: none;
+  }
+}
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -1201,6 +1213,76 @@ dialog .buttons {
 }
 a.event {
   text-decoration: none;
+}
+
+/* All graphs of a server at once, two beside each other. */
+.pairs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 40px;
+}
+.pairs .graph {
+  min-width: 0;
+}
+.pairs .graph:nth-child(-n + 2) {
+  border-top: 0;
+}
+/* The drives and what happened, also beside each other. */
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.halves > div {
+  min-width: 0;
+}
+.halves .drive > button {
+  grid-template-columns: minmax(0, 1fr) 100px 48px 18px;
+  gap: 8px 12px;
+}
+/* No space for that: buttons with the numbers, and one graph. */
+.tiles {
+  display: flex;
+  gap: 4px;
+}
+.card.rows.one {
+  padding-top: 12px;
+}
+.tiles button {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: center;
+}
+.tiles span,
+.tiles b {
+  display: block;
+  white-space: nowrap;
+}
+.tiles span {
+  font-size: 14px;
+  color: var(--soft);
+}
+.tiles b {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tiles button[aria-pressed='true'] {
+  background: var(--press);
+}
+.tiles button[aria-pressed='true'] span {
+  color: var(--ink);
+}
+.tiles + .graph {
+  border-top: 0;
+}
+/* The button says the name and the number already. */
+.one .graph:not(:has(.legend)) .graph-top {
+  display: none;
 }
 
 /* The drives of a server. */
@@ -1280,11 +1362,8 @@ a.event {
     z-index: 3;
     top: 0;
     margin: 0 -24px;
-    padding: 22px 24px 10px;
+    padding: 22px 24px 6px;
     background: var(--card);
-  }
-  .still .card-top + p {
-    margin-top: -6px;
   }
 }
 
@@ -1421,7 +1500,7 @@ a.event {
   .row.names + .row {
     border-top: 0;
   }
-  .title .square {
+  .title .buttons {
     position: absolute;
     top: calc(12px + env(safe-area-inset-top));
     right: 16px;

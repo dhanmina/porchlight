@@ -174,12 +174,13 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 			names = append(names, "heat")
 		}
 	}
-	for _, what := range names {
-		line, err := a.store.line(id, what, span, now)
-		if err != nil {
-			return nil, err
-		}
-		if slices.ContainsFunc(line, func(v *float64) bool { return v != nil }) {
+	some := func(v *float64) bool { return v != nil }
+	lines, err := a.store.lines(id, names, span, now)
+	if err != nil {
+		return nil, err
+	}
+	for what, line := range lines {
+		if slices.ContainsFunc(line, some) {
 			graphs[what] = line
 		}
 	}
@@ -190,13 +191,13 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	drives := map[string]map[string][]*float64{}
 	for _, d := range v.Drives {
+		lines, err := a.store.lines(driveKey(id, d.ID), []string{"disk", "heat"}, span, now)
+		if err != nil {
+			return nil, err
+		}
 		drives[d.ID] = map[string][]*float64{}
-		for _, what := range []string{"disk", "heat"} {
-			line, err := a.store.line(driveKey(id, d.ID), what, span, now)
-			if err != nil {
-				return nil, err
-			}
-			if slices.ContainsFunc(line, func(v *float64) bool { return v != nil }) {
+		for what, line := range lines {
+			if slices.ContainsFunc(line, some) {
 				drives[d.ID][what] = line
 			}
 		}

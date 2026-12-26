@@ -391,3 +391,5 @@ export const fromProxmox = (g) => ({
   okayOff: !g.up,
   runsOn: g.type === 'node' ? '' : 'node/' + g.node,
 });
+
+export const isPhone = () => matchMedia('(max-width: 760px)').matches;

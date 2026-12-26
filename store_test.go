@@ -1,0 +1,88 @@
+package main
+
+import (
+	"compress/gzip"
+	"io"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func rowsOnDisk(t *testing.T, s *Store) (n int) {
+	t.Helper()
+	if err := s.db.QueryRow("SELECT count(*) FROM history WHERE step = 0").Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestRowsWaitInMemory(t *testing.T) {
+	h := newHouse(t)
+	h.pass(4 * time.Minute)
+	if n := rowsOnDisk(t, h.app.store); n != 0 {
+		t.Fatal("it writes too often:", n)
+	}
+	line, _ := h.app.store.line("media", "memory", Span{2 * time.Minute, stepRaw, 20}, h.now)
+	if line[1] == nil || rowsOnDisk(t, h.app.store) == 0 {
+		t.Fatal("a graph does not see the newest numbers")
+	}
+	h.pass(time.Minute)
+	before := rowsOnDisk(t, h.app.store)
+	if err := h.app.store.close(); err != nil { // a normal stop loses nothing
+		t.Fatal(err)
+	}
+	s, _, err := openStore(h.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.close()
+	if rowsOnDisk(t, s) <= before {
+		t.Fatal("the last minute is gone")
+	}
+	h.app.store = s
+}
+
+func TestSqueezeInSteps(t *testing.T) {
+	h := newHouse(t)
+	for range 14 {
+		h.pass(5 * time.Minute)
+		if err := h.app.store.squeeze(h.now, 365); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var five, hours int
+	h.app.store.db.QueryRow("SELECT count(*) FROM history WHERE step = 300 AND thing = 'media'").Scan(&five)
+	h.app.store.db.QueryRow("SELECT count(*) FROM history WHERE step = 3600 AND thing = 'media'").Scan(&hours)
+	if five != 14 || hours != 1 {
+		t.Fatal(five, hours)
+	}
+}
+
+func TestPackedPages(t *testing.T) {
+	pages := webPages()
+	for path, want := range map[string]string{"/": "modulepreload", "/" + version + "/app.js": "import", "/" + version + "/style.css": ":root"} {
+		for _, packed := range []bool{true, false} {
+			r, w := httptest.NewRequest("GET", path, nil), httptest.NewRecorder()
+			if packed {
+				r.Header.Set("Accept-Encoding", "gzip, br")
+			}
+			pages(w, r)
+			var body io.Reader = w.Body
+			if packed != (w.Header().Get("Content-Encoding") == "gzip") {
+				t.Fatal(path, "is packed the wrong way")
+			}
+			if packed {
+				body, _ = gzip.NewReader(body)
+			}
+			if text, _ := io.ReadAll(body); !strings.Contains(string(text), want) {
+				t.Fatal(path, "is not what it should be")
+			}
+		}
+	}
+	w := httptest.NewRecorder()
+	pages(w, httptest.NewRequest("GET", "/v0/app.js", nil))
+	if w.Code != 404 {
+		t.Fatal("an old page gets new files")
+	}
+}

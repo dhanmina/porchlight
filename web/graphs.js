@@ -1,4 +1,4 @@
-import { h, s, icon, ask, WHAT, big, say, toHeat, fromHeat, heatUnit, lighter } from './ui.js';
+import { h, s, ask, WHAT, big, say, toHeat, fromHeat, heatUnit, lighter } from './ui.js';
 import { draw, timeAt, secondsAt, missing } from './chart.js';
 
 const MOST = 8;
@@ -346,7 +346,6 @@ export function graphsPage(app) {
                 step: d.step,
                 height: 70,
                 plain: true,
-                mini: true,
                 label: '',
               });
           })

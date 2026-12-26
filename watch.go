@@ -45,8 +45,15 @@ type State struct {
 	Asleep    bool // paused, and it does not answer
 	BackAt    time.Time
 	MS        *float64
+	Recent    []sample // answer times of the last ten minutes
 	CertEnd   int64
 	Numbers
+}
+
+// sample is one answer time.
+type sample struct {
+	at time.Time
+	ms float64
 }
 
 func newApp(dir string) (*App, error) {
@@ -262,6 +269,10 @@ func (a *App) judge(results map[string]Result, now time.Time) {
 			a.store.addNote(t.ID, "Restarted", now.Add(-time.Duration(r.Uptime)*time.Second))
 		}
 		st.MS, st.CertEnd, st.Numbers = r.MS, r.CertEnd, r.Numbers
+		if r.OK && r.MS != nil {
+			old := func(s sample) bool { return now.Sub(s.at) > 10*time.Minute }
+			st.Recent = append(slices.DeleteFunc(st.Recent, old), sample{now, *r.MS})
+		}
 		if r.OK {
 			if st.Down {
 				if err := a.store.endOutage(t.ID, now); err != nil {
@@ -343,14 +354,18 @@ func (a *App) judgeBlind(results map[string]Result, now time.Time) {
 
 // nightly makes the copy at 2:30 and keeps the history small.
 func (a *App) nightly(ctx context.Context) {
+	var squeezed int64
 	for {
 		a.mu.Lock()
 		now := time.Now().In(a.settings.location())
 		keep := a.settings.Keep
 		due := (now.Hour()*60+now.Minute() >= 150) && a.copied != "history-"+now.Format("2006-01-02")+".db"
 		a.mu.Unlock()
-		if err := a.store.squeeze(now, keep); err != nil {
-			log.Println("could not make the history smaller:", err)
+		if block := now.Unix() / stepFive; block != squeezed {
+			squeezed = block
+			if err := a.store.squeeze(now, keep); err != nil {
+				log.Println("could not make the history smaller:", err)
+			}
 		}
 		if due {
 			if err := a.store.copy(now); err != nil {
