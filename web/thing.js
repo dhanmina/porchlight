@@ -8,11 +8,13 @@ import {
   heat,
   span,
   moment,
-  clock,
   usedOf,
-  quietButton,
+  pauseButton,
+  pausedWords,
+  scriptCommand,
+  kept,
+  keepHere,
   sure,
-  command,
   toHeat,
   fromHeat,
   heatUnit,
@@ -24,15 +26,6 @@ import {
 import { draw, timeAt, secondsAt, missing } from './chart.js';
 import { saver, choice, tall, select, toggle, number, AFTER, wordFor } from './rows.js';
 
-// Hour moves while you look, so it is the first one. Your own choice stays on this device.
-function remembered() {
-  try {
-    return localStorage.getItem('range') === 'day' ? 'day' : 'hour';
-  } catch {
-    return 'hour';
-  }
-}
-
 export function thingPage(app, id, more) {
   const el = h('div');
   const page = { el, title: '' };
@@ -40,8 +33,9 @@ export function thingPage(app, id, more) {
   let data = null;
   let failed = '';
   let left = false;
-  let range = remembered();
+  let range = kept('range', ['hour', 'day'], 'hour'); // the hour moves while you look
   let turn = 0;
+  let wide = ''; // the drive that is open
   const find = () => app.state.things.find((t) => t.id === id);
 
   const top = h('div');
@@ -81,7 +75,7 @@ export function thingPage(app, id, more) {
         h(
           'div',
           { class: 'buttons' },
-          quietButton(id, t.quietTill, app.refresh),
+          ['', id].includes(t.pausedBy ?? '') && pauseButton(id, t.pausedTill, app.refresh),
           h(
             'a',
             {
@@ -102,7 +96,7 @@ export function thingPage(app, id, more) {
     body.className = open ? 'beside open' : '';
     body.replaceChildren(graphs, ...(open ? [panel] : []));
   };
-  const showGraphs = () => {
+  const showGraphs = (fresh) => {
     const t = find();
     if (failed) {
       graphs.replaceChildren(h('p', { class: 'wrong-text' }, failed));
@@ -111,16 +105,30 @@ export function thingPage(app, id, more) {
     if (!data || !t) return;
     const pick = (next) => {
       range = next;
-      try {
-        localStorage.setItem('range', next);
-      } catch {}
-      load();
+      keepHere('range', next);
+      load(true);
     };
-    const typing = graphs.contains(document.activeElement);
-    graphs.replaceChildren(...graphsAndEvents(t, data, range, pick));
-    if (typing) graphs.querySelector('.ranges [aria-pressed=true]')?.focus();
+    const field = graphs.contains(document.activeElement) && document.activeElement;
+    if (field && field.matches('input') && !fresh) return; // do not draw over what you type
+    const label = field && field.dataset.key;
+    graphs.replaceChildren(
+      ...graphsAndEvents(t, data, range, pick, () =>
+        drivesPart(app, t, data, range, {
+          open: wide,
+          toggle: (drive) => {
+            wide = wide === drive ? '' : drive;
+            showGraphs(true);
+          },
+          again: async () => {
+            await app.refresh();
+            await load(true);
+          },
+        }),
+      ),
+    );
+    if (label) graphs.querySelector(`[data-key="${CSS.escape(label)}"]`)?.focus();
   };
-  const load = async () => {
+  const load = async (fresh) => {
     const mine = ++turn;
     try {
       const next = await ask('GET', `things/${id}?range=${range}`);
@@ -130,7 +138,7 @@ export function thingPage(app, id, more) {
     } catch (e) {
       failed = e.message;
     }
-    if (!left) showGraphs();
+    if (!left) showGraphs(fresh);
   };
 
   if (!find()) {
@@ -142,7 +150,7 @@ export function thingPage(app, id, more) {
   }
   showTop();
   showBody();
-  settingsPanel(app, id, panel);
+  settingsPanel(app, id, panel, () => load(true));
   load();
   let checked = app.state.checked;
   let was = '';
@@ -163,6 +171,8 @@ export function thingPage(app, id, more) {
       memUsed: 0,
       diskUsed: 0,
       uptime: 0,
+      drives: 0,
+      fullest: 0,
     });
     if (now === was || el.querySelector('.popup:not([hidden])')) return;
     was = now;
@@ -171,7 +181,7 @@ export function thingPage(app, id, more) {
   page.moved = (path) => {
     if (path !== '/thing/' + id && path !== `/thing/${id}/settings`) return false;
     open = path.endsWith('/settings');
-    if (open) settingsPanel(app, id, panel);
+    if (open) settingsPanel(app, id, panel, () => load(true));
     showTop();
     showBody();
     return true;
@@ -187,13 +197,62 @@ export function thingPage(app, id, more) {
 function howLong(state, t) {
   const why = t.why && !/[.!?]$/.test(t.why) ? t.why + '.' : t.why;
   if (t.status === 'down') return `For ${span(state.now - t.since)}. ${why || ''}`;
+  if (t.status === 'paused') {
+    const parent = state.things.find((x) => x.id === t.pausedBy);
+    const till = pausedWords(t.pausedTill);
+    if (t.pausedBy === 'all') return `Everything is, ${till}.`;
+    if (parent && parent.id !== t.id) return `Together with ${parent.name}, ${till}.`;
+    return big(till) + '.';
+  }
   if (t.status !== 'working') return why;
   if (t.uptime) return `On for ${span(t.uptime)}.`;
-  if (t.since === t.added) return `No problems since you added it, ${span(state.now - t.added)} ago.`;
+  if (t.since === Math.max(t.added, t.cleared || 0)) return `No problems so far, in ${span(state.now - t.since)}.`;
   return `No problems for ${span(state.now - t.since)}.`;
 }
 
-function graphsAndEvents(t, data, range, pick) {
+// One graph with its name, the number now, and a line that follows your finger.
+function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height }) {
+  const chart = s('svg', { class: 'chart' });
+  const note = h('p', {}, calm);
+  const view = {
+    lines: [{ values, color: 'var(--good)' }],
+    what,
+    end: data.end,
+    step: data.step,
+    height,
+    filled: true,
+    downs: data.outages,
+    label: `${name} for the last ${range}, now ${now}`,
+  };
+  const point = (e) => {
+    const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    note.textContent =
+      timeAt(i, values.length, data.end, data.step) +
+      ': ' +
+      (values[i] === null
+        ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages)
+        : say(what, values[i]));
+    chart.classList.add('pointing');
+    draw(chart, { ...view, at: i });
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', () => {
+    chart.classList.remove('pointing');
+    note.textContent = calm;
+    draw(chart, view);
+  });
+  requestAnimationFrame(() => draw(chart, view));
+  return h(
+    'div',
+    { class: 'graph' },
+    h('div', { class: 'graph-top' }, h('span', {}, name), h('b', {}, now)),
+    chart,
+    note,
+  );
+}
+
+function graphsAndEvents(t, data, range, pick, drives) {
   const now = {
     cpu: percent(t.cpu),
     memory: percent(t.memory),
@@ -203,49 +262,18 @@ function graphsAndEvents(t, data, range, pick) {
   };
   const cards = ['cpu', 'memory', 'disk', 'heat', 'time']
     .filter((what) => data.graphs[what])
-    .map((what) => {
-      const values = data.graphs[what];
-      const chart = s('svg', { class: 'chart' });
-      const note = h('p');
-      const calm = noteFor(what, values, t, data);
-      note.textContent = calm;
-      const point = (e) => {
-        const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
-        note.textContent =
-          timeAt(i, values.length, data.end, data.step) +
-          ': ' +
-          (values[i] === null
-            ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages)
-            : say(what, values[i]));
-        chart.classList.add('pointing');
-        draw(chart, { ...view, at: i });
-      };
-      chart.addEventListener('pointermove', point);
-      chart.addEventListener('pointerdown', point);
-      chart.addEventListener('pointerleave', () => {
-        chart.classList.remove('pointing');
-        note.textContent = calm;
-        draw(chart, view);
-      });
-      const view = {
-        lines: [{ values, color: 'var(--good)' }],
+    .map((what) =>
+      graphCard({
         what,
-        end: data.end,
-        step: data.step,
-        height: 84,
-        plain: true,
-        downs: data.outages,
-        label: `${big(WHAT[what])} for the last ${range}, now ${now[what]}`,
-      };
-      requestAnimationFrame(() => draw(chart, view));
-      return h(
-        'div',
-        { class: 'graph' },
-        h('div', { class: 'graph-top' }, h('span', {}, big(WHAT[what])), h('b', {}, now[what])),
-        chart,
-        note,
-      );
-    });
+        now: now[what],
+        calm: noteFor(what, data.graphs[what], t, data),
+        values: data.graphs[what],
+        t,
+        data,
+        range,
+        height: what === 'time' ? 260 : 170,
+      }),
+    );
   const events = [
     ...data.outages.map((o) => ({
       t: o.start,
@@ -262,7 +290,7 @@ function graphsAndEvents(t, data, range, pick) {
         'div',
         { class: 'ranges', role: 'group', 'aria-label': 'How far back' },
         ['hour', 'day'].map((r) =>
-          h('button', { 'aria-pressed': String(r === range), onclick: () => pick(r) }, big(r)),
+          h('button', { 'aria-pressed': String(r === range), 'data-key': r, onclick: () => pick(r) }, big(r)),
         ),
       ),
     cards.length
@@ -276,6 +304,7 @@ function graphsAndEvents(t, data, range, pick) {
           (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') +
           ' a graph to see each moment.',
       ),
+    ...drives(),
     h('h2', { class: 'section', style: 'margin-top: 28px' }, 'What happened'),
     h(
       'div',
@@ -294,6 +323,16 @@ function noteFor(what, values, t, data) {
       usedOf(t.diskUsed, t.diskTotal) +
       (t.fullIn || data.thing.fullIn ? `. At this speed it is full in about ${span(data.thing.fullIn * 86400)}` : '')
     );
+  return usual(what, values) + peak(what, values, data);
+}
+
+// The usual value is the one in the middle, so one bad minute does not change it.
+function usual(what, values) {
+  const all = values.filter((v) => v !== null).sort((a, b) => a - b);
+  return what === 'time' && all.length > 4 ? `Usually ${say(what, all[Math.floor(all.length / 2)])}. ` : '';
+}
+
+function peak(what, values, data) {
   let most = -1,
     at = 0;
   values.forEach((v, i) => {
@@ -308,9 +347,133 @@ function noteFor(what, values, t, data) {
   );
 }
 
+const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storage in Proxmox' };
+
+// Every drive has one row. Press it for its graphs and its own numbers.
+function drivesPart(app, t, data, range, { open, toggle, again }) {
+  const list = t.drives || [];
+  const hint =
+    t.oldScript || (t.host && t.kind === 'proxmox' && !t.hasScript)
+      ? h(
+          'p',
+          { class: 'small soft', style: 'margin: 8px 4px 0' },
+          t.oldScript
+            ? 'The script on this server is an old one. Run its command once more, and every drive gets a row here. '
+            : 'With a small script, you also see each drive and its temperature. ',
+          h('a', { href: `/thing/${t.id}/settings` }, 'Show the command'),
+        )
+      : null;
+  if (!list.length && !hint) return [];
+  const normal = app.state.settings.alerts;
+  return [
+    h('h2', { class: 'section', style: 'margin-top: 28px' }, 'Drives'),
+    list.length > 0 &&
+      h(
+        'div',
+        { class: 'card rows' },
+        list.map((d) => {
+          const mine = t.ownDrives?.[d.id] || {};
+          const hot = mine.heat ?? (d.kind === 'hdd' ? normal.heatHdd : normal.heatNvme);
+          const full = mine.disk ?? t.own.disk ?? normal.disk;
+          if (d.gone) return goneDrive(t, d, again);
+          const isOpen = open === d.id;
+          return h(
+            'div',
+            { class: 'drive' },
+            h(
+              'button',
+              { type: 'button', 'aria-expanded': String(isOpen), 'data-key': d.id, onclick: () => toggle(d.id) },
+              h('span', {}, h('span', { class: 'strong' }, d.name), h('small', {}, KIND[d.kind] || 'Drive')),
+              h(
+                'span',
+                { class: 'full' },
+                d.disk === null
+                  ? h('small', {}, 'Its space is not known here')
+                  : [
+                      percent(d.disk) + ' full',
+                      h(
+                        'div',
+                        { class: 'meter' },
+                        h('i', {
+                          class: d.disk > full && 'high',
+                          style: `width: ${Math.max(2, Math.min(100, d.disk))}%`,
+                        }),
+                      ),
+                    ],
+              ),
+              h('span', { class: 'heat' + (d.heat > hot ? ' bad strong' : '') }, d.heat === null ? '' : heat(d.heat)),
+              h('span', { class: 'turn' }, icon('next', 18)),
+            ),
+            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again }),
+          );
+        }),
+      ),
+    hint,
+  ];
+}
+
+function goneDrive(t, d, again) {
+  return h(
+    'div',
+    { class: 'choice' },
+    h(
+      'span',
+      { class: 'words' },
+      h('span', { class: 'strong' }, d.name),
+      h('small', { class: 'bad' }, 'Gone. The server does not see it any more.'),
+    ),
+    h(
+      'button',
+      {
+        class: 'button',
+        onclick: async () => {
+          await ask('DELETE', `things/${t.id}/drives/${encodeURIComponent(d.id)}`);
+          again();
+        },
+      },
+      'I took it out',
+    ),
+  );
+}
+
+function driveDetails(app, t, d, data, range, { hot, full, mine, again }) {
+  const lines = data.drives?.[d.id] || {};
+  const { word, save } = saver(async (change) => {
+    await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...mine, ...change } } });
+  });
+  const limit = (key, name, value, unit, show, read) =>
+    choice({
+      name,
+      field: number(name, show(value), unit, async (v, f) => (await save({ [key]: read(v) }, f)) && again(), 300),
+      note: mine[key] != null && 'Only for this drive',
+      back: 'Use the normal number',
+      reset: async () => (await save({ [key]: null })) && again(),
+    });
+  const same = (v) => v;
+  const card = (what, name, now, calm) =>
+    lines[what] && graphCard({ what, name, now, calm, values: lines[what], t, data, range, height: 150 });
+  return h(
+    'div',
+    { class: 'drive-more' },
+    card('disk', 'Space', percent(d.disk), d.total ? usedOf(d.used, d.total) : ''),
+    card('heat', 'Temperature', heat(d.heat), lines.heat && peak('heat', lines.heat, data)),
+    d.disk !== null && limit('disk', 'Tell me when it is fuller than', full, '%', same, same),
+    d.heat !== null &&
+      limit(
+        'heat',
+        'Tell me when it is hotter than',
+        hot,
+        heatUnit(),
+        (v) => Math.round(toHeat(v)),
+        (v) => Math.round(fromHeat(v)),
+      ),
+    word,
+  );
+}
+
 const ADDRESS = { website: 'Address', port: 'Address and port', ping: 'Address', dns: 'Address' };
 
-function settingsPanel(app, id, panel, saving) {
+function settingsPanel(app, id, panel, cleared, saving) {
   // The word "Saved" stays the same one when the panel is drawn again.
   saving ??= saver(async (change) => {
     await ask('PATCH', 'things/' + id, change);
@@ -320,7 +483,7 @@ function settingsPanel(app, id, panel, saving) {
   if (!t) return;
   const normal = app.state.settings.alerts;
   const { word, save } = saving;
-  const again = () => settingsPanel(app, id, panel, saving);
+  const again = () => settingsPanel(app, id, panel, cleared, saving);
   const text = (key) =>
     h('input', { class: 'field', value: t[key] || '', onchange: (e) => save({ [key]: e.target.value }, e.target) });
   // One limit. It follows the number for everything until it gets its own.
@@ -396,7 +559,7 @@ function settingsPanel(app, id, panel, saving) {
       t.server && [
         own('disk', 'Disk is above', '', '%'),
         own('memory', 'Memory is above', 'For 10 minutes', '%'),
-        (t.heat !== null || t.own.heat) && own('heat', 'Temperature is above', '', heatUnit()),
+        t.host && t.heat !== null && own('heat', 'CPU is hotter than', '', heatUnit()),
       ],
       own('after', 'Tell me after it is down for', '', '', AFTER),
       t.kind !== 'internet' &&
@@ -455,6 +618,31 @@ function settingsPanel(app, id, panel, saving) {
         wordsRow,
       ],
       t.server && scriptRow(t),
+      h(
+        'div',
+        { class: 'choice' },
+        h(
+          'button',
+          {
+            class: 'link',
+            onclick: async () => {
+              if (
+                !(await sure(
+                  `Clear the history of ${t.name}?`,
+                  'Its graphs, problems and "What happened" start again from now. Its settings stay. This cannot be undone.',
+                  'Clear',
+                ))
+              )
+                return;
+              await ask('POST', `things/${id}/clear`);
+              await app.refresh();
+              cleared();
+              saving.say('Cleared');
+            },
+          },
+          'Clear history',
+        ),
+      ),
       t.kind !== 'internet' &&
         h(
           'div',
@@ -484,48 +672,49 @@ function settingsPanel(app, id, panel, saving) {
   );
 }
 
-// Proxmox does not know temperatures, and other servers only talk through the script.
+// Proxmox does not know temperatures or the disk of a VM, and other servers only talk through the script.
 function scriptRow(t) {
+  const isVM = t.kind === 'proxmox' && t.address.startsWith('qemu/');
+  const needs = t.host || isVM;
+  if (!needs && !t.hasScript) return null; // a container only sees the heat and drives of its host
   const place = h('div');
   const show = async () => {
     const { key } = await ask('POST', `things/${t.id}/script`);
+    const small = (text) => h('p', { class: 'small soft gap' }, text);
     place.replaceChildren(
-      h('p', { class: 'small soft gap' }, `Run this on ${t.name}, as root. It sends the numbers every minute.`),
-      command(`curl -fsS ${location.origin}/script/${key} | sh -s install`),
-      h(
-        'p',
-        { class: 'small soft', style: 'margin-top: 8px' },
-        'No curl? Use wget -qO- instead of curl -fsS. To stop, write remove instead of install.',
-      ),
+      ...(needs
+        ? [small(`Run this on ${t.name}, as root. It sends the numbers every minute.`), scriptCommand(key)]
+        : []),
+      small('To stop sending, run this one.'),
+      scriptCommand(key, 'remove'),
     );
   };
-  if (t.kind === 'script') {
-    return h(
-      'div',
-      { class: 'choice tall' },
-      h('span', { class: 'strong' }, 'The script'),
-      h('div', {}, h('button', { class: 'link', type: 'button', onclick: show }, 'Show the command again')),
-      place,
-    );
-  }
+  const [title, text] = !needs
+    ? ['The script', 'You do not need it on a container. Proxmox tells its numbers.']
+    : isVM
+      ? ['Disk', 'Proxmox does not tell how full the disk of a VM is. A small script on it can.']
+      : t.kind === 'script'
+        ? ['The script', t.oldScript ? 'It is an old one. Run the command again to see your drives.' : '']
+        : [
+            'Temperature and drives',
+            t.oldScript
+              ? 'The script is an old one. Run the command again to see your drives.'
+              : t.hasScript
+                ? 'They come from the script on this server.'
+                : 'Proxmox does not tell them. A small script on the server can.',
+          ];
   return h(
     'div',
     { class: 'choice tall' },
-    h('span', { class: 'strong' }, 'Temperature'),
-    h(
-      'small',
-      { class: 'small soft', style: 'display: block' },
-      t.heat !== null
-        ? 'Comes from the script on this server.'
-        : 'Proxmox does not tell it. A small script on the server can.',
-    ),
+    h('span', { class: 'strong' }, title),
+    text && h('small', { class: 'small soft', style: 'display: block' }, text),
     h(
       'div',
       {},
       h(
         'button',
         { class: 'link', type: 'button', onclick: show },
-        t.hasScript ? 'Show the command again' : 'Show me how',
+        t.hasScript || t.kind === 'script' ? 'Show the command' : 'Show me how',
       ),
     ),
     place,

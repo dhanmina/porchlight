@@ -102,16 +102,6 @@ func (p *Problem) messageText(s Settings) string {
 	return strings.Join(lines, "\n")
 }
 
-// isQuiet tells if the owner asked for no messages about this, or about what it runs on.
-func (a *App) isQuiet(id string, now time.Time) bool {
-	for _, one := range append([]string{id, ""}, a.settings.parents(id)...) {
-		if now.Unix() < a.settings.Paused[one] {
-			return true
-		}
-	}
-	return false
-}
-
 // isSilent tells if a message should come without a sound.
 func (s Settings) isSilent(id string, now time.Time) bool {
 	hour := now.In(s.location()).Hour()
@@ -160,7 +150,7 @@ func (a *App) sendAll(ctx context.Context, now time.Time) time.Duration {
 		a.mu.Lock()
 		text := p.messageText(settings)
 		ended, old, sent, silent := p.End != 0, p.Message, p.Sent, settings.isSilent(p.Thing, now)
-		quiet := a.isQuiet(p.Thing, now)
+		quiet := a.pausedBy(p.Thing, now) != ""
 		stale := ended && now.Unix()-p.End > 12*3600
 		remind := a.remindDue(p, now)
 		a.mu.Unlock()

@@ -22,6 +22,7 @@ const (
 	isSlow   = "slow"
 	isCert   = "cert"
 	isGraph  = "graph"
+	isGone   = "gone"
 )
 
 // Problem is one thing to fix. One problem is always one message.
@@ -30,7 +31,7 @@ type Problem struct {
 	Thing    string   `json:"thing"`
 	Name     string   `json:"name"`
 	Kind     string   `json:"kind"`
-	Graph    string   `json:"graph,omitempty"`
+	Graph    string   `json:"graph,omitempty"` // which graph or drive
 	Start    int64    `json:"start"`
 	End      int64    `json:"end,omitempty"`
 	Members  []string `json:"members,omitempty"` // names of what stopped with it
@@ -42,6 +43,7 @@ type Problem struct {
 	Side     string   `json:"side,omitempty"`
 	Known    bool     `json:"known"`
 	Removed  bool     `json:"removed,omitempty"`
+	Paused   bool     `json:"paused,omitempty"`  // the owner is working on it
 	Allowed  bool     `json:"allowed,omitempty"` // the owner said it may be off
 	Message  int64    `json:"message,omitempty"` // the message in Telegram
 	Sent     string   `json:"sent,omitempty"`    // what that message says now
@@ -76,6 +78,20 @@ func (a *App) save(p *Problem) {
 	}
 }
 
+// pausedBy tells what holds this thing in a pause: itself, something it runs on,
+// or "all". Empty means it is not paused.
+func (a *App) pausedBy(id string, now time.Time) string {
+	if now.Unix() < a.settings.Paused[""] {
+		return "all"
+	}
+	for _, one := range append([]string{id}, a.settings.parents(id)...) {
+		if now.Unix() < a.settings.Paused[one] {
+			return one
+		}
+	}
+	return ""
+}
+
 // failingParent finds the highest thing above this one that also fails.
 // That one is the real problem.
 func (a *App) failingParent(id string) (string, bool) {
@@ -102,6 +118,7 @@ func (a *App) judgeDown(now time.Time) {
 		own := a.problem(t.ID, isDown, "")
 		if own != nil && (st.FirstFail.IsZero() || t.OkayOff) {
 			own.Allowed = t.OkayOff
+			own.Paused = a.pausedBy(t.ID, now) != ""
 			a.endProblem(own, now)
 			continue
 		}
@@ -202,30 +219,30 @@ func (a *App) judgeNumbers(now time.Time) {
 	alerts := a.settings.Alerts
 	for _, t := range a.settings.Things {
 		st := a.state(t.ID)
+		if a.pausedBy(t.ID, now) != "" {
+			for _, p := range a.problems {
+				if p.Thing == t.ID && p.End == 0 {
+					p.Paused = true
+					a.endProblem(p, now)
+				}
+			}
+			continue
+		}
 		if !st.Known || st.Unknown || !st.FirstFail.IsZero() || t.OkayOff {
 			continue
 		}
-		number := func(kind string, v *float64, limit float64, long time.Duration, on bool) {
-			key := t.ID + " " + kind
-			p := a.problem(t.ID, kind, "")
-			high := on && v != nil && *v > limit
-			start := high && a.lasted(key, true, long, now)
-			if !high {
-				a.lasted(key, false, 0, now)
-			}
-			switch {
-			case p == nil && start:
-				a.openProblem(&Problem{Thing: t.ID, Name: t.Name, Kind: kind, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix})
-			case p != nil && (!on || v == nil || *v < limit-1):
-				a.endProblem(p, now)
-			case p != nil && *v > p.Value:
-				p.Value = *v
-			}
+		number := func(kind string, v *float64, limit float64, long time.Duration) {
+			a.judgeNumber(t, kind, "", t.Name, v, limit, long, now)
 		}
-		number(isDisk, st.Disk, float64(or(t.Own.Disk, alerts.Disk)), 30*time.Second, true)
-		number(isMemory, st.Memory, float64(or(t.Own.Memory, alerts.Memory)), 10*time.Minute, true)
-		number(isHeat, st.Heat, float64(or(t.Own.Heat, alerts.Heat)), 2*time.Minute, true)
-		number(isCPU, st.CPU, 90, time.Duration(alerts.CPUFor)*time.Minute, alerts.CPUFor > 0)
+		number(isDisk, st.Disk, float64(or(t.Own.Disk, alerts.Disk)), 30*time.Second)
+		number(isMemory, st.Memory, float64(or(t.Own.Memory, alerts.Memory)), 10*time.Minute)
+		number(isHeat, st.Heat, float64(or(t.Own.Heat, alerts.Heat)), 2*time.Minute)
+		cpu := st.CPU
+		if alerts.CPUFor == 0 {
+			cpu = nil
+		}
+		number(isCPU, cpu, 90, time.Duration(alerts.CPUFor)*time.Minute)
+		a.judgeDrives(t, st, now)
 
 		if t.Kind == KindWebsite || t.Kind == KindDNS {
 			a.judgeSlow(t, now)
@@ -238,6 +255,22 @@ func (a *App) judgeNumbers(now time.Time) {
 		} else if cert != nil && !soon {
 			a.endProblem(cert, now)
 		}
+	}
+}
+
+// judgeNumber opens a problem when a number is too high for too long. part is a drive, or empty.
+func (a *App) judgeNumber(t Thing, kind, part, name string, v *float64, limit float64, long time.Duration, now time.Time) {
+	key := t.ID + " " + kind + " " + part
+	p := a.problem(t.ID, kind, part)
+	high := v != nil && *v > limit
+	start := a.lasted(key, high, long, now)
+	switch {
+	case p == nil && start:
+		a.openProblem(&Problem{Thing: t.ID, Name: name, Kind: kind, Graph: part, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix})
+	case p != nil && (v == nil || *v < limit-1):
+		a.endProblem(p, now)
+	case p != nil && *v > p.Value:
+		p.Value = *v
 	}
 }
 
@@ -282,7 +315,7 @@ func (a *App) judgeGraphs(now time.Time) {
 			alive[g.ID+id] = true
 			p := a.problem(id, isGraph, g.ID)
 			v := st.number(g.What)
-			if v == nil || !st.FirstFail.IsZero() || st.Unknown {
+			if v == nil || !st.FirstFail.IsZero() || st.Unknown || a.pausedBy(id, now) != "" {
 				continue
 			}
 			beyond := func(v float64) bool {
@@ -329,10 +362,14 @@ func (p *Problem) title(look Look) string {
 		switch {
 		case p.Removed:
 			return p.Name + " is not watched any more"
+		case p.Paused:
+			return p.Name + " is paused"
 		case p.Allowed:
 			return p.Name + " is okay to be off"
 		case p.Kind == isDown:
 			return p.Name + " is working again"
+		case p.Kind == isGone:
+			return p.Name + " is back"
 		case p.Kind == isBlind:
 			return "Porchlight can see your network again"
 		case p.Kind == isSlow:
@@ -352,6 +389,8 @@ func (p *Problem) title(look Look) string {
 		return p.Name + " is almost full (" + value + ")"
 	case isMemory:
 		return p.Name + " is low on memory (" + value + " used)"
+	case isGone:
+		return p.Name + " is gone"
 	case isHeat:
 		return p.Name + " is hot (" + heatWords(p.Value, look) + ")"
 	case isCPU:
@@ -376,6 +415,9 @@ func (p *Problem) lines(s Settings) []string {
 	var out []string
 	zone := s.location()
 	start := time.Unix(p.Start, 0).In(zone)
+	if p.Paused {
+		return []string{"You are working on it, so there are no messages until the pause is over."}
+	}
 	if p.Allowed {
 		return []string{"You will not hear about it when it is off."}
 	}
@@ -391,6 +433,9 @@ func (p *Problem) lines(s Settings) []string {
 	}
 	if p.End == 0 && p.Kind == isDown && p.Why != "" {
 		out = append(out, p.Why)
+	}
+	if p.Kind == isGone && p.End == 0 {
+		out = append(out, "The server does not see this drive any more. Check its cable and its health.")
 	}
 	if p.Kind == isSlow && p.End == 0 {
 		out = append(out, fmt.Sprintf("It answers in %s, normally %s.", msWords(p.Value), msWords(p.Limit)))

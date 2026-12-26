@@ -249,15 +249,40 @@ func TestReminderComesOnceAndNotWhenKnown(t *testing.T) {
 	h.want(3)
 }
 
-func TestQuiet(t *testing.T) {
+func TestPause(t *testing.T) {
 	h := newHouse(t)
 	h.pass(time.Minute)
 	h.app.settings.Paused["pve"] = h.now.Add(time.Hour).Unix() // working on the big server
-	h.fail["media"] = true
+	h.fail["media"], h.fail["jelly"] = true, true
 	h.pass(50 * time.Minute)
 	h.want(0)
+	if o, _ := h.app.store.outages("media", time.Time{}); len(o) != 0 {
+		t.Fatal("a pause counts as a problem")
+	}
+	h.fail["site"] = true // not on pve
+	h.pass(3 * time.Minute)
+	h.want(1, "example.com is down")
 	h.pass(20 * time.Minute)
-	h.want(1, "media is down") // still down after the quiet hour
+	h.want(2, "media is down", "Jellyfin") // still down after the pause
+	o, _ := h.app.store.outages("media", time.Time{})
+	if len(o) != 1 || h.now.Unix()-o[0].Start > 15*60 {
+		t.Fatalf("the pause is in the down time: %+v", o)
+	}
+}
+
+func TestPauseWhileDown(t *testing.T) {
+	h := newHouse(t)
+	h.pass(time.Minute)
+	h.fail["media"] = true
+	h.pass(5 * time.Minute)
+	h.app.settings.Paused["media"] = forever
+	h.pass(time.Minute)
+	h.want(1, "media is paused")
+	h.pass(3 * time.Hour)
+	h.want(1)
+	delete(h.app.settings.Paused, "media")
+	h.pass(5 * time.Minute)
+	h.want(2, "media is down")
 }
 
 func TestNightIsSilentExceptLoud(t *testing.T) {

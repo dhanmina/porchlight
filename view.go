@@ -12,25 +12,33 @@ import (
 // ThingView is one thing with everything the page shows about it.
 type ThingView struct {
 	Thing
-	Server    bool     `json:"server"`
-	Status    string   `json:"status"` // working, trying, down, off, unknown, new
-	Why       string   `json:"why,omitempty"`
-	MS        *float64 `json:"ms"`
-	Since     int64    `json:"since"` // working or down since
-	Downs     int      `json:"downs"` // in the last 30 days
-	DownFor   int64    `json:"downFor"`
-	QuietTill int64    `json:"quietTill,omitempty"`
-	At        []string `json:"at,omitempty"` // its addresses
-	TurnedOff bool     `json:"turnedOff,omitempty"`
-	FullIn    int      `json:"fullIn,omitempty"` // days until the disk is full
-	HasScript bool     `json:"hasScript"`
+	Server     bool     `json:"server"`
+	Host       bool     `json:"host"`   // a real computer, so it has a temperature and drives
+	Status     string   `json:"status"` // working, trying, down, off, unknown, new
+	Why        string   `json:"why,omitempty"`
+	MS         *float64 `json:"ms"`
+	Since      int64    `json:"since"` // working or down since
+	Downs      int      `json:"downs"` // in the last 30 days
+	DownFor    int64    `json:"downFor"`
+	PausedBy   string   `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
+	PausedTill int64    `json:"pausedTill,omitempty"`
+	Fullest    *float64 `json:"fullest"`             // percent of the fullest drive
+	OldScript  bool     `json:"oldScript,omitempty"` // its script cannot see drives yet
+	At         []string `json:"at,omitempty"`        // its addresses
+	TurnedOff  bool     `json:"turnedOff,omitempty"`
+	FullIn     int      `json:"fullIn,omitempty"` // days until the disk is full
+	HasScript  bool     `json:"hasScript"`
 	Numbers
 }
 
 func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 	st := a.state(t.ID)
-	v := ThingView{Thing: t, Server: t.isServer(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
+	v := ThingView{Thing: t, Server: t.isServer(), Host: t.isHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
+	v.PausedBy = a.pausedBy(t.ID, now)
 	switch {
+	case v.PausedBy != "":
+		v.Status = "paused"
+		v.PausedTill = a.settings.Paused[strings.TrimPrefix(v.PausedBy, "all")]
 	case t.OkayOff && !st.FirstFail.IsZero():
 		v.Status = "off"
 	case st.Unknown:
@@ -44,7 +52,7 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 	default:
 		v.Status = "working"
 	}
-	if v.Status != "working" {
+	if v.Status != "working" && (v.Status != "paused" || st.Asleep) {
 		v.MS, v.Numbers = nil, Numbers{}
 	}
 	since := now.AddDate(0, 0, -30)
@@ -52,7 +60,10 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 	if err != nil {
 		return v, err
 	}
-	v.Since = t.Added
+	v.Since = t.since()
+	v.Fullest = fullest(v.Disk, v.Drives)
+	report := a.reports[t.ID]
+	v.OldScript = t.isHost() && !report.Waiting && now.Sub(report.At) < 5*time.Minute && report.Script < 2
 	for i, o := range outages {
 		end := now.Unix()
 		if o.End != nil {
@@ -66,11 +77,6 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 		}
 		v.Downs++
 		v.DownFor += end - max(o.Start, since.Unix())
-	}
-	for _, id := range append([]string{t.ID, ""}, a.settings.parents(t.ID)...) {
-		if till := a.settings.Paused[id]; till > now.Unix() {
-			v.QuietTill = max(v.QuietTill, till)
-		}
 	}
 	return v, nil
 }
@@ -151,7 +157,10 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	names := []string{"time"}
 	if t.isServer() {
-		names = []string{"cpu", "memory", "disk", "heat"}
+		names = []string{"cpu", "memory", "disk"}
+		if t.isHost() {
+			names = append(names, "heat")
+		}
 	}
 	for _, what := range names {
 		line, err := a.store.line(id, what, span, now)
@@ -167,6 +176,19 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 			return nil, err
 		}
 	}
+	drives := map[string]map[string][]*float64{}
+	for _, d := range v.Drives {
+		drives[d.ID] = map[string][]*float64{}
+		for _, what := range []string{"disk", "heat"} {
+			line, err := a.store.line(driveKey(id, d.ID), what, span, now)
+			if err != nil {
+				return nil, err
+			}
+			if slices.ContainsFunc(line, func(v *float64) bool { return v != nil }) {
+				drives[d.ID][what] = line
+			}
+		}
+	}
 	outages, err := a.store.outages(id, now.AddDate(-1, 0, 0))
 	if err != nil {
 		return nil, err
@@ -175,7 +197,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"thing": v, "graphs": graphs, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "notes": notes}, nil
+	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "notes": notes}, nil
 }
 
 func lineEnd(now time.Time, span Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }

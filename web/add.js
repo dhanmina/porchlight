@@ -1,4 +1,4 @@
-import { h, icon, chevron, ask, ms, command, fromProxmox } from './ui.js';
+import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from './ui.js';
 
 const WAYS = [
   ['app', 'apps', 'An app or website', 'Jellyfin, Home Assistant, example.com. Porchlight finds what is there.'],
@@ -590,8 +590,7 @@ function script(app) {
               'li',
               {},
               h('div', {}, `Run this on ${name.value}, as root. It sends its numbers every minute.`),
-              command(`curl -fsS ${location.origin}/script/${key} | sh -s install`),
-              h('p', { class: 'small soft', style: 'margin-top: 8px' }, 'No curl? Use wget -qO- instead of curl -fsS.'),
+              scriptCommand(key),
             ),
             h('li', {}, waiting),
           ),

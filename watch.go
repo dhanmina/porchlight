@@ -41,6 +41,7 @@ type State struct {
 	FirstFail time.Time
 	Fails     int
 	Down      bool
+	Asleep    bool // paused, and it does not answer
 	BackAt    time.Time
 	MS        *float64
 	CertEnd   int64
@@ -205,7 +206,9 @@ func (a *App) addReports(results map[string]Result, now time.Time) {
 			case fresh && report.Waiting:
 				results[t.ID] = Result{Unknown: true, Why: "Waiting for its numbers."}
 			case fresh:
-				results[t.ID] = Result{OK: true, Numbers: report.Numbers}
+				r := Result{OK: true, Numbers: report.Numbers}
+				r.Drives = a.rememberDrives(t.ID, mergeDrives(report.Drives, nil))
+				results[t.ID] = r
 			case ok:
 				results[t.ID] = failed("It stopped sending its numbers.")
 			case a.state(t.ID).Down:
@@ -216,9 +219,14 @@ func (a *App) addReports(results map[string]Result, now time.Time) {
 			continue
 		}
 		// Proxmox does not know the temperature or a VM's disk, but the script does.
-		if r := results[t.ID]; fresh && r.OK {
-			if r.Heat == nil {
+		if r := results[t.ID]; fresh && r.OK && !report.Waiting {
+			// A container or VM would only tell the temperature of its host.
+			if t.isHost() {
 				r.Heat = report.Heat
+				r.Drives = mergeDrives(report.Drives, r.Drives)
+				if len(report.Drives) > 0 {
+					r.Drives = a.rememberDrives(t.ID, r.Drives)
+				}
 			}
 			if r.Disk == nil {
 				r.Disk, r.DiskUsed, r.DiskTotal = report.Disk, report.DiskUsed, report.DiskTotal
@@ -231,6 +239,7 @@ func (a *App) addReports(results map[string]Result, now time.Time) {
 // judge decides what the results mean. This is the heart of Porchlight.
 func (a *App) judge(results map[string]Result, now time.Time) {
 	a.judgeBlind(results, now)
+	a.applyPauses(now)
 	for _, t := range a.settings.Things {
 		r, ok := results[t.ID]
 		if !ok {
@@ -242,6 +251,11 @@ func (a *App) judge(results map[string]Result, now time.Time) {
 			continue
 		}
 		st.Known = true
+		if a.pausedBy(t.ID, now) != "" {
+			st.MS, st.CertEnd, st.Numbers, st.Asleep = r.MS, r.CertEnd, r.Numbers, !r.OK
+			continue
+		}
+		st.Asleep = false
 		if r.Uptime > 0 && st.Uptime > r.Uptime+60 {
 			a.store.addNote(t.ID, "Restarted", now.Add(-time.Duration(r.Uptime)*time.Second))
 		}
@@ -277,13 +291,30 @@ func (a *App) judge(results map[string]Result, now time.Time) {
 	a.judgeGraphs(now)
 }
 
+// applyPauses forgets every failure of what is paused. When the pause is over,
+// it starts to count again from zero.
+func (a *App) applyPauses(now time.Time) {
+	for _, t := range a.settings.Things {
+		if a.pausedBy(t.ID, now) == "" {
+			continue
+		}
+		st := a.state(t.ID)
+		if st.Down {
+			if err := a.store.endOutage(t.ID, now); err != nil {
+				log.Println("could not save the history:", err)
+			}
+		}
+		st.Down, st.FirstFail, st.Fails = false, time.Time{}, 0
+	}
+}
+
 // judgeBlind notices when everything fails at once. Then Porchlight itself lost
 // its network, and saying that every single thing is down would be wrong.
 func (a *App) judgeBlind(results map[string]Result, now time.Time) {
 	tried, failing := 0, 0
 	for _, t := range a.settings.Things {
 		r, ok := results[t.ID]
-		if !ok || r.Unknown || t.Kind == KindScript || t.OkayOff {
+		if !ok || r.Unknown || t.Kind == KindScript || t.OkayOff || a.pausedBy(t.ID, now) != "" {
 			continue
 		}
 		tried++

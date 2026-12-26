@@ -6,9 +6,9 @@ import {
   bytes,
   moment,
   hourName,
-  quietButton,
+  pauseButton,
   sure,
-  command,
+  getCommand,
   toHeat,
   fromHeat,
   heatUnit,
@@ -26,7 +26,18 @@ const SECTIONS = [
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and copies', 'lock', 'The nightly copy is always on.'],
 ];
-const NORMAL = { after: 60, disk: 85, memory: 90, heat: 80, cpuFor: 0, slow: true, cert: true, remind: 60 };
+const NORMAL = {
+  after: 60,
+  disk: 85,
+  memory: 90,
+  heat: 80,
+  heatNvme: 70,
+  heatHdd: 55,
+  cpuFor: 0,
+  slow: true,
+  cert: true,
+  remind: 60,
+};
 const CPU = [
   [0, 'Never tell me'],
   [10, 'For 10 minutes'],
@@ -103,6 +114,7 @@ export function settingsPage(app, id) {
     id = path.split('/')[2];
     show();
     scrollTo(0, 0);
+    card.scrollTop = 0;
     return true;
   };
   return page;
@@ -126,23 +138,21 @@ const PARTS = {
     const list = (key, name, options, help) =>
       one(key, name, help, (v) => wordFor(options, v), select(name, options, a[key], change(key)));
     const amount = (key, name, help) => one(key, name, help, (v) => v + '%', number(name, a[key], '%', change(key)));
+    const degrees = (key, name, help) =>
+      one(
+        key,
+        name,
+        help,
+        (v) => Math.round(toHeat(v)) + ' ' + heatUnit(),
+        number(name, Math.round(toHeat(a[key])), heatUnit(), (v, f) => change(key)(Math.round(fromHeat(v)), f), 300),
+      );
     return [
       list('after', 'Tell me after it is down for', AFTER),
       amount('disk', 'Disk is above'),
       amount('memory', 'Memory is above', 'For 10 minutes'),
-      one(
-        'heat',
-        'Temperature is above',
-        '',
-        (v) => Math.round(toHeat(v)) + ' ' + heatUnit(),
-        number(
-          'Temperature is above',
-          Math.round(toHeat(a.heat)),
-          heatUnit(),
-          (v, f) => change('heat')(Math.round(fromHeat(v)), f),
-          300,
-        ),
-      ),
+      degrees('heat', 'CPU is hotter than'),
+      degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
+      degrees('heatHdd', 'A hard drive is hotter than'),
       list('cpuFor', 'CPU stays above 90%', CPU),
       one(
         'slow',
@@ -200,8 +210,8 @@ const PARTS = {
         ),
       choice({
         name: 'Working on everything?',
-        help: 'No messages at all for a while',
-        field: quietButton('', app.state.settings.paused[''] || 0, async () => {
+        help: 'Pause it all, and nothing sends a message',
+        field: pauseButton('', app.state.settings.paused[''] || 0, async () => {
           await app.refresh();
           again();
         }),
@@ -481,7 +491,10 @@ const PARTS = {
                 { class: 'small soft' },
                 'Run this on a router or any Linux computer that is always on, as root. It asks for your bot token.',
               ),
-              command(`wget -qO /tmp/watch.sh ${location.origin}/watch.sh && sh /tmp/watch.sh install ${chat}`),
+              getCommand(
+                (get) => `${get} ${location.origin}/watch.sh > /tmp/watch.sh && sh /tmp/watch.sh install ${chat}`,
+                'wget',
+              ),
             ]
           : [h('p', { class: 'small warn strong' }, 'Connect Telegram first.')]),
       );

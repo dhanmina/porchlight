@@ -46,11 +46,11 @@ export function draw(svg, data) {
   const paint = () => {
     const width = svg.clientWidth;
     if (!width) return;
-    const { lines, what, end, step, height = 280, plain, mini, downs = [], limit, at, label } = data;
+    const { lines, what, end, step, height = 280, plain, mini, filled, downs = [], limit, at, label } = data;
     const count = lines[0]?.values.length || 1;
     const left = plain ? 0 : LEFT,
       right = plain ? 0 : RIGHT,
-      top = plain ? 4 : TOP,
+      top = plain ? 4 : filled ? 8 : TOP,
       floor = height - (plain ? 1 : 26);
     const most =
       data.top ||
@@ -82,7 +82,7 @@ export function draw(svg, data) {
       const late = from > width - 170;
       const wide = (d.name?.length + 9) * 7.2;
       const at0 = late ? to - wide : from;
-      if (d.name && !plain && at0 + wide < taken) {
+      if (d.name && !plain && !filled && at0 + wide < taken) {
         taken = at0 - 6;
         parts.push(
           s(
@@ -99,13 +99,13 @@ export function draw(svg, data) {
       }
     }
     for (const l of lines) {
-      if (plain && !mini) parts.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
+      if (filled) parts.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
       parts.push(
         s('path', {
           d: path(l.values, x, y),
           fill: 'none',
           stroke: l.color,
-          'stroke-width': plain ? 2 : 2.5,
+          'stroke-width': plain || filled ? 2 : 2.5,
           'stroke-linejoin': 'round',
           'stroke-linecap': 'round',
           opacity: faded(l) ? 0.15 : 1,

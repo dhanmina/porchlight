@@ -140,10 +140,14 @@ func (a *App) thingOfKey(key string) (string, bool) {
 }
 
 func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
-	var n Numbers
-	if err := read(r, &n); err != nil {
+	var in struct {
+		Script int
+		Numbers
+	}
+	if err := read(r, &in); err != nil {
 		return nil, err
 	}
+	n := in.Numbers
 	for _, v := range []*float64{n.CPU, n.Memory, n.Disk} {
 		if v != nil {
 			*v = min(max(*v, 0), 100)
@@ -156,7 +160,7 @@ func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, problemFor{401, "Porchlight does not know this server any more."}
 	}
 	first := a.reports[id].At.IsZero() || a.reports[id].Waiting
-	a.reports[id] = Report{At: time.Now(), Numbers: n}
+	a.reports[id] = Report{At: time.Now(), Script: in.Script, Numbers: n}
 	if t, _ := a.settings.thing(id); t.Kind == KindScript {
 		if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
 			a.ips[id] = []string{host}

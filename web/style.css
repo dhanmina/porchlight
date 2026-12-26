@@ -710,26 +710,32 @@ textarea.field {
   padding-top: 3px;
 }
 .command {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
   margin-top: 8px;
-  padding: 6px 6px 6px 14px;
+  padding: 6px 6px 14px 14px;
   border-radius: 10px;
   background: var(--press);
 }
+.command-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.command .ranges {
+  margin: 0 0 0 -8px;
+  padding: 0;
+}
+.command .ranges button {
+  min-width: 58px;
+}
 .command pre {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  padding: 11px 0;
+  margin: 8px 8px 0 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   user-select: all;
 }
 .command .button {
   background: var(--card);
-  flex: none;
 }
 
 .chips {
@@ -883,10 +889,6 @@ textarea.field {
   align-items: start;
 }
 .menu {
-  position: sticky;
-  top: 24px;
-  max-height: calc(100vh - 48px);
-  overflow-y: auto;
   display: grid;
   gap: 4px;
 }
@@ -1089,6 +1091,144 @@ dialog .buttons {
   justify-content: flex-end;
 }
 
+/* Titles that sort a list. */
+.row.names button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: -14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+}
+.row.names button[aria-pressed='true'],
+.row.names button:hover {
+  color: var(--ink);
+}
+.arrow {
+  display: inline-flex;
+  transform: rotate(90deg);
+}
+.arrow.up {
+  transform: rotate(-90deg);
+}
+.with-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.with-sort.first {
+  margin-top: 0;
+}
+.sort {
+  display: none;
+  position: relative;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.sort select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+.sort:focus-within {
+  outline: 3px solid #2f6fe0;
+  border-radius: 8px;
+}
+
+/* The drives of a server. */
+.drive {
+  border-top: 1px solid var(--line);
+}
+.drive:first-child {
+  border-top: 0;
+}
+.drive > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 56px 18px;
+  align-items: center;
+  gap: 8px 16px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.drive small {
+  display: block;
+  font-size: 14px;
+  color: var(--soft);
+}
+.drive .heat {
+  text-align: right;
+}
+.drive .turn {
+  color: var(--bar);
+}
+.drive [aria-expanded='true'] .turn {
+  transform: rotate(90deg);
+}
+.drive-more {
+  padding-bottom: 12px;
+}
+
+/* Settings on a computer: only the part on the right scrolls. */
+@media (min-width: 761px) {
+  .frame.still {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    height: 100dvh;
+    padding-bottom: 24px;
+  }
+  .still main,
+  .still main > div {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+  }
+  .still .head {
+    flex: none;
+    margin: 32px 0 20px;
+  }
+  .still .sides {
+    flex: 1;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .still .menu,
+  .still .sides > .card {
+    max-height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .still .sides > .card {
+    position: relative;
+    padding-top: 0;
+  }
+  .still .card-top {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    margin: 0 -24px;
+    padding: 22px 24px 10px;
+    background: var(--card);
+  }
+  .still .card-top + p {
+    margin-top: -6px;
+  }
+}
+
 @media (max-width: 760px) {
   h1 {
     font-size: 28px;
@@ -1203,6 +1343,9 @@ dialog .buttons {
     font-size: 14px;
     color: var(--soft);
   }
+  .sort {
+    display: inline-flex;
+  }
   .row .chevron {
     display: block;
     color: var(--bar);
@@ -1251,8 +1394,6 @@ dialog .buttons {
     padding-top: 14px;
   }
   .menu {
-    position: static;
-    max-height: none;
     background: var(--card);
     border-radius: 14px;
     padding: 0 16px;
@@ -1301,9 +1442,11 @@ dialog .buttons {
     left: 0;
     right: auto;
   }
-  .command {
-    display: block;
-    padding: 6px 14px 12px;
+  .drive > button {
+    grid-template-columns: minmax(0, 1fr) auto 18px;
+  }
+  .drive .full {
+    grid-area: 2 / 1 / 3 / 4;
   }
 }
 @media (prefers-reduced-motion: reduce) {

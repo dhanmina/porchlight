@@ -60,7 +60,7 @@ function show() {
   root.replaceChildren(
     h(
       'div',
-      { class: 'frame' },
+      { class: 'frame' + (first === 'settings' ? ' still' : '') },
       h(
         'header',
         { class: 'top' },

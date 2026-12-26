@@ -1,4 +1,20 @@
-import { h, icon, mark, chevron, ask, percent, ms, span, quietButton, fromProxmox, STATUS } from './ui.js';
+import {
+  h,
+  icon,
+  mark,
+  chevron,
+  ask,
+  percent,
+  ms,
+  span,
+  pauseButton,
+  pausedWords,
+  isForever,
+  fromProxmox,
+  kept,
+  keepHere,
+  STATUS,
+} from './ui.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -7,19 +23,20 @@ export function overviewPage(app) {
   const bar = h('div');
   el.append(top, bar, lists);
   let last = '';
+  const again = () => {
+    last = '';
+    paint();
+  };
   const paint = () => {
     const s = app.state;
     // Draw again only when something changed, so nothing jumps under your finger.
-    const now = JSON.stringify([s.things, s.problems, s.telegram, s.links, s.fresh, app.lost]);
+    const now = JSON.stringify([s.things, s.problems, s.telegram, s.links, s.fresh, s.settings.paused, app.lost]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
-      const [first, rest] = build(app);
+      const [first, rest] = build(app, again);
       top.replaceChildren(...first);
       lists.replaceChildren(...rest);
-      filterBar(app, bar, () => {
-        last = '';
-        paint();
-      });
+      filterBar(app, bar, again);
     }
     subtitle();
   };
@@ -32,6 +49,11 @@ export function overviewPage(app) {
   };
   paint();
   const tick = setInterval(subtitle, 1000);
+  // While you point at a list, its rows stay where they are.
+  const pointed = (e) => {
+    pointing = e.type === 'pointerleave' && e.pointerType === 'mouse' ? 0 : Date.now();
+  };
+  for (const name of ['pointermove', 'pointerdown', 'pointerleave']) lists.addEventListener(name, pointed);
   return { el, fresh: paint, leave: () => clearInterval(tick) };
 }
 
@@ -44,6 +66,13 @@ function underTitle(app) {
   const old = now - s.checked;
   if (old > s.settings.often + 60) return [`Last checked ${span(old)} ago`, true];
   const p = headline(s);
+  const paused = s.things.filter((t) => t.status === 'paused');
+  if (!p && paused.length && !s.settings.paused[''] && !s.problems.length) {
+    return [
+      `Checked just now. ${paused.length === 1 ? paused[0].name + ' is' : paused.length + ' are'} paused.`,
+      false,
+    ];
+  }
   if (!p) return [s.problems.length ? '' : 'Checked just now', false];
   if (p.kind === 'cert') return ['', false];
   return [`For ${span(now - p.start)}. ${p.why && p.kind === 'down' ? p.why : ''}`.trim(), false];
@@ -57,6 +86,130 @@ function headline(s) {
 
 // What you filter stays while you look at other pages.
 const search = { show: 'all', text: '' };
+
+// Sorting. Each list has its own, and it stays on this device. Your own order is the normal one.
+const WORST = ['down', 'trying', 'unknown', 'new', 'paused', 'off', 'working'];
+const SORTS = {
+  servers: {
+    name: ['Name', (t) => t.name],
+    status: ['Status', (t) => WORST.indexOf(t.status)],
+    cpu: ['CPU', (t) => t.cpu],
+    memory: ['Memory', (t) => t.memory],
+    disk: ['Disk', (t) => t.fullest],
+  },
+  sites: {
+    name: ['Name', (t) => t.name],
+    status: ['Status', (t) => WORST.indexOf(t.status)],
+    ms: ['Answers in', (t) => t.ms],
+    downs: ['Problems', (t) => t.downFor],
+  },
+};
+const sorts = { servers: ['', false], sites: ['', false] };
+for (const list of Object.keys(SORTS)) {
+  const choices = Object.keys(SORTS[list]).flatMap((k) => [k, k + ' back']);
+  const [by, back] = kept('sort-' + list, choices, '').split(' ');
+  sorts[list] = [by, !!back];
+}
+const lastOrder = {};
+let pointing = 0; // when you last pointed at a list
+
+function sorted(list, things) {
+  const [by, back] = sorts[list];
+  if (!by) return things;
+  const old = lastOrder[list];
+  if (Date.now() - pointing < 5000 && old && things.every((t) => old.includes(t.id))) {
+    return things.toSorted((a, b) => old.indexOf(a.id) - old.indexOf(b.id));
+  }
+  const value = SORTS[list][by][1];
+  const up = by === 'name' || by === 'status'; // numbers start with the highest
+  const next = things.toSorted((a, b) => {
+    let x = value(a),
+      y = value(b);
+    if (x === null || y === null) return (x === null) - (y === null); // no number goes last
+    if (typeof x === 'string') return x.localeCompare(y, undefined, { numeric: true }) * (back ? -1 : 1);
+    [x, y] = [Math.round(x), Math.round(y)];
+    return (x - y) * (up === back ? -1 : 1);
+  });
+  lastOrder[list] = next.map((t) => t.id);
+  return next;
+}
+
+function sortBy(list, by, back, again) {
+  sorts[list] = [by, back];
+  keepHere('sort-' + list, by && by + (back ? ' back' : ''));
+  pointing = 0;
+  again();
+}
+
+// The titles above a list. Press one to sort: once, the other way around, and back to your own order.
+function titles(list, again) {
+  const [by, back] = sorts[list];
+  return h(
+    'div',
+    { class: 'row names' + (list === 'sites' ? ' site' : '') },
+    Object.entries(SORTS[list]).map(([key, [name]]) =>
+      h(
+        'span',
+        {},
+        h(
+          'button',
+          {
+            type: 'button',
+            'aria-pressed': String(by === key),
+            'data-sort': key,
+            title: by !== key ? 'Sort by ' + name : back ? 'Back to your own order' : 'Turn it around',
+            onclick: (e) => {
+              const byKey = e.detail === 0;
+              if (by !== key) sortBy(list, key, false, again);
+              else sortBy(list, back ? '' : key, !back, again);
+              if (byKey) document.querySelector(`.${list} [data-sort=${key}]`)?.focus();
+            },
+          },
+          name,
+          by === key &&
+            h('i', { class: 'arrow' + (back === (key === 'name' || key === 'status') ? '' : ' up') }, icon('next', 14)),
+        ),
+      ),
+    ),
+  );
+}
+
+// On a phone there are no titles, so the same choice is a list beside the heading.
+function heading(list, name, count, first, again) {
+  const [by, back] = sorts[list];
+  return h(
+    'div',
+    { class: 'section with-sort' + (first ? ' first' : '') },
+    h('h2', {}, name),
+    count > 1 &&
+      h(
+        'label',
+        { class: 'sort' },
+        icon('sort', 18),
+        h('span', {}, by ? SORTS[list][by][0] : 'Sort'),
+        h(
+          'select',
+          {
+            'aria-label': 'Sort ' + name,
+            value: by + (back ? ' back' : ''),
+            onchange: (e) => {
+              const [next, turn] = e.target.value.split(' ');
+              sortBy(list, next, !!turn, again);
+            },
+          },
+          h('option', { value: '' }, 'Your own order'),
+          Object.entries(SORTS[list]).flatMap(([key, [title]]) => {
+            const two = { name: ['A to Z', 'Z to A'], status: ['down first', 'working first'] }[key] || [
+              'highest first',
+              'lowest first',
+            ];
+            return two.map((w, i) => h('option', { value: key + (i ? ' back' : '') }, `${title}, ${w}`));
+          }),
+        ),
+      ),
+  );
+}
+
 const FEW = 6;
 const isLong = (s) => s.things.length > FEW;
 const inTrouble = (s, t) =>
@@ -109,12 +262,19 @@ function filterBar(app, bar, changed) {
   }
 }
 
-function build(app) {
+function build(app, again) {
   const s = app.state;
   const all = s.things.filter((t) => !t.hidden || t.status === 'down');
   const seen = isLong(s) ? all.filter((t) => fits(s, t)) : all;
-  const servers = seen.filter((t) => t.server);
-  const sites = seen.filter((t) => !t.server);
+  const servers = sorted(
+    'servers',
+    seen.filter((t) => t.server),
+  );
+  const sites = sorted(
+    'sites',
+    seen.filter((t) => !t.server),
+  );
+  const off = s.settings.paused[''] > s.now;
   const away = s.things.length - all.length;
   const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
   const only = s.things.length === 1;
@@ -122,6 +282,7 @@ function build(app) {
   if (app.lost) title = 'Porchlight does not answer';
   else if (headline(s)) title = headline(s).title;
   else if (s.problems.length) title = s.problems.length + ' things need you';
+  else if (off) title = 'Everything is paused';
   else if (s.checked <= 0) title = 'Having a first look';
   const first = [
     h(
@@ -136,35 +297,28 @@ function build(app) {
         { class: 'trouble' },
         s.problems.map((p) => problemCard(app, p, p !== headline(s))),
       ),
+    pauses(app),
     notice(s),
     freshGuests(app),
     links(app),
   ];
   const rest = [
     servers.length > 0 && [
-      h('h2', { class: 'section', style: 'margin-top: 0' }, 'Servers'),
+      heading('servers', 'Servers', servers.length, true, again),
       h(
         'div',
-        { class: 'list' },
-        h(
-          'div',
-          { class: 'row names' },
-          ['Name', 'Status', 'CPU', 'Memory', 'Disk'].map((n) => h('span', {}, n)),
-        ),
+        { class: 'list servers' },
+        titles('servers', again),
         servers.map((t) => serverRow(s, t)),
       ),
     ],
     sites.length > 0 && [
-      h('h2', { class: 'section', style: servers.length ? '' : 'margin-top: 0' }, 'Websites and services'),
+      heading('sites', 'Websites and services', sites.length, !servers.length, again),
       h(
         'div',
-        { class: 'list' },
-        h(
-          'div',
-          { class: 'row site names' },
-          ['Name', 'Status', 'Answers in', 'Last 30 days'].map((n) => h('span', {}, n)),
-        ),
-        sites.map(siteRow),
+        { class: 'list sites' },
+        titles('sites', again),
+        sites.map((t) => siteRow(s, t)),
       ),
     ],
     only &&
@@ -190,6 +344,35 @@ function build(app) {
       ),
   ];
   return [first.flat().filter(Boolean), rest.flat().filter(Boolean)];
+}
+
+// A pause without an end is easy to forget, so it stays on the page.
+function pauses(app) {
+  const s = app.state;
+  const all = s.settings.paused[''] > s.now;
+  const list = all
+    ? [{ id: '', name: 'Everything', till: s.settings.paused[''] }]
+    : s.things
+        .filter((t) => isForever(s.settings.paused[t.id] || 0))
+        .map((t) => ({ id: t.id, name: t.name, till: s.settings.paused[t.id] }));
+  if (!list.length) return null;
+  return h(
+    'div',
+    { class: 'card rows offers' },
+    list.map((p) =>
+      h(
+        'div',
+        { class: 'choice' },
+        h(
+          'span',
+          { class: 'words' },
+          h('span', { class: 'strong' }, p.name + ' is paused'),
+          h('small', {}, `No messages ${pausedWords(p.till)}`),
+        ),
+        pauseButton(p.id, p.till, app.refresh),
+      ),
+    ),
+  );
 }
 
 function notice(s) {
@@ -363,7 +546,7 @@ function problemCard(app, p, named) {
           },
           'It is okay to be off',
         ),
-      thing && quietButton(p.thing, thing.quietTill, app.refresh),
+      thing && pauseButton(p.thing, 0, app.refresh),
     ),
   );
 }
@@ -392,7 +575,7 @@ function serverRow(s, t) {
   const short = [
     ['CPU', t.cpu],
     ['memory', t.memory],
-    ['disk', t.disk],
+    ['disk', t.fullest],
   ]
     .filter(([, v]) => v !== null)
     .map(([n, v]) => n + ' ' + percent(v))
@@ -410,27 +593,27 @@ function serverRow(s, t) {
     chip(t),
     meter(t.cpu, 101),
     meter(t.memory, t.own.memory ?? a.memory),
-    meter(t.disk, t.own.disk ?? a.disk),
+    meter(t.fullest, t.own.disk ?? a.disk),
     chevron(),
   );
 }
 
-function siteRow(t) {
-  const downs =
-    t.downs === 0
-      ? Date.now() / 1000 - t.added < 86400
-        ? 'Added ' + span(Date.now() / 1000 - t.added) + ' ago'
-        : 'Never down'
-      : t.downs === 1
-        ? 'Down once, ' + span(t.downFor)
-        : `Down ${t.downs} times, ${span(t.downFor)} in all`;
+// "None in 5 days", or how often it was down. It looks back 30 days, or less when it is new here.
+function problemWords(s, t) {
+  if (t.downs === 1) return 'Down once, ' + span(t.downFor);
+  if (t.downs) return `Down ${t.downs} times, ${span(t.downFor)} in all`;
+  const days = Math.min(30, Math.floor((s.now - Math.max(t.added, t.cleared || 0)) / 86400));
+  return days < 1 ? 'None so far' : `None in ${days} day${days === 1 ? '' : 's'}`;
+}
+
+function siteRow(s, t) {
   return h(
     'a',
     { class: 'row site', href: '/thing/' + t.id },
     h('span', { class: 'strong' }, t.name),
     chip(t),
     h('span', { hidden: t.status !== 'working' && matchMedia('(max-width: 760px)').matches }, ms(t.ms)),
-    h('span', { class: 'wide' + (t.downs ? '' : ' soft') }, downs),
+    h('span', { class: 'wide' + (t.downs ? '' : ' soft') }, problemWords(s, t)),
     chevron(),
   );
 }

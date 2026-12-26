@@ -9,9 +9,7 @@ const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
 export function graphsPage(app) {
   const el = h('div');
   const things = (what) =>
-    app.state.things.filter((t) =>
-      what === 'time' ? !t.server : t.server && (what !== 'heat' || t.heat !== null || t.hasScript),
-    );
+    app.state.things.filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)));
   const kinds = Object.keys(WHAT).filter((w) => things(w).length);
   const fresh = (what) => ({
     what,

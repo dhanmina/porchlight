@@ -38,6 +38,7 @@ CREATE INDEX IF NOT EXISTS outage_thing ON outage (thing, start);
 CREATE TABLE IF NOT EXISTS note (t INTEGER, thing TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS note_thing ON note (thing, t);
 CREATE TABLE IF NOT EXISTS past (thing TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS drive (thing TEXT, id TEXT, name TEXT, kind TEXT, PRIMARY KEY (thing, id));
 CREATE TABLE IF NOT EXISTS problem (id INTEGER PRIMARY KEY, open INTEGER, data TEXT);
 `
 
@@ -98,6 +99,14 @@ func (s *Store) add(now time.Time, results map[string]Result) error {
 		}
 		if _, err := tx.Exec("INSERT OR REPLACE INTO history VALUES (?,?,?,?,?,?,?,?)", stepRaw, id, now.Unix(), r.MS, r.CPU, r.Memory, r.Disk, r.Heat); err != nil {
 			return err
+		}
+		for _, d := range r.Drives {
+			if d.Gone {
+				continue
+			}
+			if _, err := tx.Exec("INSERT OR REPLACE INTO history VALUES (?,?,?,NULL,NULL,NULL,?,?)", stepRaw, driveKey(id, d.ID), now.Unix(), d.Disk, d.Heat); err != nil {
+				return err
+			}
 		}
 	}
 	return tx.Commit()
@@ -482,14 +491,58 @@ func (s *Store) openProblems() ([]*Problem, error) {
 	return out, rows.Err()
 }
 
+// clear removes what happened to one thing. What is going on right now stays.
+func (s *Store) clear(thing string) error {
+	for _, q := range []string{
+		"DELETE FROM history WHERE step IN (0, 300, 3600) AND (thing = ?1 OR thing LIKE ?1 || ':%')",
+		"DELETE FROM outage WHERE thing = ? AND end IS NOT NULL",
+		"DELETE FROM note WHERE thing = ?",
+	} {
+		if _, err := s.db.Exec(q, thing); err != nil {
+			return err
+		}
+	}
+	return s.markPast(thing) // old numbers from Proxmox do not come back
+}
+
 // forget removes everything about one thing.
 func (s *Store) forget(thing string) error {
-	for _, q := range []string{"DELETE FROM history WHERE step IN (0, 300, 3600) AND thing = ?", "DELETE FROM outage WHERE thing = ?", "DELETE FROM note WHERE thing = ?", "DELETE FROM past WHERE thing = ?"} {
+	if err := s.clear(thing); err != nil {
+		return err
+	}
+	for _, q := range []string{"DELETE FROM outage WHERE thing = ?", "DELETE FROM past WHERE thing = ?", "DELETE FROM drive WHERE thing = ?"} {
 		if _, err := s.db.Exec(q, thing); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Store) drives(thing string) ([]Drive, error) {
+	rows, err := s.db.Query("SELECT id, name, kind FROM drive WHERE thing = ? ORDER BY name", thing)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Drive
+	for rows.Next() {
+		var d Drive
+		if err := rows.Scan(&d.ID, &d.Name, &d.Kind); err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) saveDrive(thing string, d Drive) error {
+	_, err := s.db.Exec("INSERT OR REPLACE INTO drive VALUES (?, ?, ?, ?)", thing, d.ID, d.Name, d.Kind)
+	return err
+}
+
+func (s *Store) forgetDrive(thing, id string) error {
+	_, err := s.db.Exec("DELETE FROM drive WHERE thing = ? AND id = ?", thing, id)
+	return err
 }
 
 // knows tells if there is any history of a thing.

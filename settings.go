@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -29,18 +30,28 @@ const internetID = "internet"
 
 // Thing is one server, website or service.
 type Thing struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	About   string `json:"about,omitempty"`
-	Kind    string `json:"kind"`
-	Address string `json:"address,omitempty"`
-	Expect  string `json:"expect,omitempty"` // website: words the page must have, or "any"
-	RunsOn  string `json:"runsOn,omitempty"`
-	Fix     string `json:"fix,omitempty"` // the owner's own note, sent with the alert
-	OkayOff bool   `json:"okayOff,omitempty"`
-	Hidden  bool   `json:"hidden,omitempty"`
-	Own     Limits `json:"own"`
-	Added   int64  `json:"added"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	About     string            `json:"about,omitempty"`
+	Kind      string            `json:"kind"`
+	Address   string            `json:"address,omitempty"`
+	Expect    string            `json:"expect,omitempty"` // website: words the page must have, or "any"
+	RunsOn    string            `json:"runsOn,omitempty"`
+	Fix       string            `json:"fix,omitempty"` // the owner's own note, sent with the alert
+	OkayOff   bool              `json:"okayOff,omitempty"`
+	Hidden    bool              `json:"hidden,omitempty"`
+	Own       Limits            `json:"own"`
+	Added     int64             `json:"added"`
+	Cleared   int64             `json:"cleared,omitempty"`   // when the owner cleared its history
+	OwnDrives map[string]Limits `json:"ownDrives,omitempty"` // what single drives do differently
+}
+
+// since is the first moment that counts for this thing.
+func (t Thing) since() int64 { return max(t.Added, t.Cleared) }
+
+// isHost tells if it is a real computer, not a container or VM. Only those have a temperature.
+func (t Thing) isHost() bool {
+	return t.Kind == KindScript || t.Kind == KindProxmox && strings.HasPrefix(t.Address, "node/")
 }
 
 func (t Thing) isServer() bool { return t.Kind == KindProxmox || t.Kind == KindScript }
@@ -54,14 +65,16 @@ type Limits struct {
 }
 
 type Alerts struct {
-	After  int  `json:"after"` // seconds down before a message
-	Disk   int  `json:"disk"`
-	Memory int  `json:"memory"`
-	Heat   int  `json:"heat"`   // Celsius
-	CPUFor int  `json:"cpuFor"` // minutes above 90%, 0 is off
-	Slow   bool `json:"slow"`
-	Cert   bool `json:"cert"`
-	Remind int  `json:"remind"` // minutes, 0 is off. 60 is once, longer repeats.
+	After    int  `json:"after"` // seconds down before a message
+	Disk     int  `json:"disk"`
+	Memory   int  `json:"memory"`
+	Heat     int  `json:"heat"` // Celsius, of the CPU
+	HeatNVMe int  `json:"heatNvme"`
+	HeatHDD  int  `json:"heatHdd"`
+	CPUFor   int  `json:"cpuFor"` // minutes above 90%, 0 is off
+	Slow     bool `json:"slow"`
+	Cert     bool `json:"cert"`
+	Remind   int  `json:"remind"` // minutes, 0 is off. 60 is once, longer repeats.
 }
 
 type QuietHours struct {
@@ -128,7 +141,7 @@ type Secrets struct {
 func normalSettings() Settings {
 	return Settings{
 		Things: []Thing{{ID: internetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
-		Alerts: Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, Slow: true, Cert: true, Remind: 60},
+		Alerts: Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Remind: 60},
 		Quiet:  QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
 		Look:   Look{Theme: "auto", Clock: "auto", Heat: "c"},
 		Often:  20,
@@ -204,8 +217,10 @@ func (s *Settings) check() error {
 			return errors.New("Type a number from 1 to 100.")
 		}
 	}
-	if s.Alerts.Heat < 1 || s.Alerts.Heat > 150 {
-		return errors.New("That temperature is too far off.")
+	for _, v := range []int{s.Alerts.Heat, s.Alerts.HeatNVMe, s.Alerts.HeatHDD} {
+		if v < 1 || v > 150 {
+			return errors.New("That temperature is too far off.")
+		}
 	}
 	if s.Quiet.From < 0 || s.Quiet.From > 23 || s.Quiet.Until < 0 || s.Quiet.Until > 23 {
 		return errors.New("Quiet hours need an hour from 0 to 23.")
@@ -251,13 +266,20 @@ func (t *Thing) check() error {
 	if len(t.About) > 200 || len(t.Fix) > 1000 || len(t.Address) > 500 {
 		return errors.New("That text is too long.")
 	}
-	for _, v := range []*int{t.Own.Disk, t.Own.Memory} {
-		if v != nil && (*v < 1 || *v > 100) {
-			return errors.New("Type a number from 1 to 100.")
+	for id, own := range t.OwnDrives {
+		if own == (Limits{}) {
+			delete(t.OwnDrives, id)
 		}
 	}
-	if v := t.Own.Heat; v != nil && (*v < 1 || *v > 150) {
-		return errors.New("That temperature is too far off.")
+	for _, own := range append(slices.Collect(maps.Values(t.OwnDrives)), t.Own) {
+		for _, v := range []*int{own.Disk, own.Memory} {
+			if v != nil && (*v < 1 || *v > 100) {
+				return errors.New("Type a number from 1 to 100.")
+			}
+		}
+		if v := own.Heat; v != nil && (*v < 1 || *v > 150) {
+			return errors.New("That temperature is too far off.")
+		}
 	}
 	if v := t.Own.After; v != nil && (*v < 10 || *v > 86400) {
 		return errors.New("The time before a message can be from 10 seconds to a day.")

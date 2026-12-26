@@ -28,7 +28,9 @@ const SHAPES = {
   list: '<path d="M7.5 5H17M7.5 10H17M7.5 15H17M3.2 5h.1M3.2 10h.1M3.2 15h.1"/>',
   graph: '<path d="M3 3v14h14M6 12.500l3.200-4 3 2.500 4.300-5.500"/>',
   bell: '<path d="M5 13.500V9a5 5 0 0 1 10 0v4.500l1.500 1.500h-13zM8.300 17.300h3.400"/>',
-  belloff: '<path d="M5 13.500V9a5 5 0 0 1 10 0v4.500l1.500 1.500h-13zM8.300 17.300h3.400M3 3l14 14"/>',
+  pause: '<path d="M7 4.500v11M13 4.500v11"/>',
+  play: '<path d="M6.500 4.200v11.600L15.500 10z"/>',
+  sort: '<path d="M6 4v12M3 13l3 3 3-3M14 16V4M11 7l3-3 3 3"/>',
   moon: '<path d="M16.500 11.800A7 7 0 0 1 8.200 3.500a7 7 0 1 0 8.300 8.300z"/>',
   plane: '<path d="M17.500 3L2.500 9l5 2.200L10 17l7.500-14zM7.500 11.200L17.500 3"/>',
   look: '<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/>',
@@ -160,6 +162,7 @@ export const STATUS = {
   down: ['Down', 'bad'],
   trying: ['Checking again', 'warn'],
   off: ['Off on purpose', 'soft'],
+  paused: ['Paused', 'soft'],
   unknown: ['Cannot tell', 'warn'],
   new: ['First check', 'soft'],
 };
@@ -191,47 +194,118 @@ export function sure(title, text, yes) {
 }
 
 // A command with a Copy button. The page may be plain http, where the clipboard is not allowed.
+const copyButton = (text) => {
+  const button = h('button', { class: 'button', type: 'button' }, 'Copy');
+  button.addEventListener('click', async () => {
+    const pre = button.closest('.command').querySelector('pre');
+    try {
+      await navigator.clipboard.writeText(text());
+    } catch {
+      getSelection().selectAllChildren(pre);
+      document.execCommand('copy');
+    }
+    button.textContent = 'Copied';
+    setTimeout(() => {
+      button.textContent = 'Copy';
+    }, 1500);
+  });
+  return button;
+};
+
+// A command to run somewhere, with its Copy button above it.
 export function command(text) {
-  const pre = h('pre', {}, text);
-  const button = h(
-    'button',
-    {
-      class: 'button',
-      type: 'button',
-      onclick: async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-        } catch {
-          getSelection().selectAllChildren(pre);
-          document.execCommand('copy');
-        }
-        button.textContent = 'Copied';
-        setTimeout(() => {
-          button.textContent = 'Copy';
-        }, 1500);
-      },
-    },
-    'Copy',
+  return h(
+    'div',
+    { class: 'command' },
+    h(
+      'div',
+      { class: 'command-top' },
+      h('span'),
+      copyButton(() => text),
+    ),
+    h('pre', {}, text),
   );
-  return h('div', { class: 'command' }, pre, button);
 }
 
-// "Quiet for" with its little list. thing is an ID, or '' for everything.
-export function quietButton(thing, until, changed) {
+// Not every server has curl, and not every router has it either. The choice stays on this device.
+const GET = { curl: 'curl -fsS', wget: 'wget -qO-' };
+export const kept = (key, options, normal) => {
+  try {
+    const v = localStorage.getItem(key);
+    return options.includes(v) ? v : normal;
+  } catch {
+    return normal;
+  }
+};
+export const keepHere = (key, v) => {
+  try {
+    localStorage.setItem(key, v);
+  } catch {}
+};
+
+// The same command with curl or wget. make gets the start of it, like "curl -fsS".
+export function getCommand(make, first = 'curl') {
+  let tool = kept('tool', Object.keys(GET), first);
+  const pre = h('pre');
+  const tabs = Object.keys(GET).map((name) =>
+    h(
+      'button',
+      {
+        type: 'button',
+        'data-tool': name,
+        onclick: () => {
+          keepHere('tool', name);
+          dispatchEvent(new CustomEvent('tool', { detail: name }));
+        },
+      },
+      name,
+    ),
+  );
+  const show = () => {
+    pre.textContent = make(GET[tool]);
+    for (const b of tabs) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
+  };
+  const box = h(
+    'div',
+    { class: 'command' },
+    h(
+      'div',
+      { class: 'command-top' },
+      h('div', { class: 'ranges', role: 'group', 'aria-label': 'What your server has' }, tabs),
+      copyButton(() => pre.textContent),
+    ),
+    pre,
+  );
+  // Two commands on one page change together.
+  const change = (e) => {
+    if (!box.isConnected) removeEventListener('tool', change);
+    tool = e.detail;
+    show();
+  };
+  addEventListener('tool', change);
+  show();
+  return box;
+}
+export const scriptCommand = (key, what = 'install') =>
+  getCommand((get) => `${get} ${location.origin}/script/${key} | sh -s ${what}`);
+
+// A pause without an end is a time very far away.
+const FOREVER = 2 ** 40;
+export const isForever = (t) => t >= FOREVER;
+export const pausedWords = (t) =>
+  isForever(t) ? 'until you turn it on' : 'until ' + (t - Date.now() / 1000 > 72000 ? moment(t) : clock(t));
+
+// "Pause" with its little list. thing is an ID, or '' for everything.
+export function pauseButton(thing, until, changed) {
   const now = Date.now() / 1000;
   const popup = h('div', { class: 'popup', hidden: true });
   const set = async (t) => {
     popup.hidden = true;
-    await ask('POST', 'quiet', { thing, until: Math.round(t) });
+    await ask('POST', 'pause', { thing, until: Math.round(t) });
     changed();
   };
   if (until > now) {
-    return h(
-      'button',
-      { class: 'button with-icon', title: 'Press to get messages again', onclick: () => set(0) },
-      icon('belloff', 20),
-      'Quiet until ' + (until - now > 72000 ? moment(until) : clock(until)),
-    );
+    return h('button', { class: 'button with-icon', onclick: () => set(0) }, icon('play', 20), 'Turn it on');
   }
   const morning = new Date();
   if (morning.getHours() >= 8) morning.setDate(morning.getDate() + 1);
@@ -240,6 +314,7 @@ export function quietButton(thing, until, changed) {
     h('button', { onclick: () => set(now + 3600) }, '1 hour'),
     h('button', { onclick: () => set(now + 4 * 3600) }, '4 hours'),
     h('button', { onclick: () => set(morning / 1000) }, 'Until ' + hourName(8)),
+    h('button', { onclick: () => set(-1) }, 'Until I turn it on'),
   );
   const show = (yes) => {
     popup.hidden = !yes;
@@ -248,8 +323,8 @@ export function quietButton(thing, until, changed) {
   const button = h(
     'button',
     { class: 'button with-icon', 'aria-expanded': 'false', onclick: () => show(popup.hidden) },
-    icon('belloff', 20),
-    'Quiet for…',
+    icon('pause', 20),
+    'Pause',
   );
   const holder = h(
     'span',

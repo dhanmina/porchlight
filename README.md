@@ -13,7 +13,8 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
 - **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
-- **Quiet when you want.** Quiet hours, quiet for one server, or "okay to be off".
+- **Every drive has its own row.** How full it is, how hot it is, and a message when it is gone.
+- **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
 ![Making a graph, and one server opened on a phone](docs/graphs.png)
 

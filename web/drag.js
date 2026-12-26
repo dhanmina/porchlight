@@ -32,14 +32,17 @@ export function sortable(list, done) {
     follow();
   };
 
-  // Near the edge of the screen, the page scrolls along.
+  // Near the edge, the list scrolls along.
   const scroll = () => {
     if (!row) return;
-    const speed = lastY < 90 ? -9 : lastY > innerHeight - 110 ? 9 : 0;
+    // On a computer the list scrolls inside its card, on a phone the whole page does.
+    const card = list.closest('.sides > .card');
+    const box = card && card.scrollHeight > card.clientHeight ? card : document.scrollingElement;
+    const from = box === card ? card.getBoundingClientRect().top : 0;
+    const to = box === card ? from + card.clientHeight : innerHeight - 50;
+    const speed = lastY < from + 90 ? -9 : lastY > to - 60 ? 9 : 0;
     if (speed) {
-      const old = scrollY;
-      scrollBy(0, speed);
-      row.home -= scrollY - old;
+      box.scrollTop += speed;
       move({ clientY: lastY });
     }
     scroller = requestAnimationFrame(scroll);

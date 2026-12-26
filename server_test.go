@@ -50,7 +50,7 @@ func TestNothingIsOpenWithoutThePassword(t *testing.T) {
 	h := newHouse(t)
 	b := openBrowser(t, h.app)
 	for _, path := range []string{"GET /api/state", "GET /api/things/media", "GET /api/history", "POST /api/things", "PATCH /api/things/media", "DELETE /api/things/media", "POST /api/things/media/script",
-		"POST /api/order", "POST /api/quiet", "POST /api/problems/1/know", "PATCH /api/settings", "GET /api/settings/file", "POST /api/settings/file", "GET /api/copy", "POST /api/try", "POST /api/look",
+		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "GET /api/settings/file", "POST /api/settings/file", "GET /api/copy", "POST /api/try", "POST /api/look",
 		"POST /api/proxmox", "GET /api/proxmox", "DELETE /api/proxmox", "POST /api/telegram", "POST /api/telegram/test", "DELETE /api/telegram", "POST /api/logout", "POST /api/password"} {
 		method, path, _ := strings.Cut(path, " ")
 		b.call(method, path, nil, 401)

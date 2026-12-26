@@ -91,13 +91,19 @@ func proxmoxGet(ctx context.Context, link ProxmoxLink, secret, path string, into
 // askProxmox lists everything in Proxmox with one question.
 func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []Guest, print string, err error) {
 	var answer []struct {
-		ID, Type, Name, Node, Status       string
-		CPU                                float64
-		MaxMem, Mem, MaxDisk, Disk, Uptime int64
-		Template                           int
+		ID, Type, Name, Node, Status, Storage string
+		CPU                                   float64
+		MaxMem, Mem, MaxDisk, Disk, Uptime    int64
+		Template                              int
 	}
 	if print, err = proxmoxGet(ctx, link, secret, "/cluster/resources", &answer); err != nil {
 		return nil, print, err
+	}
+	storages := map[string][]Drive{}
+	for _, d := range answer {
+		if d.Type == "storage" && d.Status == "available" && d.MaxDisk > 0 {
+			storages[d.Node] = append(storages[d.Node], Drive{ID: "storage-" + d.Storage, Name: d.Storage, Kind: driveStorage, Used: d.Disk, Total: d.MaxDisk, Disk: share(d.Disk, d.MaxDisk)})
+		}
 	}
 	for _, d := range answer {
 		if (d.Type != "lxc" && d.Type != "qemu" && d.Type != "node") || d.Template == 1 {
@@ -120,6 +126,9 @@ func askProxmox(ctx context.Context, link ProxmoxLink, secret string) (guests []
 			if d.Type == "node" {
 				g.Result = failed("This Proxmox host is offline.")
 			}
+		}
+		if d.Type == "node" {
+			g.Result.Drives = storages[d.Node]
 		}
 		guests = append(guests, g)
 	}
@@ -163,6 +172,7 @@ func proxmoxResults(things []Thing, guests []Guest, err error) map[string]Result
 // Report is what the small script sends from a server.
 type Report struct {
 	At      time.Time
+	Script  int  // version of the script
 	Waiting bool // Porchlight just started, nothing came yet
 	Numbers
 }

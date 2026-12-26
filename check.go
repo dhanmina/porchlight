@@ -29,6 +29,7 @@ type Numbers struct {
 	DiskUsed  int64    `json:"diskUsed,omitempty"`
 	DiskTotal int64    `json:"diskTotal,omitempty"`
 	Uptime    int64    `json:"uptime,omitempty"` // seconds
+	Drives    []Drive  `json:"drives,omitempty"`
 }
 
 // Result is the answer of one check.

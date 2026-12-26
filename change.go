@@ -115,7 +115,7 @@ func (a *App) changeThing(w http.ResponseWriter, r *http.Request) (any, error) {
 			if err := json.Unmarshal(body, &t); err != nil {
 				return bad("Porchlight did not understand that.")
 			}
-			t.ID, t.Kind, t.Added = old.ID, old.Kind, old.Added
+			t.ID, t.Kind, t.Added, t.Cleared = old.ID, old.Kind, old.Added, old.Cleared
 			s.Things[i] = t
 			if t.RunsOn != "" {
 				if _, ok := s.thing(t.RunsOn); !ok || slices.Contains(s.parents(id), id) {
@@ -197,7 +197,7 @@ func (a *App) reorder(w http.ResponseWriter, r *http.Request) (any, error) {
 func (a *App) pause(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
 		Thing string // empty is everything
-		Until int64  // 0 is "talk again"
+		Until int64  // 0 turns it on again, -1 is "until I turn it on"
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -209,9 +209,12 @@ func (a *App) pause(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	now := time.Now()
 	if in.Until > now.AddDate(0, 0, 31).Unix() {
-		return nil, bad("Quiet can be for up to a month.")
+		return nil, bad("A pause can be for up to a month, or until you turn it on.")
 	}
-	return done, a.change(func(s *Settings) error {
+	if in.Until < 0 {
+		in.Until = forever
+	}
+	err := a.change(func(s *Settings) error {
 		for id, till := range s.Paused {
 			if till < now.Unix() {
 				delete(s.Paused, id)
@@ -224,6 +227,14 @@ func (a *App) pause(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		return nil
 	})
+	if err == nil {
+		a.applyPauses(now)
+		a.judgeDown(now)
+		a.judgeNumbers(now)
+		nudge(a.tell)
+		nudge(a.hurry)
+	}
+	return done, err
 }
 
 func (a *App) know(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -349,4 +360,48 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		return nil
 	})
+}
+
+// forever is a pause without an end.
+const forever = 1 << 40
+
+// clearHistory starts one thing fresh. Its settings, links and notes stay.
+func (a *App) clearHistory(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	id, now := r.PathValue("id"), time.Now()
+	if _, ok := a.settings.thing(id); !ok {
+		return nil, errGone
+	}
+	if err := a.store.clear(id); err != nil {
+		return nil, err
+	}
+	if err := a.store.addNote(id, "History cleared", now); err != nil {
+		return nil, err
+	}
+	nudge(a.hurry)
+	return done, a.change(func(s *Settings) error {
+		for i := range s.Things {
+			if s.Things[i].ID == id {
+				s.Things[i].Cleared = now.Unix()
+			}
+		}
+		return nil
+	})
+}
+
+// forgetDrive is for a drive that the owner took out.
+func (a *App) forgetDrive(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	id, drive := r.PathValue("id"), r.PathValue("drive")
+	if err := a.store.forgetDrive(id, drive); err != nil {
+		return nil, err
+	}
+	st := a.state(id)
+	st.Drives = slices.DeleteFunc(slices.Clone(st.Drives), func(d Drive) bool { return d.ID == drive && d.Gone })
+	a.judgeNumbers(time.Now())
+	nudge(a.tell)
+	nudge(a.hurry)
+	return done, nil
 }
