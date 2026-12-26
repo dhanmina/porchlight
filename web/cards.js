@@ -17,6 +17,8 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
     label: `${name} for the last ${range}, now ${now}`,
   };
   const point = (e) => {
+    // Other words may need less space. The page must not move because of that.
+    note.style.minHeight ||= note.offsetHeight + 'px';
     const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
     note.textContent =
       timeAt(i, values.length, data.end, data.step) +
@@ -55,16 +57,19 @@ export function heatCard(lines, t, data, range, height) {
     l.shown = h('b', {}, heat(l.now));
   });
   const when = h('b', {}, 'Now');
+  const why = h('small');
   const paint = () => {
     when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
     for (const l of lines) {
       const v = at === null ? l.now : l.values[at];
       l.shows = v ?? undefined; // the number beside its name
-      l.shown.textContent =
-        v !== null || at === null
-          ? heat(v)
-          : missing(secondsAt(at, count, data.end, data.step), t.added, data.outages, data.gaps, data.step);
+      l.shown.textContent = heat(v);
     }
+    // Why there is no number is said once, not beside every name.
+    const none = at !== null && lines.every((l) => l.values[at] === null);
+    why.textContent = none
+      ? missing(secondsAt(at, count, data.end, data.step), t.added, data.outages, data.gaps, data.step) + ', '
+      : '';
     draw(chart, {
       lines,
       what: 'heat',
@@ -99,7 +104,7 @@ export function heatCard(lines, t, data, range, height) {
   return h(
     'div',
     { class: 'graph' },
-    h('div', { class: 'graph-top' }, h('span', {}, 'Temperature'), when),
+    h('div', { class: 'graph-top' }, h('span', {}, 'Temperature'), h('span', {}, why, when)),
     chart,
     h(
       'div',

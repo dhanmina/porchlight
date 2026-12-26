@@ -91,7 +91,15 @@ export function thingPage(app, id, more) {
   const showBody = () => {
     body.className = open ? 'beside open' : '';
     body.replaceChildren(graphs, ...(open ? [panel] : []));
+    requestAnimationFrame(fitPanel); // the page is not on the screen before that
   };
+  // The settings stay on the screen and scroll by themselves, so they end where the window ends.
+  const fitPanel = () => {
+    const room = innerHeight - Math.max(24, panel.getBoundingClientRect().top) - 24;
+    panel.style.maxHeight = isPhone() ? '' : Math.max(240, room) + 'px';
+  };
+  addEventListener('scroll', fitPanel, { passive: true });
+  addEventListener('resize', fitPanel);
   const showGraphs = (fresh) => {
     const t = find();
     if (failed) {
@@ -123,6 +131,7 @@ export function thingPage(app, id, more) {
             showGraphs(true);
           },
           allEvents,
+          wide, // an open drive needs the whole width
           showEvents: () => {
             allEvents = true;
             showGraphs(true);
@@ -132,6 +141,8 @@ export function thingPage(app, id, more) {
           drivesPart(app, t, data, range, {
             open: wide,
             all: allDrives,
+            narrow,
+            redraw: () => showGraphs(true),
             showAll: () => {
               allDrives = true;
               showGraphs(true);
@@ -215,6 +226,8 @@ export function thingPage(app, id, more) {
   };
   page.leave = () => {
     size.disconnect();
+    removeEventListener('scroll', fitPanel);
+    removeEventListener('resize', fitPanel);
     left = true;
   };
   return page;
@@ -353,7 +366,7 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
           (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') +
           ' a graph to see each moment.',
       ),
-    disks.length && !view.narrow
+    disks.length && !view.narrow && !view.wide
       ? h('div', { class: 'halves' }, h('div', {}, disks), h('div', {}, happened))
       : [disks, happened],
   ]

@@ -9,6 +9,7 @@ export function overviewPage(app) {
   const bar = h('div');
   el.append(top, bar, lists);
   let last = '';
+  let peek = false; // show the hidden ones for now
   const again = () => {
     last = '';
     paint();
@@ -29,7 +30,10 @@ export function overviewPage(app) {
     ]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
-      const [first, rest] = build(app, again);
+      const [first, rest] = build(app, again, peek, () => {
+        peek = !peek;
+        again();
+      });
       top.replaceChildren(...first);
       lists.replaceChildren(...rest);
       filterBar(app, bar, again);
@@ -131,20 +135,17 @@ function filterBar(app, bar, changed) {
   }
 }
 
-function build(app, again) {
+function build(app, again, peek, togglePeek) {
   const s = app.state;
-  const all = s.things.filter((t) => !t.hidden || t.status === 'down');
+  const isAway = (t) => t.hidden && t.status !== 'down';
+  const all = s.things.filter((t) => !isAway(t));
+  const away = s.things.filter(isAway);
   const seen = isLong(s) ? all.filter((t) => fits(s, t)) : all;
-  const servers = sorted(
-    'servers',
-    seen.filter((t) => t.server),
-  );
-  const sites = sorted(
-    'sites',
-    seen.filter((t) => !t.server),
-  );
+  // The hidden ones come after the others, whatever the order is.
+  const both = (list, mine) => [...sorted(list, seen.filter(mine)), ...(peek ? away.filter(mine) : [])];
+  const servers = both('servers', (t) => t.server);
+  const sites = both('sites', (t) => !t.server);
   const off = s.settings.paused[''] > s.now;
-  const away = s.things.length - all.length;
   const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
   const only = s.things.length === 1;
   let title = 'Everything is working';
@@ -203,15 +204,15 @@ function build(app, again) {
         ),
         h('a', { class: 'button main', href: '/add' }, 'Add something'),
       ),
-    !seen.length &&
+    !servers.length &&
+      !sites.length &&
       h('p', { class: 'card soft' }, search.text ? `Nothing is called “${search.text}”.` : 'Nothing here.'),
     s.settings.overview.lately && s.lately.length > 0 && !search.text && search.show === 'all' && lately(s),
-    away > 0 &&
+    away.length > 0 &&
       h(
-        'p',
-        { class: 'soft small gap' },
-        away + ' hidden. ',
-        h('a', { href: '/settings/overview' }, 'Show or move things'),
+        'button',
+        { class: 'link quiet', type: 'button', 'data-key': 'peek', onclick: togglePeek },
+        peek ? 'Hide them again' : `Show ${away.length} hidden`,
       ),
   ];
   return [first.flat().filter(Boolean), rest.flat().filter(Boolean)];
@@ -301,6 +302,8 @@ function meter(value, high, hot, tooHot, note) {
   );
 }
 
+const faded = (t) => (t.hidden && t.status !== 'down' ? ' faded' : '');
+
 const chip = (t) => {
   const [word, tone] = STATUS[t.status];
   return h('span', { class: 'status ' + tone }, word);
@@ -324,7 +327,7 @@ function serverRow(s, t) {
     .join(', ');
   return h(
     'a',
-    { class: 'row', href: '/thing/' + t.id },
+    { class: 'row' + faded(t), href: '/thing/' + t.id },
     h(
       'span',
       {},
@@ -351,7 +354,7 @@ function problemWords(s, t) {
 function siteRow(s, t) {
   return h(
     'a',
-    { class: 'row site', href: '/thing/' + t.id },
+    { class: 'row site' + faded(t), href: '/thing/' + t.id },
     h('span', { class: 'strong' }, t.name),
     chip(t),
     h('span', { hidden: t.status !== 'working' && matchMedia('(max-width: 760px)').matches }, ms(t.ms)),

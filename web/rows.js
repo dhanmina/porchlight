@@ -54,6 +54,9 @@ export function choice({ name, help, field, note, back, reset }) {
 
 export const tall = ({ name, help, field }) => h('label', { class: 'choice tall' }, words(name, help), field);
 
+// One line: the name on the left and a wide box on the right.
+export const line = ({ name, help, field }) => h('label', { class: 'choice line' }, words(name, help), field);
+
 export function select(label, options, value, change) {
   const known = options.some(([v]) => String(v) === String(value));
   return h(

@@ -23,6 +23,7 @@
   --soft: #56615c;
   --line: #e6eae8;
   --grid: rgb(20 50 38 / 0.11);
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%2356615c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
   --press: #e7ecea;
   --press-more: #dbe2df;
   --edge: #8b9892;
@@ -53,6 +54,7 @@
   --soft: #a7b3ad;
   --line: #2c3532;
   --grid: rgb(225 245 235 / 0.1);
+  --arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' fill='none' stroke='%23a7b3ad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E");
   --press: #2a322f;
   --press-more: #36403c;
   --edge: #6b7a73;
@@ -255,6 +257,13 @@ pre {
   text-align: left;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.link.quiet {
+  margin-top: 12px;
+  padding: 0 4px;
+  color: var(--soft);
+  font-size: 15px;
+  font-weight: 500;
 }
 .link.bad {
   color: var(--bad);
@@ -470,12 +479,71 @@ pre {
 }
 .beside {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 372px;
+  grid-template-columns: minmax(0, 1fr) 392px;
   gap: 24px;
   align-items: start;
 }
 .panel {
-  padding: 14px 20px 8px;
+  padding: 0 20px 8px;
+}
+.panel-top {
+  padding-top: 14px;
+}
+/* The settings of one thing: groups, and one line for each setting. */
+.group {
+  padding: 4px 0 8px;
+}
+.group + .group {
+  border-top: 1px solid var(--line);
+}
+.group h3 {
+  padding: 12px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.group .choice {
+  min-height: 58px;
+  padding: 7px 0;
+  border: 0;
+}
+.group .choice.tall {
+  padding-bottom: 12px;
+}
+.group select.field {
+  max-width: 165px;
+}
+.field::placeholder {
+  color: var(--soft);
+  font-weight: 400;
+}
+.choice.line {
+  flex-wrap: nowrap;
+}
+.choice.line > .words {
+  min-width: 0;
+}
+.choice.line > .field {
+  flex: 0 0 62%;
+  width: 62%;
+}
+.choice.line > textarea.field {
+  resize: none;
+  overflow: hidden;
+}
+@media (min-width: 761px) {
+  .panel {
+    position: sticky;
+    top: 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .panel-top {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    background: var(--card);
+  }
 }
 .panel-top {
   display: flex;
@@ -601,9 +669,12 @@ pre {
   line-height: 1.4;
 }
 select.field {
+  appearance: none;
+  -webkit-appearance: none;
   width: auto;
   max-width: 210px;
-  padding-right: 6px;
+  padding-right: 34px;
+  background: var(--card) var(--arrow) no-repeat right 11px center;
   font-weight: 600;
   text-overflow: ellipsis;
 }
@@ -1160,16 +1231,14 @@ dialog .buttons {
   }
 }
 .legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 24px;
+  display: grid;
   margin-top: 6px;
 }
 .legend button {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 34px;
   padding: 0;
   border: 0;
   background: none;
@@ -1178,6 +1247,21 @@ dialog .buttons {
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+.legend span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-top {
+  white-space: nowrap;
+}
+.graph-top small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--soft);
 }
 .legend i {
   flex: none;
@@ -1210,6 +1294,9 @@ dialog .buttons {
 }
 .drive-note.bad {
   color: var(--bad);
+}
+a.row.faded > :not(.chevron) {
+  opacity: 0.6;
 }
 a.event {
   text-decoration: none;
@@ -1318,8 +1405,38 @@ a.event {
 .drive [aria-expanded='true'] .turn {
   transform: rotate(90deg);
 }
+/* An open drive has its own box, so you see where it ends. */
+.drive.is-open {
+  margin: 8px -12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ground);
+}
+.drive.is-open + .drive {
+  border-top: 0;
+}
 .drive-more {
-  padding-bottom: 12px;
+  padding-bottom: 8px;
+}
+.drive-more:not(.one) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 40px;
+}
+.drive-more .part {
+  min-width: 0;
+}
+.drive-more .graph {
+  padding: 4px 0 0;
+  border: 0;
+}
+.drive-more .choice {
+  padding: 8px 0;
+  border: 0;
+}
+.drive-more .saved:empty {
+  display: none;
 }
 
 /* Settings on a computer: only the part on the right scrolls. */

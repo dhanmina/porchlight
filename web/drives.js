@@ -1,5 +1,5 @@
 // The drives of a server, each with its graphs and its own numbers.
-import { ask, fromHeat, h, heat, heatUnit, icon, percent, toHeat, usedOf } from './ui.js';
+import { ask, fromHeat, h, heat, heatUnit, icon, percent, toHeat, usedOf, kept, keepHere } from './ui.js';
 import { choice, number, saver } from './rows.js';
 import { graphCard, peak } from './cards.js';
 
@@ -7,7 +7,7 @@ const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storag
 
 // Every drive has one row. Press it for its graphs and its own numbers.
 const FEW = 5;
-export function drivesPart(app, t, data, range, { open, toggle, again, all, showAll }) {
+export function drivesPart(app, t, data, range, { open, toggle, again, all, showAll, narrow, redraw }) {
   const limits = (d) => {
     const mine = t.ownDrives?.[d.id] || {};
     const a = app.state.settings.alerts;
@@ -48,7 +48,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
           const isOpen = open === d.id;
           return h(
             'div',
-            { class: 'drive' },
+            { class: 'drive' + (isOpen ? ' is-open' : '') },
             h(
               'button',
               { type: 'button', 'aria-expanded': String(isOpen), 'data-key': d.id, onclick: () => toggle(d.id) },
@@ -73,7 +73,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
               h('span', { class: 'heat' + (d.heat > hot ? ' bad strong' : '') }, d.heat === null ? '' : heat(d.heat)),
               h('span', { class: 'turn' }, icon('next', 18)),
             ),
-            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again }),
+            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again, narrow, redraw }),
           );
         }),
         rest > 0 &&
@@ -111,7 +111,7 @@ function goneDrive(t, d, again) {
   );
 }
 
-function driveDetails(app, t, d, data, range, { hot, full, mine, again }) {
+function driveDetails(app, t, d, data, range, { hot, full, mine, again, narrow, redraw }) {
   const lines = data.drives?.[d.id] || {};
   const { word, save } = saver(async (change) => {
     await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...mine, ...change } } });
@@ -126,22 +126,63 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, again }) {
     });
   const same = (v) => v;
   const card = (what, name, now, calm) =>
-    lines[what] && graphCard({ what, name, now, calm, values: lines[what], t, data, range, height: 150 });
+    lines[what] &&
+    graphCard({ what, name, now, calm, values: lines[what], t, data, range, height: narrow ? 150 : 120 });
+  const parts = [
+    d.disk !== null && {
+      what: 'disk',
+      name: 'Space',
+      now: percent(d.disk),
+      show: () => [
+        card('disk', 'Space', percent(d.disk), d.total ? usedOf(d.used, d.total) : ''),
+        limit('disk', 'Tell me when it is fuller than', full, '%', same, same),
+      ],
+    },
+    d.heat !== null && {
+      what: 'heat',
+      name: 'Temp',
+      now: heat(d.heat),
+      show: () => [
+        card('heat', 'Temperature', heat(d.heat), lines.heat && peak('heat', lines.heat, data)),
+        limit(
+          'heat',
+          'Tell me when it is hotter than',
+          hot,
+          heatUnit(),
+          (v) => Math.round(toHeat(v)),
+          (v) => Math.round(fromHeat(v)),
+        ),
+      ],
+    },
+  ].filter(Boolean);
+  // Both graphs beside each other, or one at a time where there is no space.
+  const tiles = narrow && parts.length > 1;
+  const one = parts.find((p) => p.what === kept('drive-graph', ['disk', 'heat'], 'disk')) || parts[0];
   return h(
     'div',
-    { class: 'drive-more' },
-    card('disk', 'Space', percent(d.disk), d.total ? usedOf(d.used, d.total) : ''),
-    card('heat', 'Temperature', heat(d.heat), lines.heat && peak('heat', lines.heat, data)),
-    d.disk !== null && limit('disk', 'Tell me when it is fuller than', full, '%', same, same),
-    d.heat !== null &&
-      limit(
-        'heat',
-        'Tell me when it is hotter than',
-        hot,
-        heatUnit(),
-        (v) => Math.round(toHeat(v)),
-        (v) => Math.round(fromHeat(v)),
+    { class: 'drive-more' + (tiles ? ' one' : '') },
+    tiles &&
+      h(
+        'div',
+        { class: 'tiles', role: 'group', 'aria-label': 'Which graph' },
+        parts.map((p) =>
+          h(
+            'button',
+            {
+              type: 'button',
+              'aria-pressed': String(p === one),
+              'data-key': 'drive-' + p.what,
+              onclick: () => {
+                keepHere('drive-graph', p.what);
+                redraw();
+              },
+            },
+            h('span', {}, p.name),
+            h('b', {}, p.now),
+          ),
+        ),
       ),
+    (tiles ? [one] : parts).map((p) => h('div', { class: 'part' }, p.show())),
     word,
   );
 }

@@ -1,8 +1,14 @@
 // The settings of one server or website.
 import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat } from './ui.js';
-import { AFTER, choice, number, saver, select, tall, toggle, wordFor } from './rows.js';
+import { AFTER, choice, line, number, saver, select, toggle, wordFor } from './rows.js';
 
-const ADDRESS = { website: 'Address', port: 'Address and port', ping: 'Address', dns: 'Address' };
+const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
+
+// Every kind has the same groups in the same order. What it does not have is left out.
+function group(title, ...rows) {
+  const seen = rows.flat().filter(Boolean);
+  return seen.length > 0 && h('div', { class: 'group' }, title && h('h3', {}, title), seen);
+}
 
 export function settingsPanel(app, id, panel, cleared, saving) {
   // The word "Saved" stays the same one when the panel is drawn again.
@@ -15,8 +21,13 @@ export function settingsPanel(app, id, panel, cleared, saving) {
   const normal = app.state.settings.alerts;
   const { word, save } = saving;
   const again = () => settingsPanel(app, id, panel, cleared, saving);
-  const text = (key) =>
-    h('input', { class: 'field', value: t[key] || '', onchange: (e) => save({ [key]: e.target.value }, e.target) });
+  const text = (key, placeholder) =>
+    h('input', {
+      class: 'field',
+      placeholder,
+      value: t[key] || '',
+      onchange: (e) => save({ [key]: e.target.value }, e.target),
+    });
   // One limit. It follows the number for everything until it gets its own.
   const own = (key, name, help, unit, options) => {
     const show = (v) =>
@@ -61,9 +72,8 @@ export function settingsPanel(app, id, panel, cleared, saving) {
   );
   const parent = app.state.things.find((x) => x.id === t.runsOn);
   const expect = t.expect === 'any' ? 'any' : t.expect ? 'words' : '';
-  const wordsRow = tall({
+  const wordsRow = line({
     name: 'The words',
-    help: 'Exactly as they are on the page',
     field: h('input', {
       class: 'field',
       value: expect === 'words' ? t.expect : '',
@@ -71,6 +81,25 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     }),
   });
   wordsRow.hidden = expect !== 'words';
+
+  // It is one line, and grows with what you write.
+  const fix = h(
+    'textarea',
+    {
+      class: 'field',
+      rows: 1,
+      placeholder: 'Comes with the message',
+      maxlength: 1000,
+      oninput: () => grow(),
+      onchange: () => save({ fix: fix.value }, fix),
+    },
+    t.fix || '',
+  );
+  const grow = () => {
+    fix.style.height = '';
+    if (fix.scrollHeight > fix.clientHeight) fix.style.height = fix.scrollHeight + 4 + 'px';
+  };
+  const place = panel.scrollTop;
 
   panel.replaceChildren(
     h(
@@ -87,14 +116,71 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     h(
       'div',
       {},
-      t.server && [
-        own('disk', 'Disk is above', '', '%'),
-        own('memory', 'Memory is above', 'For 10 minutes', '%'),
-        t.host && t.heat !== null && own('heat', 'CPU is hotter than', '', heatUnit()),
+      group(
+        '',
+        line({ name: 'Name', field: text('name') }),
+        line({ name: 'Note', field: text('about', 'If you want') }),
+        HAS_ADDRESS.includes(t.kind) && line({ name: 'Address', field: text('address') }),
+        t.kind !== 'internet' &&
+          choice({
+            name: 'Runs on',
+            help: parent ? `If ${parent.name} is down, you get one message` : 'So one problem is one message',
+            field: select(
+              'Runs on',
+              [['', 'Nothing'], ...hosts.map((x) => [x.id, x.name])],
+              t.runsOn || '',
+              async (v, f) => {
+                if (await save({ runsOn: v }, f)) again();
+              },
+            ),
+          }),
+      ),
+      group(
+        'Alerts',
+        t.kind === 'website' && [
+          choice({
+            name: 'It works when',
+            field: select(
+              'It works when',
+              [
+                ['', 'the page opens'],
+                ['any', 'it answers at all'],
+                ['words', 'it has my words'],
+              ],
+              expect,
+              (v, f) => {
+                wordsRow.hidden = v !== 'words';
+                if (v !== 'words') save({ expect: v }, f);
+                else wordsRow.querySelector('input').focus();
+              },
+            ),
+          }),
+          wordsRow,
+        ],
+        own('after', 'Tell me after it is down for', '', '', AFTER),
+        t.server && [
+          own('disk', 'Disk is above', '', '%'),
+          own('memory', 'Memory is above', 'For 10 minutes', '%'),
+          t.host && t.heat !== null && own('heat', 'CPU is hotter than', '', heatUnit()),
+        ],
+        t.kind !== 'internet' &&
+          choice({
+            name: 'Okay to be off',
+            help: 'Never tell me when this is down',
+            field: toggle('Okay to be off', !!t.okayOff, (v, f) => save({ okayOff: v }, f)),
+          }),
+        line({ name: 'How to fix it', field: fix }),
+      ),
+      group(
+        'On the Overview',
+        choice({
+          name: 'Show it',
+          field: toggle('Show it on the Overview', !t.hidden, (v, f) => save({ hidden: !v }, f)),
+        }),
         ((t.drives || []).filter((d) => !d.gone).length > 1 || t.mainDrive) &&
           choice({
-            name: 'Drive on the Overview',
-            help: 'Another one takes its place when it is too hot or almost full',
+            name: 'Drive',
+            help: 'Another one shows when it needs you',
             field: select(
               'Drive on the Overview',
               [['', 'The main one'], ...(t.drives || []).filter((d) => !d.gone).map((d) => [d.id, d.name])],
@@ -102,116 +188,65 @@ export function settingsPanel(app, id, panel, cleared, saving) {
               (v, f) => save({ mainDrive: v }, f),
             ),
           }),
-      ],
-      own('after', 'Tell me after it is down for', '', '', AFTER),
-      t.kind !== 'internet' &&
-        choice({
-          name: 'Runs on',
-          help: parent ? `If ${parent.name} is down, you get one message` : 'Choose it, and one problem is one message',
-          field: select(
-            'Runs on',
-            [['', 'Nothing'], ...hosts.map((x) => [x.id, x.name])],
-            t.runsOn || '',
-            async (v, f) => {
-              if (await save({ runsOn: v }, f)) again();
-            },
-          ),
-        }),
-      t.kind !== 'internet' &&
-        choice({
-          name: 'Okay to be off',
-          help: 'Never tell me when this is down',
-          field: toggle('Okay to be off', !!t.okayOff, (v, f) => save({ okayOff: v }, f)),
-        }),
-      choice({
-        name: 'Show on Overview',
-        field: toggle('Show on Overview', !t.hidden, (v, f) => save({ hidden: !v }, f)),
-      }),
-      tall({
-        name: 'How to fix it',
-        help: 'Your own note. It comes with the message.',
-        field: h(
-          'textarea',
-          { class: 'field', rows: 2, maxlength: 1000, onchange: (e) => save({ fix: e.target.value }, e.target) },
-          t.fix || '',
-        ),
-      }),
-      tall({ name: 'Name', field: text('name') }),
-      tall({ name: 'Note', help: 'If you want, a few words under the name', field: text('about') }),
-      ADDRESS[t.kind] && tall({ name: ADDRESS[t.kind], field: text('address') }),
-      t.kind === 'website' && [
-        choice({
-          name: 'It works when',
-          field: select(
-            'It works when',
-            [
-              ['', 'the page opens'],
-              ['any', 'it answers at all'],
-              ['words', 'it has my words'],
-            ],
-            expect,
-            (v, f) => {
-              wordsRow.hidden = v !== 'words';
-              if (v !== 'words') save({ expect: v }, f);
-              else wordsRow.querySelector('input').focus();
-            },
-          ),
-        }),
-        wordsRow,
-      ],
-      t.server && scriptRow(t),
-      h(
-        'div',
-        { class: 'choice' },
-        h(
-          'button',
-          {
-            class: 'link',
-            onclick: async () => {
-              if (
-                !(await sure(
-                  `Clear the history of ${t.name}?`,
-                  'Its graphs, problems and "What happened" start again from now. Its settings stay. This cannot be undone.',
-                  'Clear',
-                ))
-              )
-                return;
-              await ask('POST', `things/${id}/clear`);
-              await app.refresh();
-              cleared();
-              saving.say('Cleared');
-            },
-          },
-          'Clear history',
-        ),
       ),
-      t.kind !== 'internet' &&
+      t.server && group('Script', scriptRow(t)),
+      group(
+        'History',
         h(
           'div',
           { class: 'choice' },
           h(
             'button',
             {
-              class: 'link bad',
+              class: 'link',
               onclick: async () => {
                 if (
                   !(await sure(
-                    `Remove ${t.name}?`,
-                    'Its history goes too, and that cannot be undone. The server or website itself is not touched.',
-                    'Remove',
+                    `Clear the history of ${t.name}?`,
+                    'Its graphs, problems and "What happened" start again from now. Its settings stay. This cannot be undone.',
+                    'Clear',
                   ))
                 )
                   return;
-                await ask('DELETE', 'things/' + id);
+                await ask('POST', `things/${id}/clear`);
                 await app.refresh();
-                app.go('/');
+                cleared();
+                saving.say('Cleared');
               },
             },
-            'Remove from Porchlight',
+            'Clear history',
           ),
         ),
+        t.kind !== 'internet' &&
+          h(
+            'div',
+            { class: 'choice' },
+            h(
+              'button',
+              {
+                class: 'link bad',
+                onclick: async () => {
+                  if (
+                    !(await sure(
+                      `Remove ${t.name}?`,
+                      'Its history goes too, and that cannot be undone. The server or website itself is not touched.',
+                      'Remove',
+                    ))
+                  )
+                    return;
+                  await ask('DELETE', 'things/' + id);
+                  await app.refresh();
+                  app.go('/');
+                },
+              },
+              'Remove from Porchlight',
+            ),
+          ),
+      ),
     ),
   );
+  requestAnimationFrame(grow);
+  panel.scrollTop = place;
 }
 
 // Proxmox does not know temperatures or the disk of a VM, and other servers only talk through the script.

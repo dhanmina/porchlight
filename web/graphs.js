@@ -83,6 +83,7 @@ export function graphsPage(app) {
     },
   });
   const readout = h('p', { class: 'readout' });
+  let tallest = 0;
   const warn = h('input', {
     type: 'checkbox',
     class: 'tick',
@@ -188,6 +189,7 @@ export function graphsPage(app) {
   });
 
   async function show() {
+    tallest = 0;
     what.value = g.what;
     range.value = g.range;
     warn.checked = g.warn;
@@ -276,10 +278,17 @@ export function graphsPage(app) {
     slider.style.width = `calc(100% - ${edges.left + edges.right - 16}px)`;
     slider.style.marginLeft = edges.left - 8 + 'px';
     slider.setAttribute('aria-valuetext', timeAt(spot, count, data.end, data.step));
+    // When nothing has a number, the reason is said once.
+    const said = lines.map((l) => valueOf(l, spot, count));
+    const none = lines.every((l) => l.values[spot] === null) && new Set(said).size === 1;
     readout.replaceChildren(
       h('b', { class: 'strong' }, timeAt(spot, count, data.end, data.step) + ': '),
-      h('span', { class: 'soft' }, lines.map((l) => l.name + ' ' + valueOf(l, spot, count)).join(', ')),
+      h('span', { class: 'soft' }, none ? said[0] : lines.map((l, i) => l.name + ' ' + said[i]).join(', ')),
     );
+    // It may grow, but not jump up and down while you move.
+    readout.style.minHeight = '';
+    tallest = Math.max(tallest, readout.offsetHeight);
+    readout.style.minHeight = tallest + 'px';
     guess.textContent = guessWords(lines);
   }
 

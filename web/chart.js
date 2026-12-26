@@ -15,10 +15,10 @@ export function sides(what, lists, limit = 0) {
     if (!shown.length) shown.push(toHeat(40));
     const low = Math.min(...shown) - 1;
     const high = Math.max(...shown) + 1;
-    // At least 20 degrees, so one degree more does not look like a fire.
+    // At least 20 degrees, so one degree more does not look like a fire. The lines are in the middle.
     for (const size of [5, 10, 15, 20, 25, 50, 100]) {
-      const from = Math.floor(low / size) * size;
-      if (from + 4 * size >= high) return [fromHeat(from), fromHeat(from + 4 * size)];
+      const from = Math.round((low + high) / 2 / size - 2) * size;
+      if (from <= low && from + 4 * size >= high) return [fromHeat(from), fromHeat(from + 4 * size)];
     }
   }
   const most = Math.max(...all, 20) * 1.1;
