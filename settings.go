@@ -1,0 +1,363 @@
+package main
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Kinds of things Porchlight can watch.
+const (
+	KindInternet = "internet"
+	KindProxmox  = "proxmox" // a container, VM or host in Proxmox
+	KindScript   = "script"  // a server that sends its own numbers
+	KindWebsite  = "website"
+	KindPort     = "port"
+	KindPing     = "ping"
+	KindDNS      = "dns"
+)
+
+const internetID = "internet"
+
+// Thing is one server, website or service.
+type Thing struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	About   string `json:"about,omitempty"`
+	Kind    string `json:"kind"`
+	Address string `json:"address,omitempty"`
+	Expect  string `json:"expect,omitempty"` // website: words the page must have, or "any"
+	RunsOn  string `json:"runsOn,omitempty"`
+	Fix     string `json:"fix,omitempty"` // the owner's own note, sent with the alert
+	OkayOff bool   `json:"okayOff,omitempty"`
+	Hidden  bool   `json:"hidden,omitempty"`
+	Own     Limits `json:"own"`
+	Added   int64  `json:"added"`
+}
+
+func (t Thing) isServer() bool { return t.Kind == KindProxmox || t.Kind == KindScript }
+
+// Limits holds what one thing does differently. Empty means "same as everything".
+type Limits struct {
+	After  *int `json:"after,omitempty"`
+	Disk   *int `json:"disk,omitempty"`
+	Memory *int `json:"memory,omitempty"`
+	Heat   *int `json:"heat,omitempty"`
+}
+
+type Alerts struct {
+	After  int  `json:"after"` // seconds down before a message
+	Disk   int  `json:"disk"`
+	Memory int  `json:"memory"`
+	Heat   int  `json:"heat"`   // Celsius
+	CPUFor int  `json:"cpuFor"` // minutes above 90%, 0 is off
+	Slow   bool `json:"slow"`
+	Cert   bool `json:"cert"`
+	Remind int  `json:"remind"` // minutes, 0 is off. 60 is once, longer repeats.
+}
+
+type QuietHours struct {
+	On    bool     `json:"on"`
+	From  int      `json:"from"` // hour of the day
+	Until int      `json:"until"`
+	Loud  []string `json:"loud"` // these can still make a sound
+}
+
+type Look struct {
+	Theme string `json:"theme"` // auto, light, dark
+	Clock string `json:"clock"` // auto, 12, 24
+	Heat  string `json:"heat"`  // c, f
+}
+
+// Graph is one graph the owner decided to keep.
+type Graph struct {
+	ID     string   `json:"id"`
+	What   string   `json:"what"`
+	Range  string   `json:"range"`
+	Things []string `json:"things"`
+	Warn   bool     `json:"warn"`
+	Side   string   `json:"side"`
+	Limit  float64  `json:"limit"`
+}
+
+type ProxmoxLink struct {
+	Address string `json:"address"`
+	User    string `json:"user"`
+	Print   string `json:"print"` // fingerprint of its certificate
+}
+
+type TelegramLink struct {
+	Bot  string `json:"bot"`
+	Chat int64  `json:"chat"`
+}
+
+// Settings is everything in settings.json. It never holds a password or token.
+type Settings struct {
+	Things   []Thing          `json:"things"`
+	Alerts   Alerts           `json:"alerts"`
+	Quiet    QuietHours       `json:"quiet"`
+	Look     Look             `json:"look"`
+	Often    int              `json:"often"` // seconds between checks
+	Keep     int              `json:"keep"`  // days of history, 0 is forever
+	Zone     string           `json:"zone"`
+	Graphs   []Graph          `json:"graphs"`
+	Proxmox  ProxmoxLink      `json:"proxmox"`
+	Telegram TelegramLink     `json:"telegram"`
+	Paused   map[string]int64 `json:"paused"` // thing, or "" for everything: no messages until then
+}
+
+// Secrets is everything in secrets.json. It is never sent to a page or a copy.
+type Secrets struct {
+	Password string            `json:"password"`
+	Sessions map[string]int64  `json:"sessions"` // hash of the cookie, last day it works
+	Proxmox  string            `json:"proxmox"`
+	Telegram string            `json:"telegram"`
+	Reports  map[string]string `json:"reports"` // thing, key of its script
+}
+
+func normalSettings() Settings {
+	return Settings{
+		Things: []Thing{{ID: internetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
+		Alerts: Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, Slow: true, Cert: true, Remind: 60},
+		Quiet:  QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
+		Look:   Look{Theme: "auto", Clock: "auto", Heat: "c"},
+		Often:  20,
+		Keep:   365,
+		Zone:   "UTC",
+		Graphs: []Graph{},
+		Paused: map[string]int64{},
+	}
+}
+
+func (s Settings) thing(id string) (Thing, bool) {
+	for _, t := range s.Things {
+		if t.ID == id {
+			return t, true
+		}
+	}
+	return Thing{}, false
+}
+
+// parents lists what a thing runs on, nearest first.
+func (s Settings) parents(id string) []string {
+	var list []string
+	for {
+		t, ok := s.thing(id)
+		if !ok || t.RunsOn == "" || slices.Contains(list, t.RunsOn) || len(list) > 20 {
+			return list
+		}
+		list = append(list, t.RunsOn)
+		id = t.RunsOn
+	}
+}
+
+func or(own *int, normal int) int {
+	if own != nil {
+		return *own
+	}
+	return normal
+}
+
+func (s Settings) location() *time.Location {
+	zone, err := time.LoadLocation(s.Zone)
+	if err != nil {
+		return time.UTC
+	}
+	return zone
+}
+
+// check fixes what is missing and refuses what makes no sense.
+func (s *Settings) check() error {
+	if s.Things == nil {
+		s.Things = []Thing{}
+	}
+	if s.Graphs == nil {
+		s.Graphs = []Graph{}
+	}
+	if s.Paused == nil {
+		s.Paused = map[string]int64{}
+	}
+	if s.Quiet.Loud == nil {
+		s.Quiet.Loud = []string{}
+	}
+	if s.Often < 10 || s.Often > 3600 {
+		return errors.New("Checking can be from every 10 seconds to every hour.")
+	}
+	if s.Keep < 0 {
+		return errors.New("History cannot be kept for less than a day.")
+	}
+	if s.Alerts.After < 10 || s.Alerts.After > 86400 {
+		return errors.New("The time before a message can be from 10 seconds to a day.")
+	}
+	for _, v := range []int{s.Alerts.Disk, s.Alerts.Memory} {
+		if v < 1 || v > 100 {
+			return errors.New("Type a number from 1 to 100.")
+		}
+	}
+	if s.Alerts.Heat < 1 || s.Alerts.Heat > 150 {
+		return errors.New("That temperature is too far off.")
+	}
+	if s.Quiet.From < 0 || s.Quiet.From > 23 || s.Quiet.Until < 0 || s.Quiet.Until > 23 {
+		return errors.New("Quiet hours need an hour from 0 to 23.")
+	}
+	if _, err := time.LoadLocation(s.Zone); err != nil {
+		return errors.New("That time zone is not known.")
+	}
+	seen := map[string]bool{}
+	for i := range s.Things {
+		t := &s.Things[i]
+		if t.ID == "" || seen[t.ID] {
+			return errors.New("Two things have the same ID.")
+		}
+		seen[t.ID] = true
+		if err := t.check(); err != nil {
+			return err
+		}
+	}
+	for i := range s.Things {
+		t := &s.Things[i]
+		if t.RunsOn != "" && (!seen[t.RunsOn] || slices.Contains(s.parents(t.ID), t.ID)) {
+			t.RunsOn = ""
+		}
+	}
+	for _, g := range s.Graphs {
+		if len(g.Things) == 0 || len(g.Things) > 4 {
+			return errors.New("A graph shows 1 to 4 things.")
+		}
+	}
+	return nil
+}
+
+func (t *Thing) check() error {
+	t.Name = strings.TrimSpace(t.Name)
+	t.Address = strings.TrimSpace(t.Address)
+	if t.Name == "" || len(t.Name) > 80 {
+		return errors.New("Give it a name, up to 80 letters.")
+	}
+	if len(t.About) > 200 || len(t.Fix) > 1000 || len(t.Address) > 500 {
+		return errors.New("That text is too long.")
+	}
+	for _, v := range []*int{t.Own.Disk, t.Own.Memory} {
+		if v != nil && (*v < 1 || *v > 100) {
+			return errors.New("Type a number from 1 to 100.")
+		}
+	}
+	if v := t.Own.Heat; v != nil && (*v < 1 || *v > 150) {
+		return errors.New("That temperature is too far off.")
+	}
+	if v := t.Own.After; v != nil && (*v < 10 || *v > 86400) {
+		return errors.New("The time before a message can be from 10 seconds to a day.")
+	}
+	switch t.Kind {
+	case KindInternet, KindScript:
+	case KindWebsite:
+		if !strings.Contains(t.Address, "://") {
+			t.Address = "http://" + t.Address
+		}
+		u, err := url.Parse(t.Address)
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") {
+			return errors.New("That is not a website address.")
+		}
+	case KindPort:
+		if _, _, err := splitPort(t.Address); err != nil {
+			return errors.New("Type the address and the port, like 192.168.1.5:22.")
+		}
+	case KindPing, KindDNS, KindProxmox:
+		if t.Address == "" || strings.ContainsAny(t.Address, " \t\n") {
+			return errors.New("Type its address.")
+		}
+	default:
+		return fmt.Errorf("Porchlight cannot watch a %q.", t.Kind)
+	}
+	return nil
+}
+
+// Files reads and writes the two JSON files in the data folder.
+type Files struct{ dir string }
+
+func (f Files) load() (Settings, Secrets, error) {
+	settings := normalSettings()
+	secrets := Secrets{}
+	if err := readJSON(filepath.Join(f.dir, "settings.json"), &settings); err != nil {
+		return settings, secrets, err
+	}
+	if err := readJSON(filepath.Join(f.dir, "secrets.json"), &secrets); err != nil {
+		return settings, secrets, err
+	}
+	if secrets.Sessions == nil {
+		secrets.Sessions = map[string]int64{}
+	}
+	if secrets.Reports == nil {
+		secrets.Reports = map[string]string{}
+	}
+	return settings, secrets, settings.check()
+}
+
+func (f Files) saveSettings(s Settings) error {
+	return writeJSON(filepath.Join(f.dir, "settings.json"), s)
+}
+
+func (f Files) saveSecrets(s Secrets) error {
+	return writeJSON(filepath.Join(f.dir, "secrets.json"), s)
+}
+
+func readJSON(path string, into any) error {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(data, into); err != nil {
+		return fmt.Errorf("%s: %w", filepath.Base(path), err)
+	}
+	return nil
+}
+
+// writeJSON writes a new file first, so a power cut never leaves half a file.
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), ".new-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	if _, err := file.Write(append(data, '\n')); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Sync(); err != nil {
+		file.Close()
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+// copyOf makes a full copy, so changing it never touches the original.
+func copyOf[T any](v T) T {
+	var out T
+	data, _ := json.Marshal(v)
+	json.Unmarshal(data, &out)
+	return out
+}
+
+func newID(bytes int) string {
+	b := make([]byte, bytes)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}

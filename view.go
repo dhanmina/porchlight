@@ -1,0 +1,224 @@
+package main
+
+import (
+	"cmp"
+	"math"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+// ThingView is one thing with everything the page shows about it.
+type ThingView struct {
+	Thing
+	Server    bool     `json:"server"`
+	Status    string   `json:"status"` // working, trying, down, off, unknown, new
+	Why       string   `json:"why,omitempty"`
+	MS        *float64 `json:"ms"`
+	Since     int64    `json:"since"` // working or down since
+	Downs     int      `json:"downs"` // in the last 30 days
+	DownFor   int64    `json:"downFor"`
+	QuietTill int64    `json:"quietTill,omitempty"`
+	FullIn    int      `json:"fullIn,omitempty"` // days until the disk is full
+	HasScript bool     `json:"hasScript"`
+	Numbers
+}
+
+func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
+	st := a.state(t.ID)
+	v := ThingView{Thing: t, Server: t.isServer(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != ""}
+	switch {
+	case t.OkayOff && !st.FirstFail.IsZero():
+		v.Status = "off"
+	case st.Unknown:
+		v.Status = "unknown"
+	case !st.Known:
+		v.Status = "new"
+	case st.Down:
+		v.Status = "down"
+	case !st.FirstFail.IsZero():
+		v.Status = "trying"
+	default:
+		v.Status = "working"
+	}
+	if v.Status != "working" {
+		v.MS, v.Numbers = nil, Numbers{}
+	}
+	since := now.AddDate(0, 0, -30)
+	outages, err := a.store.outages(t.ID, since)
+	if err != nil {
+		return v, err
+	}
+	v.Since = t.Added
+	for i, o := range outages {
+		end := now.Unix()
+		if o.End != nil {
+			end = *o.End
+		}
+		if i == 0 {
+			v.Since = end
+			if o.End == nil {
+				v.Since = o.Start
+			}
+		}
+		v.Downs++
+		v.DownFor += end - max(o.Start, since.Unix())
+	}
+	for _, id := range append([]string{t.ID, ""}, a.settings.parents(t.ID)...) {
+		if till := a.settings.Paused[id]; till > now.Unix() {
+			v.QuietTill = max(v.QuietTill, till)
+		}
+	}
+	return v, nil
+}
+
+type ProblemView struct {
+	Problem
+	Title string   `json:"title"`
+	Lines []string `json:"lines"`
+}
+
+func (a *App) view() (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	things := []ThingView{}
+	for _, t := range a.settings.Things {
+		v, err := a.viewOf(t, now)
+		if err != nil {
+			return nil, err
+		}
+		things = append(things, v)
+	}
+	problems := []ProblemView{}
+	for _, p := range a.problems {
+		if p.End == 0 {
+			problems = append(problems, ProblemView{*p, p.title(a.settings.Look), p.lines(a.settings)})
+		}
+	}
+	// What is down comes first, then the oldest.
+	slices.SortStableFunc(problems, func(x, y ProblemView) int {
+		rank := func(p ProblemView) int {
+			switch p.Kind {
+			case isBlind:
+				return 0
+			case isDown:
+				return 1
+			}
+			return 2
+		}
+		return cmp.Or(cmp.Compare(rank(x), rank(y)), cmp.Compare(x.Start, y.Start))
+	})
+	settings := copyOf(a.settings)
+	settings.Things = nil
+	copies := listCopies(a.store.dir)
+	last := ""
+	if len(copies) > 0 {
+		last = strings.TrimSuffix(strings.TrimPrefix(copies[len(copies)-1], "history-"), ".db")
+	}
+	return map[string]any{
+		"now": now.Unix(), "checked": a.checked.Unix(), "version": version,
+		"things": things, "problems": problems, "settings": settings,
+		"telegram": map[string]any{"connected": a.secrets.Telegram != "" && settings.Telegram.Chat != 0, "last": a.telegram.Last, "error": a.telegram.Error},
+		"proxmox":  a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last,
+	}, nil
+}
+
+func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	id, now := r.PathValue("id"), time.Now()
+	t, ok := a.settings.thing(id)
+	if !ok {
+		return nil, errGone
+	}
+	v, err := a.viewOf(t, now)
+	if err != nil {
+		return nil, err
+	}
+	graphs := map[string][]*float64{}
+	names := []string{"time"}
+	if t.isServer() {
+		names = []string{"cpu", "memory", "disk", "heat"}
+	}
+	for _, what := range names {
+		line, err := a.store.line(id, what, spans["day"], now)
+		if err != nil {
+			return nil, err
+		}
+		if slices.ContainsFunc(line, func(v *float64) bool { return v != nil }) {
+			graphs[what] = line
+		}
+	}
+	if t.isServer() {
+		if v.FullIn, err = a.fullIn(id, v.Disk, now); err != nil {
+			return nil, err
+		}
+	}
+	outages, err := a.store.outages(id, now.AddDate(-1, 0, 0))
+	if err != nil {
+		return nil, err
+	}
+	notes, err := a.store.notes(id)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"thing": v, "graphs": graphs, "end": lineEnd(now, spans["day"]), "step": spans["day"].Step, "outages": outages, "notes": notes}, nil
+}
+
+func lineEnd(now time.Time, span Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }
+
+// fullIn guesses when a disk is full, from how it grew in the last two weeks.
+func (a *App) fullIn(id string, disk *float64, now time.Time) (int, error) {
+	if disk == nil {
+		return 0, nil
+	}
+	line, err := a.store.line(id, "disk", Span{14 * 24 * time.Hour, stepHour, 86400}, now)
+	if err != nil {
+		return 0, err
+	}
+	first, at := 0.0, -1
+	for i, v := range line {
+		if v != nil {
+			first, at = *v, i
+			break
+		}
+	}
+	days := len(line) - 1 - at
+	if at < 0 || days < 3 || *disk-first < 0.5 {
+		return 0, nil
+	}
+	left := (100 - *disk) / ((*disk - first) / float64(days))
+	if left > 90 {
+		return 0, nil
+	}
+	return max(1, int(math.Round(left))), nil
+}
+
+func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	span, ok := spans[q.Get("range")]
+	what := q.Get("what")
+	ids := strings.Split(q.Get("things"), ",")
+	if !ok || columns[what] == "" || len(ids) > 4 {
+		return nil, bad("Porchlight cannot draw that.")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	lines, downs := map[string][]*float64{}, map[string][]Outage{}
+	for _, id := range ids {
+		if _, ok := a.settings.thing(id); !ok {
+			continue
+		}
+		var err error
+		if lines[id], err = a.store.line(id, what, span, now); err != nil {
+			return nil, err
+		}
+		if downs[id], err = a.store.outages(id, now.Add(-span.Length)); err != nil {
+			return nil, err
+		}
+	}
+	return map[string]any{"end": lineEnd(now, span), "step": span.Step, "lines": lines, "downs": downs}, nil
+}

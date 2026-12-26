@@ -1,0 +1,308 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"crypto/tls"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"log"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+)
+
+//go:embed web
+var webFiles embed.FS
+
+// anyCert is only for looking at local pages, never for sending a secret.
+var anyCert = &http.Client{Timeout: checkTimeout, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+
+// problemFor is an error the page can show as it is.
+type problemFor struct {
+	code int
+	text string
+}
+
+func (p problemFor) Error() string { return p.text }
+
+func bad(text string) error { return problemFor{400, text} }
+
+var errGone = problemFor{404, "Porchlight does not have that any more."}
+
+type handler func(w http.ResponseWriter, r *http.Request) (any, error)
+
+func (a *App) routes() http.Handler {
+	mux := http.NewServeMux()
+	wrong := &guesses{}
+
+	answer := func(h handler) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+			data, err := h(w, r)
+			w.Header().Set("Cache-Control", "no-store")
+			if err != nil {
+				code := 500
+				var known problemFor
+				if errors.As(err, &known) {
+					code = known.code
+				} else {
+					log.Println(r.Method, r.URL.Path+":", err)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(code)
+				json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+				return
+			}
+			if data != nil {
+				w.Header().Set("Content-Type", "application/json")
+				json.NewEncoder(w).Encode(data)
+			}
+		}
+	}
+	open := func(path string, h handler) { mux.HandleFunc(path, answer(h)) }
+	// Everything else needs the password.
+	private := func(path string, h handler) {
+		mux.HandleFunc(path, answer(func(w http.ResponseWriter, r *http.Request) (any, error) {
+			if !a.signedIn(r) {
+				return nil, problemFor{401, "Sign in first."}
+			}
+			return h(w, r)
+		}))
+	}
+
+	open("GET /api/hello", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		a.mu.Lock()
+		isNew := a.secrets.Password == ""
+		theme := a.settings.Look.Theme
+		a.mu.Unlock()
+		return map[string]any{"new": isNew, "signedIn": a.signedIn(r), "theme": theme}, nil
+	})
+	open("POST /api/start", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Password, Zone string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		hash, err := hashPassword(in.Password)
+		if err != nil {
+			return nil, bad(err.Error())
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.secrets.Password != "" {
+			return nil, problemFor{403, "Porchlight already has a password."}
+		}
+		a.secrets.Password = hash
+		if _, err := time.LoadLocation(in.Zone); err == nil && in.Zone != "" {
+			a.settings.Zone = in.Zone
+			if err := a.files.saveSettings(a.settings); err != nil {
+				return nil, err
+			}
+		}
+		return done, a.signIn(w, r)
+	})
+	open("POST /api/login", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Password string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		if wrong.tooMany() {
+			return nil, problemFor{429, "Too many tries. Wait a minute."}
+		}
+		a.mu.Lock()
+		hash := a.secrets.Password
+		a.mu.Unlock()
+		if !rightPassword(in.Password, hash) {
+			wrong.add()
+			return nil, problemFor{401, "That is not the password."}
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		return done, a.signIn(w, r)
+	})
+	private("POST /api/logout", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		c, _ := r.Cookie(cookieName)
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		delete(a.secrets.Sessions, cookieHash(c.Value))
+		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1})
+		return done, a.files.saveSecrets(a.secrets)
+	})
+	private("POST /api/password", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Old, New string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		if wrong.tooMany() {
+			return nil, problemFor{429, "Too many tries. Wait a minute."}
+		}
+		a.mu.Lock()
+		old := a.secrets.Password
+		a.mu.Unlock()
+		if !rightPassword(in.Old, old) {
+			wrong.add()
+			return nil, bad("The old password is not right.")
+		}
+		hash, err := hashPassword(in.New)
+		if err != nil {
+			return nil, bad(err.Error())
+		}
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.secrets.Password, a.secrets.Sessions = hash, map[string]int64{}
+		return done, a.signIn(w, r)
+	})
+
+	private("GET /api/state", func(w http.ResponseWriter, r *http.Request) (any, error) { return a.view() })
+	private("GET /api/things/{id}", a.oneThing)
+	private("GET /api/history", a.historyFor)
+	private("POST /api/things", a.addThings)
+	private("PATCH /api/things/{id}", a.changeThing)
+	private("DELETE /api/things/{id}", a.removeThing)
+	private("POST /api/things/{id}/script", a.scriptFor)
+	private("POST /api/order", a.reorder)
+	private("POST /api/quiet", a.pause)
+	private("POST /api/problems/{id}/know", a.know)
+	private("PATCH /api/settings", a.changeSettings)
+	private("GET /api/settings/file", a.settingsFile)
+	private("POST /api/settings/file", a.loadSettings)
+	private("GET /api/copy", a.fullCopy)
+	private("POST /api/try", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var t Thing
+		if err := read(r, &t); err != nil {
+			return nil, err
+		}
+		t.Name = cmp.Or(t.Name, "try")
+		if err := t.check(); err != nil {
+			return nil, bad(err.Error())
+		}
+		res := checkThing(r.Context(), t)
+		out := map[string]any{"ok": res.OK, "why": res.Why, "ms": res.MS, "address": t.Address}
+		if t.Kind == KindWebsite && res.OK {
+			out["title"] = pageTitle(r.Context(), t.Address)
+		}
+		return out, nil
+	})
+	private("POST /api/find", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		var in struct{ Host string }
+		if err := read(r, &in); err != nil {
+			return nil, err
+		}
+		in.Host = strings.TrimSpace(in.Host)
+		if in.Host == "" || strings.ContainsAny(in.Host, " /:@") {
+			return nil, bad("Type only the address, like 192.168.1.5.")
+		}
+		if ips, err := net.DefaultResolver.LookupIPAddr(r.Context(), in.Host); err != nil || len(ips) == 0 {
+			return nil, bad("That name leads nowhere.")
+		}
+		found := findApps(r.Context(), in.Host)
+		if found == nil {
+			found = []Found{}
+		}
+		return found, nil
+	})
+	private("POST /api/proxmox", a.connectProxmox)
+	private("GET /api/proxmox", a.listProxmox)
+	private("DELETE /api/proxmox", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.secrets.Proxmox = ""
+		if err := a.files.saveSecrets(a.secrets); err != nil {
+			return nil, err
+		}
+		return done, a.change(func(s *Settings) error {
+			s.Proxmox = ProxmoxLink{}
+			s.Things = slices.DeleteFunc(s.Things, func(t Thing) bool { return t.Kind == KindProxmox })
+			return nil
+		})
+	})
+	private("POST /api/telegram", a.connectTelegram)
+	private("POST /api/telegram/test", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		a.mu.Lock()
+		token, chat := a.secrets.Telegram, a.settings.Telegram.Chat
+		a.mu.Unlock()
+		if token == "" {
+			return nil, bad("Connect Telegram first.")
+		}
+		_, err := sendMessage(r.Context(), token, chat, "<b>Porchlight can reach you here</b>\nThis is only a test.", false, 0)
+		if err != nil {
+			return nil, bad(err.Error())
+		}
+		a.mu.Lock()
+		a.telegram = TelegramState{Last: time.Now().Unix()}
+		a.mu.Unlock()
+		return done, nil
+	})
+	private("DELETE /api/telegram", func(w http.ResponseWriter, r *http.Request) (any, error) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		a.secrets.Telegram, a.telegram = "", TelegramState{}
+		if err := a.files.saveSecrets(a.secrets); err != nil {
+			return nil, err
+		}
+		return done, a.change(func(s *Settings) error { s.Telegram = TelegramLink{}; return nil })
+	})
+
+	open("POST /api/report", a.takeReport)
+	mux.HandleFunc("GET /script/{key}", a.script)
+	mux.HandleFunc("GET /watch.sh", func(w http.ResponseWriter, r *http.Request) { giveScript(w, r, watchScript, "") })
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		a.mu.Lock()
+		checked, often := a.checked, time.Duration(a.settings.Often)*time.Second
+		a.mu.Unlock()
+		if !checked.IsZero() && time.Since(checked) > often+2*time.Minute {
+			http.Error(w, "the checks stopped", 503)
+			return
+		}
+		io.WriteString(w, "ok\n")
+	})
+	mux.HandleFunc("/api/", http.NotFound)
+	mux.HandleFunc("/", webPages())
+
+	safe := http.NewCrossOriginProtection()
+	return safe.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		mux.ServeHTTP(w, r)
+	}))
+}
+
+var done = map[string]bool{"done": true}
+
+func read(r *http.Request, into any) error {
+	if err := json.NewDecoder(r.Body).Decode(into); err != nil {
+		return bad("Porchlight did not understand that.")
+	}
+	return nil
+}
+
+// webPages gives the files of the page. Every address without a file is the page itself.
+func webPages() http.HandlerFunc {
+	files, _ := fs.Sub(webFiles, "web")
+	server := http.FileServerFS(files)
+	index, _ := fs.ReadFile(files, "index.html")
+	index = bytes.ReplaceAll(index, []byte("VERSION"), []byte(version))
+	return func(w http.ResponseWriter, r *http.Request) {
+		path := strings.TrimPrefix(r.URL.Path, "/")
+		if _, err := fs.Stat(files, path); err != nil || path == "" || path == "index.html" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Write(index)
+			return
+		}
+		if strings.HasSuffix(path, ".woff2") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("ETag", `"`+version+`"`)
+		}
+		server.ServeHTTP(w, r)
+	}
+}

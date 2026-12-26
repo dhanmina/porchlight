@@ -1,0 +1,10 @@
+services:
+  porchlight:
+    image: porchlight
+    build: .
+    container_name: porchlight
+    restart: unless-stopped
+    ports:
+      - 8060:8060
+    volumes:
+      - ./data:/data

@@ -1,0 +1,155 @@
+// Starts the page, keeps it fresh, and shows the right part for each address.
+import { h, icon, mark, ask, setLook } from './ui.js';
+import { loginPage } from './login.js';
+import { overviewPage } from './overview.js';
+import { thingPage } from './thing.js';
+import { graphsPage } from './graphs.js';
+import { addPage } from './add.js';
+import { settingsPage } from './settings.js';
+
+const root = document.getElementById('app');
+export const app = { state: null, refresh, go };
+let page = null;
+let timer = null;
+let newest = 0;
+
+const TABS = [
+  ['Overview', '/', 'list'],
+  ['Graphs', '/graphs', 'graph'],
+  ['Add', '/add', 'plus'],
+  ['Settings', '/settings', 'gear'],
+];
+
+export function go(path, replace) {
+  if (path !== location.pathname) history[replace ? 'replaceState' : 'pushState']({}, '', path);
+  show();
+  scrollTo(0, 0);
+}
+
+addEventListener('popstate', show);
+addEventListener('signed-out', () => {
+  if (app.state) start();
+});
+document.addEventListener('click', (e) => {
+  const link = e.target.closest('a[href^="/"]');
+  if (!link || link.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  go(link.getAttribute('href'));
+});
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && app.state) refresh();
+});
+
+function show() {
+  const path = location.pathname;
+  const [, first, id, more] = path.split('/');
+  // Moving inside one page keeps what is typed and where you scrolled.
+  if (page?.moved?.(path)) return mark2(path);
+  page?.leave?.();
+  page =
+    first === 'thing'
+      ? thingPage(app, id, more)
+      : first === 'graphs'
+        ? graphsPage(app)
+        : first === 'add'
+          ? addPage(app, id)
+          : first === 'settings'
+            ? settingsPage(app, id)
+            : overviewPage(app);
+  const here = (link) => (link === '/' ? !first || first === 'thing' : path.startsWith(link)) && 'page';
+  root.replaceChildren(
+    h(
+      'div',
+      { class: 'frame' },
+      h(
+        'header',
+        { class: 'top' },
+        h('a', { class: 'logo', href: '/', 'aria-label': 'Porchlight' }, mark(26), 'orchlight'),
+        h(
+          'nav',
+          { class: 'tabs' },
+          TABS.slice(0, 2).map(([name, link]) =>
+            h('a', { class: 'tab', href: link, 'aria-current': here(link) }, name),
+          ),
+          h(
+            'span',
+            { class: 'buttons' },
+            h('a', { class: 'button with-icon', href: '/add' }, icon('plus', 20), 'Add'),
+            h(
+              'a',
+              {
+                class: 'square',
+                href: '/settings',
+                'aria-label': 'Settings',
+                title: 'Settings',
+                'aria-current': here('/settings'),
+              },
+              icon('gear'),
+            ),
+          ),
+        ),
+      ),
+      h('main', {}, page.el),
+    ),
+    h(
+      'nav',
+      { class: 'bottom' },
+      TABS.map(([name, link, shape]) => h('a', { href: link, 'aria-current': here(link) }, icon(shape, 24), name)),
+    ),
+  );
+  document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
+}
+const mark2 = () => {
+  document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
+};
+
+async function refresh() {
+  clearTimeout(timer);
+  const mine = ++newest;
+  try {
+    const next = await ask('GET', 'state');
+    if (mine !== newest) return;
+    next.got = Date.now();
+    app.state = next;
+    app.lost = '';
+    setLook(next.settings.look);
+    showTheme(next.settings.look.theme);
+  } catch (e) {
+    if (mine !== newest) return;
+    app.lost = e.message;
+  }
+  if (app.state) page?.fresh?.();
+  clearTimeout(timer);
+  timer = setTimeout(refresh, document.hidden ? 60000 : 5000);
+}
+
+async function start() {
+  clearTimeout(timer);
+  app.state = null;
+  page?.leave?.();
+  page = null;
+  let hello;
+  try {
+    hello = await ask('GET', 'hello');
+  } catch (e) {
+    root.replaceChildren(
+      h(
+        'div',
+        { class: 'login' },
+        mark(68, 'off'),
+        h('h1', {}, 'Porchlight does not answer'),
+        h('p', { class: 'soft' }, 'It may be restarting. This page tries again by itself.'),
+      ),
+    );
+    timer = setTimeout(start, 4000);
+    return;
+  }
+  showTheme(hello.theme);
+  if (hello.signedIn) {
+    await refresh();
+    if (app.state) show();
+    return;
+  }
+  root.replaceChildren(loginPage(hello.new, start));
+}
+start();
