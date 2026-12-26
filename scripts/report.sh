@@ -51,6 +51,8 @@ spaces() {
 drives() {
   in_container && return
   all=$(spaces)
+  root=$(df -Pk / | awk 'NR == 2 { print $1 }')
+  case "$root" in /dev/*) root=$(drive_of "$root") ;; *) root="" ;; esac
   comma=""
   for path in /sys/block/*; do
     name=${path##*/}
@@ -65,7 +67,9 @@ drives() {
     hot=$(cat "$path"/device/hwmon*/temp1_input "$path"/device/hwmon/hwmon*/temp1_input 2>/dev/null | celsius)
     # Of all its parts, the fullest one counts.
     space=$(echo "$all" | awk -v n="$name" '$1 == n && $2 / $3 >= most { most = $2 / $3; u = $2; t = $3 } END { printf "\"used\":%.0f,\"total\":%.0f", u * 1024, t * 1024 }')
-    printf '%s{"id":"%s","name":"%s","kind":"%s",%s,"heat":%s}' "$comma" "$id" "${model:-$name}" "$kind" "$space" "${hot:-null}"
+    main=false
+    [ "$name" = "$root" ] && main=true
+    printf '%s{"id":"%s","dev":"%s","name":"%s","kind":"%s",%s,"heat":%s,"main":%s}' "$comma" "$id" "$name" "${model:-$name}" "$kind" "$space" "${hot:-null}" "$main"
     comma=,
   done
 }

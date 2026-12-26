@@ -1,16 +1,30 @@
 // Draws the graphs. Every line is a list of values, where null means "no answer".
-import { s, say, clock, day, moment, hourName } from './ui.js';
+import { s, say, clock, day, moment, hourName, toHeat, fromHeat } from './ui.js';
 
 const LEFT = 48;
 const RIGHT = 8;
 const TOP = 22;
 
-export function niceTop(what, lists) {
-  if (what !== 'time' && what !== 'heat') return 100;
-  const most = Math.max(...lists.flat().filter((v) => v !== null), what === 'heat' ? 60 : 20) * 1.1;
+// The lowest and highest number at the side. Everything starts at 0, except temperature:
+// 0 degrees means nothing, and all the lines would lie on top of each other.
+export function sides(what, lists, limit = 0) {
+  if (what !== 'time' && what !== 'heat') return [0, 100];
+  const all = lists.flat().filter((v) => v !== null);
+  if (what === 'heat') {
+    const shown = [...all, ...(limit > 0 ? [limit] : [])].map(toHeat);
+    if (!shown.length) shown.push(toHeat(40));
+    const low = Math.min(...shown) - 1;
+    const high = Math.max(...shown) + 1;
+    // At least 20 degrees, so one degree more does not look like a fire.
+    for (const size of [5, 10, 15, 20, 25, 50, 100]) {
+      const from = Math.floor(low / size) * size;
+      if (from + 4 * size >= high) return [fromHeat(from), fromHeat(from + 4 * size)];
+    }
+  }
+  const most = Math.max(...all, 20) * 1.1;
   const size = 10 ** Math.floor(Math.log10(most));
   // These can all be cut in four without a broken number.
-  return [1.2, 1.6, 2, 2.4, 2.8, 3.2, 4, 6, 8, 10].map((n) => Math.round(n * size)).find((n) => n >= most);
+  return [0, [1.2, 1.6, 2, 2.4, 2.8, 3.2, 4, 6, 8, 10].map((n) => Math.round(n * size)).find((n) => n >= most)];
 }
 
 // Round times for the bottom: every 10 minutes, every 3 hours, every day.
@@ -64,25 +78,51 @@ function fill(values, x, y, floor) {
   return out;
 }
 
+// How much space the names need. On a phone only the number fits, the names are under the graph.
+const nameOf = (l) => (l.name.length > 19 ? l.name.slice(0, 11).trim() + '…' + l.name.slice(-6).trim() : l.name);
+const room = (lines, width) => (width < 520 ? 40 : 62 + Math.max(...lines.map((l) => nameOf(l).length)) * 7.4);
+
+// endNames writes each name at the end of its line. Close ones move apart.
+function endNames(lines, what, y, x, top, floor, faded, width) {
+  const list = lines
+    .map((l) => ({ l, v: l.values.findLast((v) => v !== null) }))
+    .filter((n) => n.v !== undefined)
+    .sort((a, b) => b.v - a.v);
+  const GAP = 18;
+  let last = -Infinity;
+  for (const n of list) last = n.y = Math.max(y(n.v), last + GAP);
+  last = floor + GAP;
+  for (const n of list.toReversed()) last = n.y = Math.min(n.y, last - GAP);
+  return list.map(({ l, v, y: at }) => {
+    const text = s('text', {
+      x,
+      y: Math.max(top, at) + 5,
+      opacity: faded(l) ? 0.2 : 1,
+      style: `fill: ${l.color}; font-weight: 600; font-size: 14px`,
+    });
+    text.textContent = say(what, l.now ?? v).replace(/ .*/, '°') + (width < 520 ? '' : ' ' + nameOf(l));
+    return text;
+  });
+}
+
 // draw fills one svg. It draws again when the page gets wider or narrower.
 export function draw(svg, data) {
   const paint = () => {
     const width = svg.clientWidth;
     if (!width) return;
-    const { lines, what, end, step, height = 280, plain, mini, filled, downs = [], limit, at, label } = data;
+    const { lines, what, end, step, height = 280, plain, mini, filled, names, downs = [], limit, at, label } = data;
     const count = lines[0]?.values.length || 1;
     const left = plain ? 0 : LEFT,
-      right = plain ? 0 : RIGHT,
+      right = plain ? 0 : names ? room(lines, width) : RIGHT,
       top = plain ? 4 : filled ? 8 : TOP,
       floor = height - (plain ? 1 : 26);
-    const most =
-      data.top ||
-      niceTop(
-        what,
-        lines.map((l) => l.values),
-      );
+    const [least, most] = sides(
+      what,
+      lines.map((l) => l.values),
+      limit,
+    );
     const x = (i) => left + (count > 1 ? i / (count - 1) : 0) * (width - left - right);
-    const y = (v) => floor - (Math.min(v, most) / most) * (floor - top);
+    const y = (v) => floor - ((Math.min(Math.max(v, least), most) - least) / (most - least)) * (floor - top);
     const start = end - count * step;
     const where = (t) => Math.min(width - right, Math.max(left, x((t - start) / step - 0.5)));
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
@@ -94,9 +134,9 @@ export function draw(svg, data) {
     const fills = []; // under the light lines
     const faded = (l) => data.only && l.id !== data.only;
     for (const share of plain ? [0] : [0, 0.25, 0.5, 0.75, 1]) {
-      parts.push(s('path', { d: `M${left} ${y(most * share)}H${width - right}`, stroke: 'var(--grid)' }));
-      if (!plain)
-        parts.push(s('text', { x: 0, y: y(most * share) + 4 }, say(what, most * share).replace('under 1 ms', '0 ms')));
+      const v = least + (most - least) * share;
+      parts.push(s('path', { d: `M${left} ${y(v)}H${width - right}`, stroke: 'var(--grid)' }));
+      if (!plain) parts.push(s('text', { x: 0, y: y(v) + 4 }, say(what, v).replace('under 1 ms', '0 ms')));
     }
     let taken = Infinity;
     // From new to old, so the newest name wins when two are too close.
@@ -124,7 +164,7 @@ export function draw(svg, data) {
       }
     }
     for (const l of lines) {
-      if (filled && lines.length === 1)
+      if (filled && lines.length === 1 && what !== 'heat')
         fills.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
       parts.push(
         s('path', {
@@ -138,7 +178,7 @@ export function draw(svg, data) {
         }),
       );
     }
-    if (limit > 0 && limit <= most)
+    if (limit > 0 && limit >= least && limit <= most)
       parts.push(
         s('path', {
           d: `M${left} ${y(limit)}H${width - right}`,
@@ -155,9 +195,12 @@ export function draw(svg, data) {
         if (at < left || at > width - right) continue;
         ticks.push(s('path', { d: `M${at.toFixed(1)} ${top}V${floor}`, stroke: 'var(--grid)' }));
         const half = words.length * 3.6;
-        if (at + half < width - 44) parts.push(s('text', { x: at, y: height - 6, 'text-anchor': 'middle' }, words));
+        if (at + half < width - (names ? right + 20 : 44))
+          parts.push(s('text', { x: at, y: height - 6, 'text-anchor': 'middle' }, words));
       }
-      parts.push(s('text', { x: width, y: height - 6, 'text-anchor': 'end' }, 'Now'));
+      parts.push(
+        s('text', { x: names ? width - right : width, y: height - 6, 'text-anchor': names ? 'middle' : 'end' }, 'Now'),
+      );
     }
     // The moment you look at is a dot on each line. No data, no dot.
     const here = at === undefined || at === null ? [] : lines.filter((l) => (l.values[at] ?? null) !== null);
@@ -168,6 +211,7 @@ export function draw(svg, data) {
       const dot = { cx: x(at), cy: y(l.values[at]), r: 5, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 };
       parts.push(s('circle', { ...dot, opacity: faded(l) ? 0.15 : 1 }));
     }
+    if (names) parts.push(...endNames(lines, what, y, width - right + 10, top, floor, faded, width));
     svg.replaceChildren(...fills, ...ticks, ...parts);
     svg.at = (px) => Math.max(0, Math.min(count - 1, Math.round(((px - left) / (width - left - right)) * (count - 1))));
     svg.edges = { left, right };
@@ -181,8 +225,9 @@ export function draw(svg, data) {
 }
 
 // What to say about a moment without a value.
-export function missing(t, watched, downs) {
+export function missing(t, watched, downs, gaps = [], step = 0) {
   if (t < watched) return 'not watched yet';
+  if (gaps.some((g) => g.start <= t && t - step <= g.end)) return 'Porchlight was off';
   return downs.some((d) => d.start <= t && t <= (d.end ?? Infinity)) ? 'down' : 'no answer';
 }
 

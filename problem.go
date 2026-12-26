@@ -37,7 +37,8 @@ type Problem struct {
 	End      int64    `json:"end,omitempty"`
 	Members  []string `json:"members,omitempty"` // names of what stopped with it
 	Why      string   `json:"why,omitempty"`
-	Details  []string `json:"details,omitempty"` // one line for each backup
+	Details  []string `json:"details,omitempty"` // one line for each backup or drive
+	Drives   []string `json:"drives,omitempty"`
 	Clue     string   `json:"clue,omitempty"`
 	Fix      string   `json:"fix,omitempty"`
 	Value    float64  `json:"value,omitempty"`
@@ -379,28 +380,32 @@ func (s *State) number(what string) *float64 {
 
 // title is the first line of the message, and the sentence on the main page.
 func (p *Problem) title(look Look) string {
+	is := " is "
+	if len(p.Drives) > 1 {
+		is = " are "
+	}
 	if p.End != 0 {
 		switch {
 		case p.Removed:
-			return p.Name + " is not watched any more"
+			return p.Name + is + "not watched any more"
 		case p.Paused:
-			return p.Name + " is paused"
+			return p.Name + is + "paused"
 		case p.Allowed:
-			return p.Name + " is okay to be off"
+			return p.Name + is + "okay to be off"
 		case p.Kind == isDown:
-			return p.Name + " is working again"
+			return p.Name + is + "working again"
 		case p.Kind == isGone:
-			return p.Name + " is back"
+			return p.Name + is + "back"
 		case p.Kind == isBackup:
 			return "The backups are fine again"
 		case p.Kind == isBlind:
 			return "Porchlight can see your network again"
 		case p.Kind == isSlow:
-			return p.Name + " is as fast as usual again"
+			return p.Name + is + "as fast as usual again"
 		case p.Kind == isCert:
 			return p.Name + " has a good certificate again"
 		}
-		return p.Name + " is fine again"
+		return p.Name + is + "fine again"
 	}
 	value := fmt.Sprintf("%.0f%%", p.Value)
 	if p.Kind == isBackup {
@@ -411,21 +416,21 @@ func (p *Problem) title(look Look) string {
 	}
 	switch p.Kind {
 	case isDown:
-		return p.Name + " is down"
+		return p.Name + is + "down"
 	case isBlind:
 		return "Porchlight cannot reach your network"
 	case isDisk:
-		return p.Name + " is almost full (" + value + ")"
+		return p.Name + is + "almost full (" + value + ")"
 	case isMemory:
-		return p.Name + " is low on memory (" + value + " used)"
+		return p.Name + is + "low on memory (" + value + " used)"
 	case isGone:
-		return p.Name + " is gone"
+		return p.Name + is + "gone"
 	case isHeat:
-		return p.Name + " is hot (" + heatWords(p.Value, look) + ")"
+		return p.Name + is + "hot (" + heatWords(p.Value, look) + ")"
 	case isCPU:
-		return p.Name + " is very busy"
+		return p.Name + is + "very busy"
 	case isSlow:
-		return p.Name + " is slower than usual"
+		return p.Name + is + "slower than usual"
 	case isCert:
 		return p.Name + "'s certificate stops working in " + count(int(p.Value), "day")
 	case isGraph:
@@ -469,8 +474,15 @@ func (p *Problem) lines(s Settings) []string {
 	if p.End == 0 && p.Kind == isDown && p.Why != "" {
 		out = append(out, p.Why)
 	}
+	if len(p.Drives) > 1 && p.End == 0 {
+		out = append(out, p.Details...)
+	}
 	if p.Kind == isGone && p.End == 0 {
-		out = append(out, "The server does not see this drive any more. Check its cable and its health.")
+		what := "this drive"
+		if len(p.Drives) > 1 {
+			what = "them"
+		}
+		out = append(out, "The server does not see "+what+" any more. Check the cables and the health.")
 	}
 	if p.Kind == isSlow && p.End == 0 {
 		out = append(out, fmt.Sprintf("It answers in %s, normally %s.", msWords(p.Value), msWords(p.Limit)))

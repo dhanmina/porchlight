@@ -192,6 +192,7 @@ func (a *App) round(ctx context.Context) {
 	a.judge(results, now)
 	a.checked = now
 	nudge(a.tell)
+	a.store.often = int64(a.settings.Often)
 	if err := a.store.add(now, results); err != nil {
 		log.Println("could not save the history:", err)
 	}

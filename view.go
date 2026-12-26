@@ -22,10 +22,9 @@ type ThingView struct {
 	DownFor    int64    `json:"downFor"`
 	PausedBy   string   `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
 	PausedTill int64    `json:"pausedTill,omitempty"`
-	Hottest    *float64 `json:"hottest"`             // the hottest drive
-	Hot        []string `json:"hot,omitempty"`       // "cpu" or "drive" when it is above its limit
+	Hot        bool     `json:"hot,omitempty"`       // the CPU is above its limit
 	Backup     int64    `json:"backup,omitempty"`    // last good backup
-	Fullest    *float64 `json:"fullest"`             // percent of the fullest drive
+	Shown      Shown    `json:"shown"`               // the drive for the overview
 	OldScript  bool     `json:"oldScript,omitempty"` // its script cannot see drives yet
 	At         []string `json:"at,omitempty"`        // its addresses
 	TurnedOff  bool     `json:"turnedOff,omitempty"`
@@ -64,20 +63,9 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 		return v, err
 	}
 	v.Since = t.since()
-	v.Fullest = fullest(v.Disk, v.Drives)
+	v.Shown = a.settings.show(t, v.Numbers)
 	if v.Heat != nil && *v.Heat > float64(or(t.Own.Heat, a.settings.Alerts.Heat)) {
-		v.Hot = append(v.Hot, "cpu")
-	}
-	for _, d := range v.Drives {
-		if d.Heat == nil || d.Gone {
-			continue
-		}
-		if v.Hottest == nil || *d.Heat > *v.Hottest {
-			v.Hottest = d.Heat
-		}
-		if *d.Heat > a.settings.driveHeat(t, d) && !slices.Contains(v.Hot, "drive") {
-			v.Hot = append(v.Hot, "drive")
-		}
+		v.Hot = true
 	}
 	if t.Kind == KindProxmox {
 		v.Backup = a.backups.Good[t.Address]
@@ -217,11 +205,15 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	gaps, err := a.store.gaps(now.Add(-span.Length))
+	if err != nil {
+		return nil, err
+	}
 	notes, err := a.store.notes(id)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "notes": notes}, nil
+	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "gaps": gaps, "notes": notes}, nil
 }
 
 func lineEnd(now time.Time, span Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }
@@ -282,5 +274,9 @@ func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 			return nil, err
 		}
 	}
-	return map[string]any{"end": lineEnd(now, span), "step": span.Step, "lines": lines, "downs": downs}, nil
+	gaps, err := a.store.gaps(now.Add(-span.Length))
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"end": lineEnd(now, span), "step": span.Step, "lines": lines, "downs": downs, "gaps": gaps}, nil
 }

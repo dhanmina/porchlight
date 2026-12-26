@@ -60,7 +60,7 @@ func TestDrives(t *testing.T) {
 
 	missing = true
 	pass(5 * time.Minute)
-	h.want(2, "pve: Old disk is gone", "Check its cable")
+	h.want(2, "pve: Old disk is gone", "Check the cables")
 	h.app.store.forgetDrive("pve", "2")
 	pass(time.Minute)
 	h.want(2, "not watched any more")
@@ -95,5 +95,64 @@ func TestClearHistory(t *testing.T) {
 	}
 	if o, _ := h.app.settings.thing("jelly"); o.RunsOn != "media" || o.Cleared == 0 {
 		t.Fatal("the settings are gone too")
+	}
+}
+
+func TestManyHotDrives(t *testing.T) {
+	h := newHouse(t)
+	h.pass(time.Minute)
+	st := h.app.states["pve"]
+	pve, _ := h.app.settings.thing("pve")
+	run := func(a, b float64) {
+		st.Drives = []Drive{{ID: "1", Name: "Disk one", Kind: driveHDD, Heat: heatOf(a)}, {ID: "2", Name: "Disk two", Kind: driveHDD, Heat: heatOf(b)}}
+		for range 10 {
+			h.now = h.now.Add(20 * time.Second)
+			h.app.judgeDrives(pve, st, h.now)
+		}
+		h.app.sendAll(t.Context(), h.now)
+	}
+	// Before v1.5 every drive had its own problem.
+	h.app.openProblem(&Problem{Thing: "pve", Name: "pve: Disk one", Kind: isHeat, Graph: "1", Start: h.now.Unix(), Value: 58, Limit: 55})
+	run(58, 40)
+	h.want(1, "pve: Disk one is hot (58 °C)")
+	run(59, 61)
+	h.want(1, "2 drives in pve are hot (61 °C)", "Disk one: 59 °C", "Disk two: 61 °C")
+	run(40, 61)
+	h.want(1, "pve: Disk two is hot (61 °C)")
+	run(40, 40)
+	h.want(1, "pve: Disk two is fine again")
+}
+
+func TestShownDrive(t *testing.T) {
+	s := normalSettings()
+	full := func(v float64) *float64 { return &v }
+	pve := Thing{ID: "pve", Kind: KindProxmox, Address: "node/pve"}
+	n := Numbers{Disk: full(11), DiskUsed: 7 * gb, DiskTotal: 68 * gb, Drives: []Drive{
+		{ID: "1", Name: "NVMe", Kind: driveNVMe, Used: 7 * gb, Total: 66 * gb, Disk: full(11), Heat: full(44)},
+		{ID: "2", Name: "Toshiba", Kind: driveHDD, Used: 130 * gb, Total: 435 * gb, Disk: full(30), Heat: full(45)},
+		{ID: "3", Name: "local-lvm", Kind: driveStorage, Used: 75 * gb, Total: 141 * gb, Disk: full(53)},
+	}}
+	is := func(name string, disk float64, heat *float64, how string, hot bool) {
+		t.Helper()
+		got := s.show(pve, n)
+		sameHeat := got.Heat == nil && heat == nil || got.Heat != nil && heat != nil && *got.Heat == *heat
+		if got.Name != name || *got.Disk != disk || !sameHeat || got.Full != how || got.Hot != hot {
+			t.Fatalf("%+v", got)
+		}
+	}
+	is("", 11, full(44), "", false)
+	n.Drives[2].Disk = full(81)
+	is("local-lvm", 81, nil, "almost", false)
+	n.Drives[1].Heat = full(58) // too hot is worse than almost full
+	is("Toshiba", 30, full(58), "", true)
+	n.Drives[2].Disk, n.Drives[1].Heat = full(53), full(45)
+	pve.MainDrive = "2"
+	is("", 30, full(45), "", false)
+}
+
+func TestSameModel(t *testing.T) {
+	got := mergeDrives([]Drive{{ID: "1", Dev: "sda", Name: "IronWolf"}, {ID: "2", Dev: "sdb", Name: "IronWolf"}, {ID: "3", Dev: "sdc", Name: "Other"}}, nil)
+	if got[0].Name != "IronWolf (sda)" || got[1].Name != "IronWolf (sdb)" || got[2].Name != "Other" {
+		t.Fatalf("%+v", got)
 	}
 }

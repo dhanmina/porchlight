@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log"
@@ -62,6 +63,7 @@ func (a *App) study(ctx context.Context) {
 		a.learnAddresses(ctx)
 		a.learnPast(ctx, tried)
 		a.readBackups(ctx, time.Now())
+		a.fillGaps(ctx, time.Now())
 	}
 }
 
@@ -253,6 +255,65 @@ type Past struct {
 	MemUsed, MemTotal, RootUsed, RootTotal *amount
 }
 
+// percents are the CPU, the memory and the disk of that moment.
+func (p Past) percents() (cpu, memory, disk *float64) {
+	percent := func(used, total *amount) *float64 {
+		if used == nil || total == nil {
+			return nil
+		}
+		return share(int64(*used), int64(*total))
+	}
+	if p.CPU != nil {
+		v := float64(*p.CPU) * 100
+		cpu = &v
+	}
+	return cpu, percent(cmp.Or(p.Mem, p.MemUsed), cmp.Or(p.MaxMem, p.MemTotal)), percent(cmp.Or(p.Disk, p.RootUsed), cmp.Or(p.MaxDisk, p.RootTotal))
+}
+
+// fillGaps asks Proxmox what happened while Porchlight was off, like during an update.
+func (a *App) fillGaps(ctx context.Context, now time.Time) {
+	gaps, err := a.store.emptyGaps(now)
+	if err != nil || len(gaps) == 0 {
+		return
+	}
+	a.mu.Lock()
+	link, secret, every := a.settings.Proxmox, a.secrets.Proxmox, int64(a.settings.Often)
+	guests, things := slices.Clone(a.guests), slices.Clone(a.settings.Things)
+	a.mu.Unlock()
+	if link.Address != "" && len(guests) == 0 {
+		return // not connected yet, try again later
+	}
+	for _, t := range things {
+		i := slices.IndexFunc(guests, func(g Guest) bool { return g.Ref == t.Address })
+		if t.Kind != KindProxmox || i < 0 {
+			continue
+		}
+		var past []Past
+		if _, err := proxmoxGet(ctx, link, secret, rrdPath(guests[i])+"?timeframe=day&cf=AVERAGE", &past); err != nil {
+			return
+		}
+		for _, g := range gaps {
+			if g.Start < t.Cleared {
+				continue
+			}
+			if err := a.store.fillGap(t.ID, g, past, every); err != nil {
+				log.Println("could not fill a gap:", err)
+			}
+		}
+	}
+	for _, g := range gaps {
+		a.store.gapFilled(g)
+	}
+}
+
+func rrdPath(g Guest) string {
+	path := "/nodes/" + url.PathEscape(g.Node)
+	if g.Type != "node" {
+		path += "/" + g.Ref
+	}
+	return path + "/rrddata"
+}
+
 // amount is a number that Proxmox sometimes writes as text.
 type amount float64
 
@@ -263,17 +324,14 @@ func (n *amount) UnmarshalJSON(data []byte) error {
 }
 
 func (a *App) pastOf(ctx context.Context, link ProxmoxLink, secret string, t Thing, g Guest) error {
-	path := "/nodes/" + url.PathEscape(g.Node)
-	if g.Type != "node" {
-		path += "/" + g.Ref
-	}
+	path := rrdPath(g)
 	// Small steps for the last day, bigger ones for the month before.
 	for _, part := range []struct {
 		frame string
 		step  int64
 	}{{"day", stepFive}, {"day", stepHour}, {"week", stepHour}, {"month", stepHour}} {
 		var past []Past
-		if _, err := proxmoxGet(ctx, link, secret, fmt.Sprintf("%s/rrddata?timeframe=%s&cf=AVERAGE", path, part.frame), &past); err != nil {
+		if _, err := proxmoxGet(ctx, link, secret, fmt.Sprintf("%s?timeframe=%s&cf=AVERAGE", path, part.frame), &past); err != nil {
 			return err
 		}
 		if err := a.store.addPast(t.ID, part.step, past, time.Now()); err != nil {

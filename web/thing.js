@@ -37,6 +37,7 @@ export function thingPage(app, id, more) {
   let range = kept('range', ['hour', 'day'], 'hour'); // the hour moves while you look
   let turn = 0;
   let wide = ''; // the drive that is open
+  let allDrives = false;
   const find = () => app.state.things.find((t) => t.id === id);
 
   const top = h('div');
@@ -116,6 +117,11 @@ export function thingPage(app, id, more) {
       ...graphsAndEvents(t, data, range, pick, () =>
         drivesPart(app, t, data, range, {
           open: wide,
+          all: allDrives,
+          showAll: () => {
+            allDrives = true;
+            showGraphs(true);
+          },
           toggle: (drive) => {
             wide = wide === drive ? '' : drive;
             showGraphs(true);
@@ -173,8 +179,7 @@ export function thingPage(app, id, more) {
       diskUsed: 0,
       uptime: 0,
       drives: 0,
-      fullest: 0,
-      hottest: 0,
+      shown: 0,
     });
     if (now === was || el.querySelector('.popup:not([hidden])')) return;
     was = now;
@@ -233,7 +238,7 @@ function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, r
       timeAt(i, values.length, data.end, data.step) +
       ': ' +
       (values[i] === null
-        ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages)
+        ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages, data.gaps, data.step)
         : say(what, values[i]));
     chart.classList.add('pointing');
     draw(chart, { ...view, at: i });
@@ -268,14 +273,21 @@ function heatCard(lines, t, data, range) {
   const when = h('b', {}, 'Now');
   const paint = () => {
     when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
-    for (const l of lines) l.shown.textContent = heat(at === null ? l.now : l.values[at]);
+    for (const l of lines) {
+      const v = at === null ? l.now : l.values[at];
+      l.shown.textContent =
+        v !== null || at === null
+          ? heat(v)
+          : missing(secondsAt(at, count, data.end, data.step), t.added, data.outages, data.gaps, data.step);
+    }
     draw(chart, {
       lines,
       what: 'heat',
       end: data.end,
       step: data.step,
-      height: 220,
+      height: matchMedia('(max-width: 760px)').matches ? 240 : 280,
       filled: true,
+      names: true,
       downs: data.outages,
       only,
       at,
@@ -349,7 +361,16 @@ function graphsAndEvents(t, data, range, pick, drives) {
       ...hot.map((d) => ({ id: d.id, name: d.name, now: d.heat, values: data.drives[d.id].heat })),
     ].filter(Boolean);
     if (data.graphs.heat) cards.pop(); // the CPU is one of the lines now
-    cards.push(heatCard(lines.slice(0, 8), t, data, range));
+    // More than 8 lines are spaghetti, so only the hottest.
+    const hottest = lines.toSorted((a, b) => (b.now ?? 0) - (a.now ?? 0)).slice(0, 8);
+    cards.push(
+      heatCard(
+        lines.filter((l) => hottest.includes(l)),
+        t,
+        data,
+        range,
+      ),
+    );
   }
   const events = [
     ...data.outages.map((o) => ({
@@ -427,8 +448,24 @@ function peak(what, values, data) {
 const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storage in Proxmox' };
 
 // Every drive has one row. Press it for its graphs and its own numbers.
-function drivesPart(app, t, data, range, { open, toggle, again }) {
-  const list = t.drives || [];
+const FEW = 5;
+function drivesPart(app, t, data, range, { open, toggle, again, all, showAll }) {
+  const limits = (d) => {
+    const mine = t.ownDrives?.[d.id] || {};
+    const a = app.state.settings.alerts;
+    return {
+      mine,
+      hot: mine.heat ?? (d.kind === 'hdd' ? a.heatHdd : a.heatNvme),
+      full: mine.disk ?? t.own.disk ?? a.disk,
+    };
+  };
+  // What needs you comes first, then the fullest.
+  const score = (d) => {
+    const { hot, full } = limits(d);
+    return (d.gone || d.heat > hot || d.disk > full ? 1000 : 0) + (d.disk ?? 0);
+  };
+  const list = (t.drives || []).toSorted((a, b) => score(b) - score(a));
+  const rest = list.length > FEW + 1 && !all ? list.length : 0;
   const hint =
     t.oldScript || (t.host && t.kind === 'proxmox' && !t.hasScript)
       ? h(
@@ -441,17 +478,14 @@ function drivesPart(app, t, data, range, { open, toggle, again }) {
         )
       : null;
   if (!list.length && !hint) return [];
-  const normal = app.state.settings.alerts;
   return [
     h('h2', { class: 'section', style: 'margin-top: 28px' }, 'Drives'),
     list.length > 0 &&
       h(
         'div',
         { class: 'card rows' },
-        list.map((d) => {
-          const mine = t.ownDrives?.[d.id] || {};
-          const hot = mine.heat ?? (d.kind === 'hdd' ? normal.heatHdd : normal.heatNvme);
-          const full = mine.disk ?? t.own.disk ?? normal.disk;
+        list.slice(0, rest ? FEW : undefined).map((d) => {
+          const { mine, hot, full } = limits(d);
           if (d.gone) return goneDrive(t, d, again);
           const isOpen = open === d.id;
           return h(
@@ -484,6 +518,12 @@ function drivesPart(app, t, data, range, { open, toggle, again }) {
             isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again }),
           );
         }),
+        rest > 0 &&
+          h(
+            'div',
+            { class: 'choice' },
+            h('button', { class: 'link', type: 'button', onclick: showAll }, `Show all ${rest}`),
+          ),
       ),
     hint,
   ];
@@ -637,6 +677,17 @@ function settingsPanel(app, id, panel, cleared, saving) {
         own('disk', 'Disk is above', '', '%'),
         own('memory', 'Memory is above', 'For 10 minutes', '%'),
         t.host && t.heat !== null && own('heat', 'CPU is hotter than', '', heatUnit()),
+        ((t.drives || []).filter((d) => !d.gone).length > 1 || t.mainDrive) &&
+          choice({
+            name: 'Drive on the Overview',
+            help: 'Another one takes its place when it is too hot or almost full',
+            field: select(
+              'Drive on the Overview',
+              [['', 'The main one'], ...(t.drives || []).filter((d) => !d.gone).map((d) => [d.id, d.name])],
+              t.mainDrive || '',
+              (v, f) => save({ mainDrive: v }, f),
+            ),
+          }),
       ],
       own('after', 'Tell me after it is down for', '', '', AFTER),
       t.kind !== 'internet' &&

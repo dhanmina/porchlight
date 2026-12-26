@@ -141,6 +141,9 @@ func shorten(text string, most int) string {
 // judgeBackups opens one problem for all backups, because a full disk stops all of them.
 func (a *App) judgeBackups(now time.Time) {
 	p := a.problem(backupID, isBackup, "")
+	if !a.backups.Known && a.settings.Proxmox.Address != "" {
+		return // just started, or Proxmox does not answer: nobody knows if it is better
+	}
 	var names, lines []string
 	start := now.Unix()
 	days := a.settings.Alerts.Backup
@@ -259,7 +262,7 @@ func (a *App) lately(now time.Time) ([]Event, error) {
 func (p *Problem) pastTitle(look Look) string {
 	open := *p
 	open.End = 0
-	text := strings.Replace(open.title(look), " is ", " was ", 1)
+	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ").Replace(open.title(look))
 	switch p.Kind {
 	case isBlind:
 		text = "Porchlight could not reach your network"

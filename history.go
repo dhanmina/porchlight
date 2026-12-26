@@ -23,8 +23,10 @@ const (
 )
 
 type Store struct {
-	db  *sql.DB
-	dir string
+	db    *sql.DB
+	dir   string
+	last  int64 // when it wrote the last time
+	often int64 // seconds between two checks
 }
 
 const tables = `
@@ -39,6 +41,7 @@ CREATE TABLE IF NOT EXISTS note (t INTEGER, thing TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS note_thing ON note (thing, t);
 CREATE TABLE IF NOT EXISTS past (thing TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS drive (thing TEXT, id TEXT, name TEXT, kind TEXT, PRIMARY KEY (thing, id));
+CREATE TABLE IF NOT EXISTS gap (start INTEGER PRIMARY KEY, end INTEGER, filled INTEGER);
 CREATE TABLE IF NOT EXISTS problem (id INTEGER PRIMARY KEY, open INTEGER, data TEXT);
 `
 
@@ -93,6 +96,20 @@ func (s *Store) add(now time.Time, results map[string]Result) error {
 		return err
 	}
 	defer tx.Rollback()
+	if s.last == 0 {
+		var last sql.NullInt64
+		if err := tx.QueryRow("SELECT max(t) FROM history WHERE step = 0").Scan(&last); err != nil {
+			return err
+		}
+		s.last = last.Int64
+	}
+	// Nothing was written for a while, so Porchlight itself was off.
+	if s.last != 0 && now.Unix()-s.last > max(90, 3*s.often) {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO gap VALUES (?, ?, 0)", s.last, now.Unix()); err != nil {
+			return err
+		}
+	}
+	s.last = now.Unix()
 	for id, r := range results {
 		if r.Unknown {
 			continue
@@ -159,19 +176,7 @@ func (s *Store) addPast(thing string, step int64, past []Past, now time.Time) er
 		return err
 	}
 	defer tx.Rollback()
-	percent := func(used, total *amount) *float64 {
-		if used == nil || total == nil {
-			return nil
-		}
-		return share(int64(*used), int64(*total))
-	}
-	first := func(a, b *amount) *amount {
-		if a != nil {
-			return a
-		}
-		return b
-	}
-	// Only the time before Porchlight. After that, a gap is a real gap.
+	// Only the time before Porchlight. After that, a gap is a real gap, or fillGap knows it.
 	last := now.Unix()
 	var own sql.NullInt64
 	if err := tx.QueryRow("SELECT min(t) FROM history WHERE step = 0 AND thing = ?", thing).Scan(&own); err != nil {
@@ -185,9 +190,7 @@ func (s *Store) addPast(thing string, step int64, past []Past, now time.Time) er
 		if p.CPU == nil {
 			continue // it was off, or Proxmox does not know
 		}
-		cpu := float64(*p.CPU) * 100
-		memory := percent(first(p.Mem, p.MemUsed), first(p.MaxMem, p.MemTotal))
-		disk := percent(first(p.Disk, p.RootUsed), first(p.MaxDisk, p.RootTotal))
+		cpu, memory, disk := p.percents()
 		// Proxmox may keep one number for a longer time than our step.
 		start := int64(p.Time)
 		end := start + step
@@ -520,6 +523,87 @@ func (s *Store) forget(thing string) error {
 		}
 	}
 	return nil
+}
+
+// Gap is a time when Porchlight itself was off.
+type Gap struct {
+	Start int64 `json:"start"`
+	End   int64 `json:"end"`
+}
+
+func (s *Store) gaps(since time.Time) ([]Gap, error) {
+	return s.readGaps("SELECT start, end FROM gap WHERE end > ? ORDER BY start DESC LIMIT 200", since.Unix())
+}
+
+// emptyGaps are not filled yet. Proxmox needs a moment to write down the last minutes.
+func (s *Store) emptyGaps(now time.Time) ([]Gap, error) {
+	return s.readGaps("SELECT start, end FROM gap WHERE filled = 0 AND start > ? AND end < ?", now.Add(-23*time.Hour).Unix(), now.Add(-2*time.Minute).Unix())
+}
+
+func (s *Store) readGaps(query string, args ...any) ([]Gap, error) {
+	rows, err := s.db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Gap{}
+	for rows.Next() {
+		var g Gap
+		if err := rows.Scan(&g.Start, &g.End); err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (s *Store) gapFilled(g Gap) error {
+	_, err := s.db.Exec("UPDATE gap SET filled = 1 WHERE start = ?", g.Start)
+	return err
+}
+
+// fillGap puts what Proxmox remembers into a gap. Between two of its moments the line is straight.
+func (s *Store) fillGap(thing string, g Gap, past []Past, every int64) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	between := func(a, b *float64, part float64) *float64 {
+		if a == nil || b == nil {
+			return nil
+		}
+		v := *a + (*b-*a)*part
+		return &v
+	}
+	for i := 1; i < len(past); i++ {
+		from, to := int64(past[i-1].Time), int64(past[i].Time)
+		if to <= g.Start || from >= g.End || to <= from || to-from > 300 {
+			continue
+		}
+		c1, m1, d1 := past[i-1].percents()
+		c2, m2, d2 := past[i].percents()
+		for t := g.Start + every; t < g.End; t += every {
+			if t < from || t >= to || (c1 == nil && m1 == nil) {
+				continue
+			}
+			part := float64(t-from) / float64(to-from)
+			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (0, ?, ?, NULL, ?, ?, ?, NULL)", thing, t, between(c1, c2, part), between(m1, m2, part), between(d1, d2, part)); err != nil {
+				return err
+			}
+		}
+	}
+	// The bigger steps of that time may be finished already.
+	for _, step := range []int64{stepFive, stepHour} {
+		_, err := tx.Exec(`INSERT OR IGNORE INTO history
+			SELECT ?1, thing, t / ?1 * ?1, avg(ms), avg(cpu), avg(memory), avg(disk), avg(heat)
+			FROM history WHERE step = 0 AND thing = ?2 AND t >= ?3 / ?1 * ?1 AND t < ?4 AND t / ?1 * ?1 <= (SELECT max(t) FROM history WHERE step = ?1) GROUP BY t / ?1`,
+			step, thing, g.Start, g.End)
+		if err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // pastProblems gives the newest problems that are over.

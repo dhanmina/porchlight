@@ -1,5 +1,5 @@
 import { h, s, icon, ask, WHAT, big, say, toHeat, fromHeat, heatUnit, lighter } from './ui.js';
-import { draw, timeAt, niceTop, secondsAt, missing } from './chart.js';
+import { draw, timeAt, secondsAt, missing } from './chart.js';
 
 const MOST = 8;
 const COLORS = Array.from({ length: MOST }, (_, i) => `var(--c${i + 1})`);
@@ -248,7 +248,7 @@ export function graphsPage(app) {
     if (l.values[i] !== null) return say(g.what, l.values[i]);
     const thing = app.state.things.find((t) => t.id === l.id.split(':')[0]);
     if (thing?.status === 'off') return 'off';
-    return missing(secondsAt(i, count, data.end, data.step), thing?.added ?? 0, data.downs[l.id]);
+    return missing(secondsAt(i, count, data.end, data.step), thing?.added ?? 0, data.downs[l.id], data.gaps, data.step);
   };
 
   function paint() {
@@ -342,10 +342,6 @@ export function graphsPage(app) {
               draw(small, {
                 lines,
                 what: k.what,
-                top: niceTop(
-                  k.what,
-                  lines.map((l) => l.values),
-                ),
                 end: d.end,
                 step: d.step,
                 height: 70,

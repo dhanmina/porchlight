@@ -69,6 +69,12 @@ func TestBackups(t *testing.T) {
 	h.now = h.now.AddDate(0, 0, 4)
 	look()
 	h.want(1, "2 servers have no fresh backup", "The last one of files is from")
+	known := h.app.backups
+	h.app.backups = Backups{} // Porchlight just started, and does not know anything yet
+	h.app.judgeBackups(h.now)
+	h.app.sendAll(t.Context(), h.now)
+	h.want(1, "2 servers have no fresh backup")
+	h.app.backups = known
 	h.app.settings.Alerts.Backup = 0
 	look()
 	h.want(1, "The backups are fine again")

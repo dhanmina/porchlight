@@ -109,7 +109,7 @@ const SORTS = {
     status: ['Status', (t) => WORST.indexOf(t.status)],
     cpu: ['CPU', (t) => t.cpu],
     memory: ['Memory', (t) => t.memory],
-    disk: ['Disk', (t) => t.fullest],
+    disk: ['Disk', (t) => t.shown.disk],
   },
   sites: {
     name: ['Name', (t) => t.name],
@@ -627,8 +627,8 @@ function problemCard(app, p, named) {
   );
 }
 
-function meter(value, limit, hot, tooHot) {
-  if (value === null) return h('span', { class: 'wide soft' }, '–');
+function meter(value, high, hot, tooHot, note) {
+  if (value === null && !note) return h('span', { class: 'wide soft' }, '–');
   return h(
     'span',
     { class: 'wide' },
@@ -637,8 +637,9 @@ function meter(value, limit, hot, tooHot) {
     h(
       'div',
       { class: 'meter' },
-      h('i', { class: value > limit && 'high', style: `width: ${Math.max(2, Math.min(100, value))}%` }),
+      h('i', { class: high && 'high', style: `width: ${Math.max(2, Math.min(100, value))}%` }),
     ),
+    note && h('div', { class: 'drive-note' + (tooHot || high ? ' bad' : '') }, note),
   );
 }
 
@@ -650,12 +651,15 @@ const chip = (t) => {
 function serverRow(s, t) {
   const a = s.settings.alerts;
   const show = s.settings.overview.heat;
-  const [cpuHeat, driveHeat] = show ? [t.heat, t.hottest] : [null, null];
-  const tooHot = (what) => (t.hot || []).includes(what);
+  const [cpuHeat, usual] = show ? [t.heat, t.shown.heat] : [null, null];
+  // Another drive than the main one shows only when it needs you, so it says its name.
+  const { name, full, hot } = t.shown;
+  const note = name && `${hot ? 'Too hot' : full === 'yes' ? 'Too full' : 'Almost full'}: ${name}`;
+  const driveHeat = hot ? t.shown.heat : usual;
   const short = [
     ['CPU', t.cpu, cpuHeat],
     ['memory', t.memory],
-    ['disk', t.fullest, driveHeat],
+    [name ? 'disk ' + name : 'disk', t.shown.disk, driveHeat],
   ]
     .filter(([, v]) => v !== null)
     .map(([n, v, hot]) => n + ' ' + percent(v) + (hot ? ' ' + heat(hot) : ''))
@@ -671,9 +675,9 @@ function serverRow(s, t) {
       h('span', { class: 'short' }, short || (t.status === 'off' ? t.about : t.why || t.about)),
     ),
     chip(t),
-    meter(t.cpu, 101, cpuHeat, tooHot('cpu')),
-    meter(t.memory, t.own.memory ?? a.memory),
-    meter(t.fullest, t.own.disk ?? a.disk, driveHeat, tooHot('drive')),
+    meter(t.cpu, false, cpuHeat, t.hot),
+    meter(t.memory, t.memory > (t.own.memory ?? a.memory)),
+    meter(t.shown.disk, full === 'yes', driveHeat, hot, note),
     chevron(),
   );
 }

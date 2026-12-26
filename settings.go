@@ -43,6 +43,7 @@ type Thing struct {
 	Own       Limits            `json:"own"`
 	Added     int64             `json:"added"`
 	Cleared   int64             `json:"cleared,omitempty"`   // when the owner cleared its history
+	MainDrive string            `json:"mainDrive,omitempty"` // the one the overview shows, empty is the system's
 	OwnDrives map[string]Limits `json:"ownDrives,omitempty"` // what single drives do differently
 }
 
