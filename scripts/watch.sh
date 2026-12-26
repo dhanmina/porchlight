@@ -1,5 +1,5 @@
 #!/bin/sh
-# Tells you on Telegram when Porchlight itself stops. Runs on another device, like a router.
+# Tells you on Telegram when Porchlight itself stops. Runs on any other Linux device that is always on.
 #   sh watch.sh install CHAT   start watching
 #   sh watch.sh remove         stop
 address="PORCHLIGHT_ADDRESS"

@@ -44,7 +44,7 @@ Everything is on the page, with the commands to copy:
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
 - **Another Linux server:** Add, then "Another Linux server". A small script sends its numbers every minute.
 - **Telegram:** Settings, then Telegram. You need your own bot, which is free.
-- **If Porchlight itself stops:** Settings, then "Checks and history". Another device can watch it, like a router with OpenWrt.
+- **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
 
 ## Your data
 

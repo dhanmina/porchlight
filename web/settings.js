@@ -511,7 +511,7 @@ const PARTS = {
               h(
                 'p',
                 { class: 'small soft' },
-                'Run this on a router or any Linux computer that is always on, as root. It asks for your bot token. To update it later, run it again.',
+                'Run this as root on any other Linux device that is always on: a server, a Raspberry Pi, a NAS or a router. It asks for your bot token. To update it later, run it again.',
               ),
               getCommand(
                 (get) => `${get} ${location.origin}/watch.sh > /tmp/watch.sh && sh /tmp/watch.sh install ${chat}`,
@@ -569,7 +569,7 @@ const PARTS = {
           'span',
           { class: 'words' },
           h('span', { class: 'strong' }, 'If Porchlight itself stops'),
-          h('small', {}, 'A router or another computer can tell you'),
+          h('small', {}, 'Any other device that is always on can tell you'),
         ),
         h('button', { class: 'button', onclick: showWatch }, 'Show me how'),
         place,
