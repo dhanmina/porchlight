@@ -57,7 +57,7 @@ export function overviewPage(app) {
 function underTitle(app) {
   const s = app.state;
   if (app.lost) return [app.lost, true];
-  if (s.checked <= 0) return ['Checking for the first time', false];
+  if (s.checked <= 0) return ['This takes a few seconds', false];
   const now = s.now + (Date.now() - s.got) / 1000;
   const old = now - s.checked;
   if (old > s.settings.often + 60) return [`Last checked ${span(old)} ago`, true];
@@ -151,9 +151,9 @@ function build(app, again, peek, togglePeek) {
   let title = 'Everything is working';
   if (app.lost) title = 'Porchlight does not answer';
   else if (headline(s)) title = headline(s).title;
-  else if (s.problems.length) title = s.problems.length + ' things need you';
+  else if (s.problems.length) title = s.problems.length + ' things need your attention';
   else if (off) title = 'Everything is paused';
-  else if (s.checked <= 0) title = 'Having a first look';
+  else if (s.checked <= 0) title = 'Checking everything for the first time';
   const first = [
     h(
       'div',
@@ -270,7 +270,7 @@ function problemCard(app, p, named) {
       'div',
       { class: 'buttons' },
       thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
-      h('button', { class: 'button', title: 'No more reminders about this', onclick: know }, 'I know'),
+      h('button', { class: 'button', title: 'Stop the reminders about this', onclick: know }, 'I know'),
       thing?.turnedOff &&
         h(
           'button',
@@ -346,7 +346,7 @@ function serverRow(s, t) {
 // "None in 5 days", or how often it was down. It looks back 30 days, or less when it is new here.
 function problemWords(s, t) {
   if (t.downs === 1) return 'Down once, ' + span(t.downFor);
-  if (t.downs) return `Down ${t.downs} times, ${span(t.downFor)} in all`;
+  if (t.downs) return `Down ${t.downs} times, ${span(t.downFor)} in total`;
   const days = Math.min(30, Math.floor((s.now - Math.max(t.added, t.cleared || 0)) / 86400));
   return days < 1 ? 'None so far' : `None in ${days} day${days === 1 ? '' : 's'}`;
 }

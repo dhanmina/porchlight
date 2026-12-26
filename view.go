@@ -30,6 +30,7 @@ type ThingView struct {
 	TurnedOff  bool     `json:"turnedOff,omitempty"`
 	FullIn     int      `json:"fullIn,omitempty"` // days until the disk is full
 	HasScript  bool     `json:"hasScript"`
+	Reported   int64    `json:"reported,omitempty"` // when its script sent something
 	Numbers
 }
 
@@ -71,6 +72,9 @@ func (a *App) viewOf(t Thing, now time.Time) (ThingView, error) {
 		v.Backup = a.backups.Good[t.Address]
 	}
 	report := a.reports[t.ID]
+	if !report.Waiting && !report.At.IsZero() {
+		v.Reported = report.At.Unix()
+	}
 	v.OldScript = t.isHost() && !report.Waiting && now.Sub(report.At) < 5*time.Minute && report.Script < 2
 	for i, o := range outages {
 		end := now.Unix()

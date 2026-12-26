@@ -37,7 +37,7 @@ func (p problemFor) Error() string { return p.text }
 
 func bad(text string) error { return problemFor{400, text} }
 
-var errGone = problemFor{404, "Porchlight does not have that any more."}
+var errGone = problemFor{404, "This is not in Porchlight any more."}
 
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 

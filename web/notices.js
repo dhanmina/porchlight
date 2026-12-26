@@ -94,7 +94,7 @@ export function notice(s) {
         h('b', { class: 'strong' }, 'Telegram is not working. '),
         h('span', { class: 'soft' }, s.telegram.error),
       ),
-      h('a', { class: 'button', href: '/settings/telegram' }, 'Look at Telegram'),
+      h('a', { class: 'button', href: '/settings/telegram' }, 'Open its settings'),
     );
   }
   return null;
@@ -166,12 +166,12 @@ export function links(app) {
           h(
             'span',
             { class: 'strong' },
-            `${all} ${names.length > 1 ? 'look like they are' : 'looks like it is'} on ${nameOf(server)}`,
+            `${all} ${names.length > 1 ? 'look like they run' : 'looks like it runs'} on ${nameOf(server)}`,
           ),
           h(
             'small',
             {},
-            `Link ${names.length > 1 ? 'them' : 'it'}, and you get one message when ${nameOf(server)} goes down`,
+            `Link ${names.length > 1 ? 'them' : 'it'}, and when ${nameOf(server)} goes down, you hear only about ${nameOf(server)}`,
           ),
         ),
         h(

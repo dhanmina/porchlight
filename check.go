@@ -229,7 +229,7 @@ func checkDNS(ctx context.Context, server string) Result {
 	if err != nil {
 		var dns *net.DNSError
 		if errors.As(err, &dns) && dns.IsNotFound {
-			return failed("It answers, but cannot find names.")
+			return failed("It is on, but it does not find names.")
 		}
 		return failed("It does not answer questions.")
 	}

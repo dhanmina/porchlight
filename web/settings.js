@@ -18,14 +18,14 @@ import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, AFTER, wordFor } from './rows.js';
 
 const SECTIONS = [
-  ['alerts', 'Alerts', 'bell', 'For everything. One server can have its own numbers: open it, then press its gear.'],
+  ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
-  ['overview', 'Overview', 'list', 'Drag things where you want them. Turn off the ones you do not want to see there.'],
+  ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
   ['telegram', 'Telegram', 'plane', 'Where your messages go.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['look', 'Look', 'look', 'How Porchlight looks on your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
-  ['safety', 'Password and copies', 'lock', 'The nightly copy is always on.'],
+  ['safety', 'Password and copies', 'lock', 'Your password, and copies to get everything back.'],
 ];
 const NORMAL = {
   after: 60,
@@ -156,17 +156,17 @@ const PARTS = {
     return [
       list('after', 'Tell me after it is down for', AFTER),
       amount('disk', 'Disk is above'),
-      amount('memory', 'Memory is above', 'For 10 minutes'),
+      amount('memory', 'Memory is above', 'For longer than 10 minutes'),
       degrees('heat', 'CPU is hotter than'),
       degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
       degrees('heatHdd', 'A hard drive is hotter than'),
       list('cpuFor', 'CPU stays above 90%', CPU),
       one(
         'slow',
-        'Slower than usual',
-        'Three times slower than in a normal week',
+        'A website is slower than usual',
+        'Three times slower than in the last week',
         () => 'on',
-        toggle('Slower than usual', a.slow, change('slow')),
+        toggle('A website is slower than usual', a.slow, change('slow')),
       ),
       one(
         'cert',
@@ -175,7 +175,7 @@ const PARTS = {
         () => 'on',
         toggle('A certificate stops working soon', a.cert, change('cert')),
       ),
-      app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'From your backup jobs in Proxmox'),
+      app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
       list('remind', 'Remind me if it is still down', REMIND),
     ];
   },
@@ -198,7 +198,7 @@ const PARTS = {
         h(
           'div',
           { class: 'choice tall' },
-          h('span', { class: 'strong' }, 'These can still make a sound'),
+          h('span', { class: 'strong' }, 'These still make a sound'),
           h(
             'div',
             { class: 'chips', style: 'margin-top: 12px' },
@@ -217,8 +217,8 @@ const PARTS = {
           ),
         ),
       choice({
-        name: 'Working on everything?',
-        help: 'Pause it all, and nothing sends a message',
+        name: 'Pause everything',
+        help: 'No messages at all, while you work on something big',
         field: pauseButton('', app.state.settings.paused[''] || 0, async () => {
           await app.refresh();
           again();
@@ -403,8 +403,8 @@ const PARTS = {
         }),
         place,
         choice({
-          name: 'Stop all messages',
-          help: 'Porchlight forgets the bot',
+          name: 'Disconnect Telegram',
+          help: 'No more messages. Porchlight forgets the bot.',
           field: h(
             'button',
             {
@@ -444,7 +444,7 @@ const PARTS = {
       choice({
         name: link.address.replace('https://', ''),
         help: link.user,
-        field: h('a', { class: 'button', href: '/add/proxmox' }, 'Add from it'),
+        field: h('a', { class: 'button', href: '/add/proxmox' }, 'Add servers'),
       }),
       choice({
         name: 'Disconnect',
@@ -511,7 +511,7 @@ const PARTS = {
               h(
                 'p',
                 { class: 'small soft' },
-                'Run this on a router or any Linux computer that is always on, as root. It asks for your bot token.',
+                'Run this on a router or any Linux computer that is always on, as root. It asks for your bot token. To update it later, run it again.',
               ),
               getCommand(
                 (get) => `${get} ${location.origin}/watch.sh > /tmp/watch.sh && sh /tmp/watch.sh install ${chat}`,
@@ -569,7 +569,7 @@ const PARTS = {
           'span',
           { class: 'words' },
           h('span', { class: 'strong' }, 'If Porchlight itself stops'),
-          h('small', {}, 'Another device can tell you'),
+          h('small', {}, 'A router or another computer can tell you'),
         ),
         h('button', { class: 'button', onclick: showWatch }, 'Show me how'),
         place,
@@ -650,7 +650,7 @@ const PARTS = {
     return [
       choice({
         name: 'Password',
-        help: 'For this page',
+        help: 'To sign in to Porchlight',
         field: h('button', { class: 'button', onclick: openForm }, 'Change'),
       }),
       change,

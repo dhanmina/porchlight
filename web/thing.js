@@ -177,7 +177,7 @@ export function thingPage(app, id, more) {
 
   if (!find()) {
     el.replaceChildren(
-      h('h1', { class: 'head' }, 'Porchlight does not have that any more'),
+      h('h1', { class: 'head' }, 'This is not in Porchlight any more'),
       h('a', { class: 'button', href: '/' }, 'Go to Overview'),
     );
     return page;
@@ -241,7 +241,7 @@ function howLong(state, t) {
   if (t.status === 'paused') {
     const parent = state.things.find((x) => x.id === t.pausedBy);
     const till = pausedWords(t.pausedTill);
-    if (t.pausedBy === 'all') return `Everything is, ${till}.`;
+    if (t.pausedBy === 'all') return `Everything is paused ${till}.`;
     if (parent && parent.id !== t.id) return `Together with ${parent.name}, ${till}.`;
     return big(till) + '.';
   }
@@ -298,7 +298,7 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
   const events = [
     ...data.outages.map((o) => ({
       t: o.start,
-      text: o.end ? 'Down for ' + span(o.end - o.start) : 'Went down, and still is',
+      text: o.end ? 'Down for ' + span(o.end - o.start) : 'Went down, not back yet',
     })),
     ...data.notes,
   ]
@@ -362,7 +362,9 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
       h(
         'p',
         { class: 'small soft', style: 'margin: 8px 4px 0' },
-        (shown < (range === 'day' ? 86000 : 3500) ? `Only the last ${span(shown)} so far. It grows by itself. ` : '') +
+        (shown < (range === 'day' ? 86000 : 3500)
+          ? `Only the last ${span(shown)} so far. The graph fills up by itself. `
+          : '') +
           (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') +
           ' a graph to see each moment.',
       ),

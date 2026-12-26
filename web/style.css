@@ -507,6 +507,13 @@ pre {
   padding: 7px 0;
   border: 0;
 }
+.links {
+  display: flex;
+  gap: 24px;
+}
+.links .link {
+  font-size: 15px;
+}
 .group .choice.tall {
   padding-bottom: 12px;
 }

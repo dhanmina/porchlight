@@ -13,6 +13,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
     const a = app.state.settings.alerts;
     return {
       mine,
+      normal: { heat: d.kind === 'hdd' ? a.heatHdd : a.heatNvme, disk: t.own.disk ?? a.disk },
       hot: mine.heat ?? (d.kind === 'hdd' ? a.heatHdd : a.heatNvme),
       full: mine.disk ?? t.own.disk ?? a.disk,
     };
@@ -43,7 +44,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
         'div',
         { class: 'card rows' },
         list.slice(0, rest ? FEW : undefined).map((d) => {
-          const { mine, hot, full } = limits(d);
+          const { mine, normal, hot, full } = limits(d);
           if (d.gone) return goneDrive(t, d, again);
           const isOpen = open === d.id;
           return h(
@@ -57,7 +58,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
                 'span',
                 { class: 'full' },
                 d.disk === null
-                  ? h('small', {}, 'Its space is not known here')
+                  ? h('small', {}, 'Porchlight cannot see how full it is')
                   : [
                       percent(d.disk) + ' full',
                       h(
@@ -73,7 +74,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
               h('span', { class: 'heat' + (d.heat > hot ? ' bad strong' : '') }, d.heat === null ? '' : heat(d.heat)),
               h('span', { class: 'turn' }, icon('next', 18)),
             ),
-            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, again, narrow, redraw }),
+            isOpen && driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, narrow, redraw }),
           );
         }),
         rest > 0 &&
@@ -111,7 +112,7 @@ function goneDrive(t, d, again) {
   );
 }
 
-function driveDetails(app, t, d, data, range, { hot, full, mine, again, narrow, redraw }) {
+function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, narrow, redraw }) {
   const lines = data.drives?.[d.id] || {};
   const { word, save } = saver(async (change) => {
     await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...mine, ...change } } });
@@ -121,7 +122,7 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, again, narrow, 
       name,
       field: number(name, show(value), unit, async (v, f) => (await save({ [key]: read(v) }, f)) && again(), 300),
       note: mine[key] != null && 'Only for this drive',
-      back: 'Use the normal number',
+      back: 'Go back to ' + show(normal[key]) + ' ' + unit,
       reset: async () => (await save({ [key]: null })) && again(),
     });
   const same = (v) => v;

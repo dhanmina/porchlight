@@ -5,7 +5,7 @@ const WAYS = [
   ['proxmox', 'boxes', 'Containers and VMs from Proxmox', 'All of them at once, with CPU, memory and disk.'],
   ['server', 'server', 'Another Linux server', 'A Raspberry Pi, a VPS, a VM, or any computer with Linux.'],
   ['ping', 'device', 'A device', 'A router, camera, printer, Windows computer or NAS.'],
-  ['dns', 'names', 'Pi-hole or another DNS server', 'Porchlight asks it a real question.'],
+  ['dns', 'names', 'Pi-hole or another DNS server', 'Checks that it finds names, not only that it is on.'],
   ['port', 'port', 'A port', 'A database, SSH, a game server. Only checks if it is open.'],
 ];
 
@@ -132,7 +132,7 @@ function nameIt(app) {
     { class: 'form', hidden: true },
     answer,
     label('Name', '', name),
-    label('Runs on', 'If that is down, you get one message, not two.', runsOn),
+    label('Runs on', 'If that one goes down, you hear only about that one.', runsOn),
     alone(runsOn, wrong, 'You get a separate message when this is down.'),
   );
   return {
@@ -618,7 +618,7 @@ function script(app) {
         'form',
         { class: 'form', onsubmit: next },
         label('Name', '', name),
-        label('Note', 'If you want, a few words under the name', about),
+        label('Note', 'A few words under the name, like: movies and music. It can stay empty.', about),
         wrong,
         h('div', {}, button),
       ),

@@ -70,7 +70,7 @@ export function titles(list, again) {
             type: 'button',
             'aria-pressed': String(by === key),
             'data-sort': key,
-            title: by !== key ? 'Sort by ' + name : back ? 'Back to your own order' : 'Turn it around',
+            title: by !== key ? 'Sort by ' + name : back ? 'Back to your own order' : 'Sort the other way around',
             onclick: (e) => {
               const byKey = e.detail === 0;
               if (by !== key) sortBy(list, key, false, again);

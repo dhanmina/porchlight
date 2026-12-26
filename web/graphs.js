@@ -203,7 +203,7 @@ export function graphsPage(app) {
     const isFull = g.things.length === MOST;
     // What is off has nothing to draw, so it goes to the end.
     const list = things(g.what).sort((x, y) => (x.status === 'off') - (y.status === 'off'));
-    full.textContent = isFull && list.length > MOST ? MOST + ' is the most. Turn one off first.' : '';
+    full.textContent = isFull && list.length > MOST ? MOST + ' lines is the most. Turn one off first.' : '';
     chips.replaceChildren(
       ...list.map((t) => {
         const on = g.things.includes(t.id);
@@ -299,8 +299,8 @@ export function graphsPage(app) {
     const hit = (v) => v !== null && v !== undefined && (g.side === 'above' ? v > g.limit : v < g.limit);
     const times = lines.reduce((sum, l) => sum + l.values.filter((v, i) => hit(v) && !hit(l.values[i - 1])).length, 0);
     return (
-      `In the last ${g.range}, this would have told you ` +
-      (times === 0 ? 'nothing.' : times === 1 ? 'once.' : times + ' times.') +
+      `In the last ${g.range}, you would have had ` +
+      (times === 0 ? 'no messages.' : times === 1 ? '1 message.' : times + ' messages.') +
       (times > 5 ? ' That may be too many.' : '')
     );
   }

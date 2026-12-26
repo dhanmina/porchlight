@@ -1,5 +1,5 @@
 // The settings of one server or website.
-import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat } from './ui.js';
+import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat, span } from './ui.js';
 import { AFTER, choice, line, number, saver, select, toggle, wordFor } from './rows.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
@@ -73,7 +73,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
   const parent = app.state.things.find((x) => x.id === t.runsOn);
   const expect = t.expect === 'any' ? 'any' : t.expect ? 'words' : '';
   const wordsRow = line({
-    name: 'The words',
+    name: 'Words to look for',
     field: h('input', {
       class: 'field',
       value: expect === 'words' ? t.expect : '',
@@ -88,7 +88,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     {
       class: 'field',
       rows: 1,
-      placeholder: 'Comes with the message',
+      placeholder: 'Like: restart it in Proxmox',
       maxlength: 1000,
       oninput: () => grow(),
       onchange: () => save({ fix: fix.value }, fix),
@@ -119,12 +119,14 @@ export function settingsPanel(app, id, panel, cleared, saving) {
       group(
         '',
         line({ name: 'Name', field: text('name') }),
-        line({ name: 'Note', field: text('about', 'If you want') }),
+        line({ name: 'Note', field: text('about', 'Like: movies and music') }),
         HAS_ADDRESS.includes(t.kind) && line({ name: 'Address', field: text('address') }),
         t.kind !== 'internet' &&
           choice({
             name: 'Runs on',
-            help: parent ? `If ${parent.name} is down, you get one message` : 'So one problem is one message',
+            help: parent
+              ? `If ${parent.name} goes down, you hear only about ${parent.name}`
+              : 'The server it is on, if there is one',
             field: select(
               'Runs on',
               [['', 'Nothing'], ...hosts.map((x) => [x.id, x.name])],
@@ -144,8 +146,8 @@ export function settingsPanel(app, id, panel, cleared, saving) {
               'It works when',
               [
                 ['', 'the page opens'],
-                ['any', 'it answers at all'],
-                ['words', 'it has my words'],
+                ['any', 'anything answers'],
+                ['words', 'my words are on it'],
               ],
               expect,
               (v, f) => {
@@ -160,7 +162,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
         own('after', 'Tell me after it is down for', '', '', AFTER),
         t.server && [
           own('disk', 'Disk is above', '', '%'),
-          own('memory', 'Memory is above', 'For 10 minutes', '%'),
+          own('memory', 'Memory is above', 'For longer than 10 minutes', '%'),
           t.host && t.heat !== null && own('heat', 'CPU is hotter than', '', heatUnit()),
         ],
         t.kind !== 'internet' &&
@@ -180,7 +182,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
         ((t.drives || []).filter((d) => !d.gone).length > 1 || t.mainDrive) &&
           choice({
             name: 'Drive',
-            help: 'Another one shows when it needs you',
+            help: 'Another drive takes its place when it is almost full or too hot',
             field: select(
               'Drive on the Overview',
               [['', 'The main one'], ...(t.drives || []).filter((d) => !d.gone).map((d) => [d.id, d.name])],
@@ -189,7 +191,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
             ),
           }),
       ),
-      t.server && group('Script', scriptRow(t)),
+      t.server && group('Script', scriptRow(app, t)),
       group(
         'History',
         h(
@@ -250,49 +252,62 @@ export function settingsPanel(app, id, panel, cleared, saving) {
 }
 
 // Proxmox does not know temperatures or the disk of a VM, and other servers only talk through the script.
-function scriptRow(t) {
+function scriptRow(app, t) {
   const isVM = t.kind === 'proxmox' && t.address.startsWith('qemu/');
   const needs = t.host || isVM;
-  if (!needs && !t.hasScript) return null; // a container only sees the heat and drives of its host
+  const has = t.hasScript || t.kind === 'script';
+  if (!needs && !has) return null; // a container only sees the heat and drives of its host
   const place = h('div');
-  const show = async () => {
+  let open = '';
+  // Only one command at a time, so nobody runs the wrong one.
+  const show = (what, text) => async () => {
+    open = open === what ? '' : what;
+    if (!open) return place.replaceChildren();
     const { key } = await ask('POST', `things/${t.id}/script`);
-    const small = (text) => h('p', { class: 'small soft gap' }, text);
-    place.replaceChildren(
-      ...(needs
-        ? [small(`Run this on ${t.name}, as root. It sends the numbers every minute.`), scriptCommand(key)]
-        : []),
-      small('To stop sending, run this one.'),
-      scriptCommand(key, 'remove'),
-    );
+    place.replaceChildren(h('p', { class: 'small soft' }, text), scriptCommand(key, what));
   };
-  const [title, text] = !needs
-    ? ['The script', 'You do not need it on a container. Proxmox tells its numbers.']
-    : isVM
-      ? ['Disk', 'Proxmox does not tell how full the disk of a VM is. A small script on it can.']
-      : t.kind === 'script'
-        ? ['The script', t.oldScript ? 'It is an old one. Run the command again to see your drives.' : '']
-        : [
-            'Temperature and drives',
-            t.oldScript
-              ? 'The script is an old one. Run the command again to see your drives.'
-              : t.hasScript
-                ? 'They come from the script on this server.'
-                : 'Proxmox does not tell them. A small script on the server can.',
-          ];
+  const link = (name, what, text) => h('button', { class: 'link', type: 'button', onclick: show(what, text) }, name);
+  const add = `Run this on ${t.name}, as root. It sends the numbers every minute.`;
+  const gives = isVM
+    ? 'how full its disk is'
+    : t.kind === 'script'
+      ? 'anything about it'
+      : 'its temperature and drives';
+
+  const state = h('small', { class: 'small soft', style: 'display: block' });
+  const tell = () => {
+    const now = app.state.things.find((x) => x.id === t.id);
+    if (!now) return;
+    const age = now.reported ? app.state.now + (Date.now() - app.state.got) / 1000 - now.reported : 0;
+    if (!needs) state.textContent = 'A container does not need it. Proxmox tells its numbers.';
+    else if (!has) state.textContent = `Proxmox does not tell ${gives}. A small script on the server can.`;
+    else if (!now.reported) state.textContent = 'No numbers from the script yet.';
+    else if (age > 180) state.textContent = `It stopped sending ${span(age)} ago.`;
+    else if (now.oldScript) state.textContent = 'It works, but it is an old one. Update it to see your drives.';
+    else state.textContent = `It works. Last numbers ${span(age)} ago.`;
+  };
+  tell();
+  const tick = setInterval(() => (state.isConnected ? tell() : clearInterval(tick)), 1000);
   return h(
     'div',
     { class: 'choice tall' },
-    h('span', { class: 'strong' }, title),
-    text && h('small', { class: 'small soft', style: 'display: block' }, text),
+    h('span', { class: 'strong' }, isVM ? 'Disk' : t.kind === 'script' ? 'All its numbers' : 'Temperature and drives'),
+    state,
     h(
       'div',
-      {},
-      h(
-        'button',
-        { class: 'link', type: 'button', onclick: show },
-        t.hasScript || t.kind === 'script' ? 'Show the command' : 'Show me how',
-      ),
+      { class: 'links' },
+      !has && link('Show me how', 'install', add),
+      has && needs && !t.reported && link('Show the command', 'install', add),
+      has &&
+        needs &&
+        t.reported &&
+        link('Update it', 'install', `Run this on ${t.name}, as root. It puts the new script in place of the old one.`),
+      has &&
+        link(
+          'Remove it',
+          'remove',
+          `Run this on ${t.name}, as root. Porchlight will not know ${gives} any more. Nothing else changes on the server.`,
+        ),
     ),
     place,
   );

@@ -230,7 +230,7 @@ func (s *Settings) check() error {
 	}
 	for _, v := range []int{s.Alerts.Heat, s.Alerts.HeatNVMe, s.Alerts.HeatHDD} {
 		if v < 1 || v > 150 {
-			return errors.New("That temperature is too far off.")
+			return errors.New("Type a temperature from 1 to 150 °C.")
 		}
 	}
 	if s.Alerts.Backup < 0 || s.Alerts.Backup > 365 {
@@ -292,7 +292,7 @@ func (t *Thing) check() error {
 			}
 		}
 		if v := own.Heat; v != nil && (*v < 1 || *v > 150) {
-			return errors.New("That temperature is too far off.")
+			return errors.New("Type a temperature from 1 to 150 °C.")
 		}
 	}
 	if v := t.Own.After; v != nil && (*v < 10 || *v > 86400) {
