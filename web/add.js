@@ -1,10 +1,9 @@
 import { h, icon, chevron, ask, ms, command, fromProxmox } from './ui.js';
 
 const WAYS = [
-  ['apps', 'apps', 'Find apps on a server', 'Jellyfin, Home Assistant, Plex and others. Porchlight looks for them.'],
+  ['app', 'apps', 'An app or website', 'Jellyfin, Home Assistant, example.com. Porchlight finds what is there.'],
   ['proxmox', 'boxes', 'Containers and VMs from Proxmox', 'All of them at once, with CPU, memory and disk.'],
   ['server', 'server', 'Another Linux server', 'A Raspberry Pi, a VPS, a VM, or any computer with Linux.'],
-  ['website', 'web', 'A website or web app', 'Anything you can open in a browser.'],
   ['ping', 'device', 'A device', 'A router, camera, printer, Windows computer or NAS.'],
   ['dns', 'names', 'Pi-hole or another DNS server', 'Porchlight asks it a real question.'],
   ['port', 'port', 'A port', 'A database, SSH, a game server. Only checks if it is open.'],
@@ -35,7 +34,7 @@ export function addPage(app, way) {
       ),
     };
   }
-  const body = { apps: findApps, proxmox, server: script }[way] || ((x) => single(x, way));
+  const body = { app: findApps, proxmox, server: script }[way] || ((x) => single(x, way));
   return {
     title: found[2],
     el: h(
@@ -70,7 +69,6 @@ function runner(button, wrong) {
 }
 
 const ONE = {
-  website: ['Address', 'Like 192.168.1.5:8096 or example.com', 'url'],
   ping: ['Address', 'Like 192.168.1.1', ''],
   dns: ['Address', 'Like 192.168.1.2', ''],
   port: ['Address and port', 'Like 192.168.1.5:22', ''],
@@ -119,19 +117,17 @@ function alone(field, wrong, words = 'You get a separate message for each one.')
   return text;
 }
 
-function single(app, kind) {
-  const [title, help] = ONE[kind];
-  const address = input({ required: true, name: 'address', inputmode: 'url', placeholder: '' });
-  const name = input({ name: 'name', maxlength: 80, autocapitalize: 'words' }); // required once it shows
+// nameIt asks what to call one thing and where it runs, and adds it.
+function nameIt(app) {
+  const name = input({ name: 'thing-title', maxlength: 80, autocapitalize: 'words' });
   const runsOn = runsOnField(app, '');
-  let chosen = false;
-  runsOn.addEventListener('change', () => {
-    chosen = true;
-  });
   const answer = h('p', { role: 'status' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const button = h('button', { class: 'button main' }, 'Try it');
-  const more = h(
+  let typed = false;
+  let chosen = false;
+  name.addEventListener('input', () => (typed = name.value !== ''));
+  runsOn.addEventListener('change', () => (chosen = true));
+  const el = h(
     'div',
     { class: 'form', hidden: true },
     answer,
@@ -139,54 +135,73 @@ function single(app, kind) {
     label('Runs on', 'If that is down, you get one message, not two.', runsOn),
     alone(runsOn, wrong, 'You get a separate message when this is down.'),
   );
-  const run = runner(button, wrong);
-  let tried = '';
+  return {
+    el,
+    wrong,
+    hide: () => (el.hidden = !(name.required = false)),
+    // The name follows the address until you type your own.
+    show({ ok, why, time, title, server, kind, address }) {
+      answer.className = ok ? 'right-text' : 'wrong-text';
+      answer.textContent = ok ? 'It works. It answered in ' + ms(time) + '.' : why + ' You can still add it.';
+      if (!typed) name.value = title;
+      if (!chosen) runsOn.value = parentFor(kind, address, server) || '?';
+      runsOn.dispatchEvent(new Event('look'));
+      el.hidden = false;
+      name.required = true;
+      name.focus();
+      name.select();
+    },
+    async add(thing) {
+      if (runsOn.value === '?') {
+        runsOn.focus();
+        throw new Error('Choose what it runs on first.');
+      }
+      const [id] = await ask('POST', 'things', [{ ...thing, name: name.value, runsOn: runsOn.value }]);
+      await app.refresh();
+      app.go('/thing/' + id);
+    },
+  };
+}
+
+function single(app, kind) {
+  const [title, help] = ONE[kind];
+  const address = input({ required: true, name: 'address', inputmode: 'url' });
+  const more = nameIt(app);
+  const button = h('button', { class: 'button main' }, 'Next');
+  const run = runner(button, more.wrong);
+  let ready = false;
   address.addEventListener('input', () => {
-    if (address.value !== tried) {
-      more.hidden = true;
-      name.required = false;
-      button.textContent = 'Try it';
-    }
+    ready = false;
+    more.hide();
+    button.textContent = 'Next';
   });
   const send = async (e) => {
     e.preventDefault();
-    if (!more.hidden) {
-      if (runsOn.value === '?') {
-        wrong.textContent = 'Choose what it runs on first.';
-        runsOn.focus();
-        return;
-      }
-      await run('Adding', async () => {
-        const [id] = await ask('POST', 'things', [
-          { kind, address: address.value, name: name.value, runsOn: runsOn.value },
-        ]);
-        await app.refresh();
-        app.go('/thing/' + id);
-      });
+    if (ready) {
+      await run('Adding', () => more.add({ kind, address: address.value }));
       return;
     }
-    await run('Trying', async () => {
+    await run('Checking', async () => {
       const r = await ask('POST', 'try', { kind, address: address.value });
-      address.value = tried = r.address;
-      answer.className = r.ok ? 'right-text' : 'wrong-text';
-      answer.textContent = r.ok ? 'It works. It answered in ' + ms(r.ms) + '.' : r.why + ' You can still add it.';
-      if (!name.value) name.value = r.title || (kind === 'dns' ? 'Pi-hole' : hostOf(r.address) || r.address);
-      if (!chosen) runsOn.value = parentFor(kind, r.address, r.server) || '?';
-      runsOn.dispatchEvent(new Event('look'));
-      more.hidden = false;
-      name.required = true;
+      address.value = r.address;
+      const title = kind === 'dns' ? 'Pi-hole DNS' : hostOf(r.address) || r.address;
+      more.show({ ...r, time: r.ms, title, kind });
+      ready = true;
     });
-    if (!more.hidden) {
-      button.textContent = 'Add';
-      name.focus();
-      name.select();
-    }
+    if (ready) button.textContent = 'Add';
   };
   setTimeout(() => address.focus());
   return h(
     'div',
     { class: 'card' },
-    h('form', { class: 'form', onsubmit: send }, label(title, help, address), more, wrong, h('div', {}, button)),
+    h(
+      'form',
+      { class: 'form', onsubmit: send },
+      label(title, help, address),
+      more.el,
+      more.wrong,
+      h('div', {}, button),
+    ),
   );
 }
 
@@ -232,40 +247,67 @@ function pickList(items, button) {
   };
 }
 
+// One box for everything with a page: a server lists its apps, and anything else is one app or website.
 function findApps(app) {
   const result = h('div', { class: 'gap' });
-  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const host = input({ required: true, name: 'host', inputmode: 'url' });
-  const button = h('button', { class: 'button main' }, 'Look for apps');
+  const more = nameIt(app);
+  const address = input({ required: true, name: 'address', inputmode: 'url' });
+  const button = h('button', { class: 'button main' }, 'Next');
+  const run = runner(button, more.wrong);
   const servers = app.state.things.filter((t) => t.server && t.status === 'working' && t.at?.length);
-  let busy = false;
+  let one = null;
 
-  const look = async (address, name) => {
-    if (busy) return;
-    busy = true;
-    button.disabled = true;
-    wrong.textContent = '';
-    result.replaceChildren(
-      h('div', { class: 'card soft', role: 'status' }, `Looking on ${name || address}. It takes about 10 seconds.`),
-    );
-    try {
-      show(await ask('POST', 'find', { host: address }), name || address);
-    } catch (e) {
-      result.replaceChildren();
-      wrong.textContent = e.message;
-    }
-    busy = false;
-    button.disabled = false;
-  };
+  const look = (text, name) =>
+    run('Checking', async () => {
+      one = null;
+      more.hide();
+      result.replaceChildren(
+        h(
+          'div',
+          { class: 'card soft', role: 'status' },
+          `Looking at ${name || text}. A server takes about 10 seconds.`,
+        ),
+      );
+      let found;
+      try {
+        found = await ask('POST', 'look', { text });
+      } finally {
+        result.replaceChildren();
+      }
+      const old = found.one && app.state.things.find((t) => t.address === found.one.address);
+      if (old) {
+        result.replaceChildren(
+          h(
+            'div',
+            { class: 'card notice' },
+            h('span', {}, 'You already watch this. It is called ', h('b', { class: 'strong' }, old.name), '.'),
+            h('a', { class: 'button', href: '/thing/' + old.id }, 'Open it'),
+          ),
+        );
+      } else if (found.one) {
+        one = found.one;
+        address.value = one.address;
+        more.show({ ...found, time: found.ms, title: one.name, kind: one.kind, address: one.address });
+      } else {
+        const known = app.state.things.find((t) => t.id === found.server);
+        show({ apps: found.apps || [], server: found.server }, name || known?.name || text, known && !name);
+      }
+    }).then(() => {
+      if (one) button.textContent = 'Add';
+    });
 
-  const show = ({ apps, server }, name) => {
+  const show = ({ apps, server }, name, already) => {
     if (!apps.length) {
       result.replaceChildren(
         h(
           'div',
           { class: 'card' },
           h('p', { class: 'strong' }, `Nothing answered on ${name}.`),
-          h('p', { class: 'soft' }, 'The app may use a different port. Add it as a website or a port instead.'),
+          h(
+            'p',
+            { class: 'soft' },
+            'The app may use a port that Porchlight does not know. Type it too, like 192.168.1.5:1234.',
+          ),
         ),
       );
       return;
@@ -289,7 +331,9 @@ function findApps(app) {
         await ask(
           'POST',
           'things',
-          list.chosen().map(({ name, kind, address }) => ({ name, kind, address, runsOn: runsOn.value })),
+          list
+            .chosen()
+            .map(({ name, kind, address, expect }) => ({ name, kind, address, expect, runsOn: runsOn.value })),
         );
         await app.refresh();
         app.go('/');
@@ -319,60 +363,73 @@ function findApps(app) {
     );
     result.replaceChildren(
       h('h2', { class: 'section' }, 'Found on ' + name),
+      ...(already
+        ? [
+            h(
+              'p',
+              { class: 'soft', style: 'margin: -6px 0 12px' },
+              'You already watch this server. These are the apps on it.',
+            ),
+          ]
+        : []),
       list.el,
       h('div', { class: 'card gap form', style: 'max-width: none' }, place, bad, h('div', {}, add)),
     );
   };
 
-  const typed = h(
-    'form',
-    {
-      class: 'form',
-      onsubmit: (e) => {
-        e.preventDefault();
-        look(host.value.trim());
-      },
-    },
-    label('Address of the server', 'Like 192.168.1.5. Only look at your own servers.', host),
-    h('div', {}, button),
-  );
-  if (!servers.length) {
-    setTimeout(() => host.focus());
-    return h('div', {}, h('div', { class: 'card' }, typed, wrong), result);
-  }
-  const other = h('div', { class: 'gap', hidden: true }, typed);
-  const chips = [...servers.map((t) => [t.name, () => look(t.at[0], t.name), t]), ['Another address', null]].map(
-    ([name, go]) =>
-      h(
-        'button',
-        {
-          class: 'chip',
-          type: 'button',
-          'aria-pressed': 'false',
-          onclick: (e) => {
-            if (busy) return;
-            for (const c of chips) c.setAttribute('aria-pressed', String(c === e.currentTarget));
-            other.hidden = !!go;
-            if (go) go();
-            else {
-              result.replaceChildren();
-              host.focus();
-            }
-          },
+  const chips = servers.map((t) =>
+    h(
+      'button',
+      {
+        class: 'chip',
+        type: 'button',
+        'aria-pressed': 'false',
+        onclick: (e) => {
+          if (button.disabled) return;
+          address.value = '';
+          for (const c of chips) c.setAttribute('aria-pressed', String(c === e.currentTarget));
+          look(t.at[0], t.name);
         },
-        name,
-      ),
+      },
+      t.name,
+    ),
   );
+  address.addEventListener('input', () => {
+    one = null;
+    more.hide();
+    result.replaceChildren();
+    button.textContent = 'Next';
+    for (const c of chips) c.setAttribute('aria-pressed', 'false');
+  });
+  const send = (e) => {
+    e.preventDefault();
+    if (!one) return look(address.value.trim());
+    const { kind, address: at, expect } = one;
+    return run('Adding', () => more.add({ kind, address: at, expect }));
+  };
+  if (!servers.length) setTimeout(() => address.focus());
   return h(
     'div',
     {},
     h(
       'div',
       { class: 'card' },
-      h('p', { class: 'strong', style: 'margin-bottom: 12px' }, 'Where should Porchlight look?'),
-      h('div', { class: 'chips' }, chips),
-      other,
-      wrong,
+      servers.length > 0 && [
+        h('p', { class: 'strong', style: 'margin-bottom: 12px' }, 'Apps on one of your servers'),
+        h('div', { class: 'chips', style: 'margin-bottom: 26px' }, chips),
+      ],
+      h(
+        'form',
+        { class: 'form', onsubmit: send },
+        label(
+          servers.length ? 'Or type any address' : 'Address',
+          'A server like 192.168.1.5, an app like 192.168.1.5:8096, or a website like example.com',
+          address,
+        ),
+        more.el,
+        more.wrong,
+        h('div', {}, button),
+      ),
     ),
     result,
   );
@@ -511,8 +568,8 @@ function proxmox(app) {
 
 function script(app) {
   const el = h('div');
-  const name = input({ required: true, name: 'name', maxlength: 80 });
-  const about = input({ name: 'about', maxlength: 200, autocapitalize: 'sentences' });
+  const name = input({ required: true, name: 'thing-title', maxlength: 80 });
+  const about = input({ name: 'note', maxlength: 200, autocapitalize: 'sentences' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, 'Next');
   const run = runner(button, wrong);
@@ -562,7 +619,7 @@ function script(app) {
         'form',
         { class: 'form', onsubmit: next },
         label('Name', '', name),
-        label('What it is for', 'If you want', about),
+        label('Note', 'If you want, a few words under the name', about),
         wrong,
         h('div', {}, button),
       ),

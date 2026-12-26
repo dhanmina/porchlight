@@ -103,6 +103,26 @@ const mark2 = () => {
   document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
 };
 
+// After an update the page loads itself again, but never while you are typing.
+const myVersion = document.querySelector('meta[name=version]').content;
+function isOld(version) {
+  if (
+    version === myVersion ||
+    document.activeElement?.matches('input, textarea, select') ||
+    document.querySelector('dialog')
+  ) {
+    return false;
+  }
+  try {
+    if (sessionStorage.getItem('loaded') === version) return false; // once is enough
+    sessionStorage.setItem('loaded', version);
+  } catch {
+    return false;
+  }
+  location.reload();
+  return true;
+}
+
 async function refresh() {
   clearTimeout(timer);
   const mine = ++newest;
@@ -110,6 +130,7 @@ async function refresh() {
     const next = await ask('GET', 'state');
     if (mine !== newest) return;
     next.got = Date.now();
+    if (isOld(next.version)) return;
     app.state = next;
     app.lost = '';
     setLook(next.settings.look);

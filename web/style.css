@@ -1,6 +1,6 @@
 @font-face {
   font-family: Figtree;
-  src: url(/figtree.woff2) format('woff2');
+  src: url(figtree.woff2) format('woff2');
   font-weight: 300 900;
   font-display: swap;
   unicode-range:
@@ -9,7 +9,7 @@
 }
 @font-face {
   font-family: Figtree;
-  src: url(/figtree-ext.woff2) format('woff2');
+  src: url(figtree-ext.woff2) format('woff2');
   font-weight: 300 900;
   font-display: swap;
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0;
@@ -883,6 +883,10 @@ textarea.field {
   align-items: start;
 }
 .menu {
+  position: sticky;
+  top: 24px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
   display: grid;
   gap: 4px;
 }
@@ -977,6 +981,37 @@ textarea.field {
   gap: 8px;
   padding: 10px 0;
   border-top: 1px solid var(--line);
+}
+.mover {
+  background: var(--card);
+}
+.mover.moving {
+  position: relative;
+  z-index: 2;
+  margin: 0 -12px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 10px;
+  border-color: transparent;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 20px rgb(0 0 0 / 0.2);
+}
+.grip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -11px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  cursor: grab;
+  touch-action: none;
+}
+.moving .grip {
+  cursor: grabbing;
 }
 .mover:first-child {
   border-top: 0;
@@ -1216,6 +1251,8 @@ dialog .buttons {
     padding-top: 14px;
   }
   .menu {
+    position: static;
+    max-height: none;
     background: var(--card);
     border-radius: 14px;
     padding: 0 16px;
@@ -1272,5 +1309,50 @@ dialog .buttons {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+  }
+}
+
+/* The filter above the lists. */
+.filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 28px;
+}
+.filter .chip {
+  min-height: 40px;
+  border-color: transparent;
+  background: var(--press);
+}
+.filter .chip[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--ground);
+}
+.search {
+  position: relative;
+  flex: 1;
+  min-width: 180px;
+  max-width: 280px;
+  margin-left: auto;
+}
+.search .icon {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  color: var(--soft);
+  pointer-events: none;
+}
+.search .field {
+  padding-left: 40px;
+}
+input::-webkit-contacts-auto-fill-button {
+  display: none !important;
+}
+@media (max-width: 760px) {
+  .search {
+    max-width: none;
+    flex-basis: 100%;
+    margin-left: 0;
   }
 }

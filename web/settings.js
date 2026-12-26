@@ -13,12 +13,13 @@ import {
   fromHeat,
   heatUnit,
 } from './ui.js';
+import { sortable } from './drag.js';
 import { saver, choice, tall, select, toggle, number, AFTER, wordFor } from './rows.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'For everything. One server can have its own numbers: open it, then press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
-  ['overview', 'Overview', 'list', 'Move things up or down. Turn off the ones you do not want to see there.'],
+  ['overview', 'Overview', 'list', 'Drag things where you want them. Turn off the ones you do not want to see there.'],
   ['telegram', 'Telegram', 'plane', 'Where your messages go.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['look', 'Look', 'look', 'How Porchlight looks on your devices.'],
@@ -208,57 +209,40 @@ const PARTS = {
     ];
   },
 
-  overview(app, save, again) {
-    const group = (title, list) => {
-      const move = async (i, to) => {
-        const ids = list.map((t) => t.id);
-        [ids[i], ids[to]] = [ids[to], ids[i]];
-        const other = app.state.things.filter((t) => !ids.includes(t.id)).map((t) => t.id);
-        await ask('POST', 'order', [...ids, ...other]);
-        await app.refresh();
-        again();
-      };
-      return (
-        list.length > 0 && [
-          h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, title),
-          h(
+  overview(app, save, again, say) {
+    const group = (title, things) => {
+      if (!things.length) return null;
+      const list = h(
+        'div',
+        {},
+        things.map((t) => {
+          const row = h(
             'div',
-            {},
-            list.map((t, i) =>
-              h(
-                'div',
-                { class: 'mover' + (t.hidden ? ' away' : '') },
-                h('span', {}, t.name),
-                h(
-                  'button',
-                  {
-                    class: 'square',
-                    'aria-label': `Move ${t.name} up`,
-                    disabled: i === 0,
-                    onclick: () => move(i, i - 1),
-                  },
-                  icon('up', 20),
-                ),
-                h(
-                  'button',
-                  {
-                    class: 'square',
-                    'aria-label': `Move ${t.name} down`,
-                    disabled: i === list.length - 1,
-                    onclick: () => move(i, i + 1),
-                  },
-                  icon('down', 20),
-                ),
-                toggle('Show ' + t.name, !t.hidden, async (v) => {
-                  await ask('PATCH', 'things/' + t.id, { hidden: !v });
-                  await app.refresh();
-                  again();
-                }),
-              ),
+            { class: 'mover' + (t.hidden ? ' away' : ''), 'data-id': t.id },
+            h(
+              'button',
+              { class: 'grip', type: 'button', 'aria-label': `Move ${t.name}. Drag it, or use the arrow keys.` },
+              icon('grip', 22),
             ),
-          ),
-        ]
+            h('span', {}, t.name),
+            toggle('Show ' + t.name, !t.hidden, async (v) => {
+              await ask('PATCH', 'things/' + t.id, { hidden: !v });
+              row.classList.toggle('away', !v);
+              await app.refresh();
+              say('Saved');
+            }),
+          );
+          return row;
+        }),
       );
+      sortable(list, async () => {
+        const ids = [...list.children].map((row) => row.dataset.id);
+        const others = app.state.things.filter((t) => !ids.includes(t.id)).map((t) => t.id);
+        await ask('POST', 'order', [...ids, ...others]);
+        await app.refresh();
+        say('Saved');
+      });
+      return [h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, title), list];
     };
     return [
       group(
@@ -291,7 +275,7 @@ const PARTS = {
       }
     };
     const place = h('div');
-    // Save always tests first, so a token that does not work is never saved.
+    // Save checks the token without sending a message. Only "Send a test" sends one.
     const form = () => {
       const token = h('input', { class: 'field', type: 'password', autocomplete: 'off', required: true });
       const good = h('p', { class: 'right-text', role: 'status' });
@@ -320,11 +304,11 @@ const PARTS = {
       );
       const send = (e) => {
         e.preventDefault();
-        run(button, 'Testing', async () => {
+        run(button, 'Checking', async () => {
           await ask('POST', 'telegram', { token: token.value });
           await app.refresh();
           again();
-          say('Working and saved');
+          say('Saved');
         });
       };
       return h(

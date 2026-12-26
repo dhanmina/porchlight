@@ -37,8 +37,8 @@ const SHAPES = {
   close: '<path d="M5 5l10 10M15 5L5 15"/>',
   back: '<path d="M12.500 3.500L6 10l6.500 6.500"/>',
   next: '<path d="M7.500 3.500L14 10l-6.500 6.500"/>',
-  up: '<path d="M10 16V4M5 9l5-5 5 5"/>',
-  down: '<path d="M10 4v12M5 11l5 5 5-5"/>',
+  grip: '<path d="M4 7.500h12M4 12.500h12"/>',
+  search: '<circle cx="9" cy="9" r="5"/><path d="M12.800 12.800L17 17"/>',
   boxes:
     '<rect x="3" y="3.500" width="14" height="5.500" rx="1.500"/><rect x="3" y="11" width="14" height="5.500" rx="1.500"/><path d="M6 6.250h.1M6 13.750h.1"/>',
   server: '<rect x="3" y="6.500" width="14" height="7" rx="1.500"/><path d="M6 10h.1M9 10h5"/>',

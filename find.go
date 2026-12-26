@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"html"
 	"io"
@@ -19,6 +20,7 @@ type Found struct {
 	Name    string `json:"name"`
 	Kind    string `json:"kind"`
 	Address string `json:"address"`
+	Expect  string `json:"expect,omitempty"`
 	Minor   bool   `json:"minor"` // a way in, not an app
 }
 
@@ -65,12 +67,14 @@ func findApps(ctx context.Context, host string) []Found {
 			found := Found{Name: guess, Kind: KindPort, Address: address, Minor: slices.Contains(waysIn, port)}
 			if port == 53 {
 				found.Kind, found.Address = KindDNS, host
+				if pageTitle(ctx, "http://"+host+"/admin") == "Pi-hole" {
+					found.Name = "Pi-hole DNS"
+				}
 			} else if !slices.Contains(notWeb, port) {
-				if site, title, ok := openPage(ctx, host, port); ok {
-					found.Kind, found.Address = KindWebsite, site
-					if title != "" {
-						found.Name = title
-					}
+				page := openPage(ctx, host, port)
+				if page.Kind == KindWebsite {
+					page.Name = cmp.Or(page.Name, guess)
+					found = page
 				}
 			}
 			lock.Lock()
@@ -85,24 +89,31 @@ func findApps(ctx context.Context, host string) []Found {
 
 var titleTag = regexp.MustCompile(`(?is)<title[^>]*>(.*?)</title>`)
 
-// openPage tries https and http, and reads the title of the page.
-func openPage(ctx context.Context, host string, port int) (site, title string, ok bool) {
+// openPage finds the page on a port: https or http, and /admin when the front is empty.
+func openPage(ctx context.Context, host string, port int) Found {
 	order := []string{"http", "https"}
 	if port == 443 || port%1000 == 443 || port == 8006 || port == 8007 {
 		order = []string{"https", "http"}
 	}
 	for _, scheme := range order {
-		site = scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
+		site := scheme + "://" + net.JoinHostPort(host, strconv.Itoa(port))
 		if (scheme == "https" && port == 443) || (scheme == "http" && port == 80) {
 			site = scheme + "://" + host
 		}
 		r := checkThing(ctx, Thing{Kind: KindWebsite, Address: site})
-		if !r.OK {
+		if r.OK {
+			return Found{Name: pageTitle(ctx, site), Kind: KindWebsite, Address: site}
+		}
+		if r.Status != 404 {
 			continue
 		}
-		return site, pageTitle(ctx, site), true
+		// Pi-hole and others keep their page here.
+		if checkThing(ctx, Thing{Kind: KindWebsite, Address: site + "/admin"}).OK {
+			return Found{Name: pageTitle(ctx, site+"/admin"), Kind: KindWebsite, Address: site + "/admin"}
+		}
+		return Found{Kind: KindWebsite, Address: site, Expect: "any"}
 	}
-	return "", "", false
+	return Found{}
 }
 
 func pageTitle(ctx context.Context, site string) string {
@@ -139,29 +150,93 @@ func pageTitle(ctx context.Context, site string) string {
 
 var plainTitles = map[string]bool{"": true, "login": true, "log in": true, "sign in": true, "home": true, "dashboard": true, "index": true, "welcome": true, "react app": true, "loading...": true, "302 found": true, "401 unauthorized": true, "403 forbidden": true}
 
-// find looks for apps on a server we know, or on an address the owner typed.
-func (a *App) find(w http.ResponseWriter, r *http.Request) (any, error) {
-	var in struct{ Host string }
+// Looked is what an address turned out to be: a server with apps, or one thing.
+type Looked struct {
+	Server string   `json:"server"` // the server we know at that address
+	Apps   []Found  `json:"apps,omitempty"`
+	One    *Found   `json:"one,omitempty"`
+	OK     bool     `json:"ok"`
+	Why    string   `json:"why,omitempty"`
+	MS     *float64 `json:"ms"`
+}
+
+// look works out what someone typed: a server, one app on it, or a website.
+func (a *App) look(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct{ Text string }
 	if err := read(r, &in); err != nil {
 		return nil, err
 	}
-	in.Host = strings.TrimSpace(in.Host)
-	if in.Host == "" || strings.ContainsAny(in.Host, " /:@") {
-		return nil, bad("Type only the address, like 192.168.1.5.")
+	text := strings.TrimSuffix(strings.TrimSpace(in.Text), "/")
+	if text == "" || strings.ContainsAny(text, " \t\n") {
+		return nil, bad("Type an address, like 192.168.1.5 or example.com.")
 	}
-	ips, err := net.DefaultResolver.LookupIP(r.Context(), "ip4", in.Host)
-	if err != nil || len(ips) == 0 {
-		return nil, bad("That name leads nowhere.")
+	ctx := r.Context()
+	full := strings.Contains(text, "://")
+	address := text
+	if !full {
+		address = "http://" + text
 	}
-	found := findApps(r.Context(), in.Host)
-	if found == nil {
-		found = []Found{}
+	host := hostOf(Thing{Kind: KindWebsite, Address: address})
+	if host == "" {
+		return nil, bad("That is not an address.")
+	}
+	out := Looked{Server: a.serverFor(ctx, host)}
+	_, port, _ := splitPort(text)
+
+	switch {
+	case !full && text == host && (isLocalHost(host) || out.Server != ""):
+		// Only a server's address: list what runs there.
+		if _, err := findIPs(ctx, host); err != nil {
+			return nil, bad(plainError(err))
+		}
+		out.Apps, out.OK = findApps(ctx, host), true
+		if out.Apps == nil {
+			out.Apps = []Found{}
+		}
+		return out, nil
+	case !full && port != 0:
+		out.One = &Found{Kind: KindWebsite, Address: address}
+		if page := openPage(ctx, host, port); page.Kind != "" {
+			out.One = &page
+			out.One.Name = cmp.Or(page.Name, knownPorts[port])
+		} else if checkPort(ctx, text).OK {
+			out.One = &Found{Name: knownPorts[port], Kind: KindPort, Address: text}
+		}
+	case full:
+		out.One = &Found{Kind: KindWebsite, Address: text}
+	default:
+		// A public name. Almost all of them have https now.
+		out.One = &Found{Kind: KindWebsite, Address: "https://" + text}
+		if try := checkThing(ctx, Thing{Kind: KindWebsite, Address: out.One.Address}); !try.OK && try.Status == 0 {
+			if checkThing(ctx, Thing{Kind: KindWebsite, Address: "http://" + text}).OK {
+				out.One.Address = "http://" + text
+			}
+		}
+	}
+	res := checkThing(ctx, Thing{Kind: out.One.Kind, Address: out.One.Address, Expect: out.One.Expect})
+	out.OK, out.Why, out.MS = res.OK, res.Why, res.MS
+	if res.OK && out.One.Kind == KindWebsite {
+		out.One.Name = cmp.Or(out.One.Name, pageTitle(ctx, out.One.Address))
+	}
+	if !res.OK && strings.Contains(res.Why, "the app is not running") {
+		out.Why = "The server is on, but nothing answers at this address. Check the number after the colon."
+	}
+	out.One.Name = cmp.Or(out.One.Name, host)
+	return out, nil
+}
+
+func (a *App) serverFor(ctx context.Context, host string) string {
+	a.mu.Lock()
+	server := a.serverAt(host)
+	a.mu.Unlock()
+	if server != "" {
+		return server
+	}
+	ips, err := findIPs(ctx, host)
+	if err != nil {
+		return ""
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	server := a.serverAt(in.Host)
-	if server == "" {
-		server = a.serverAt(ips[0].String())
-	}
-	return map[string]any{"apps": found, "server": server}, nil
+	return a.serverAt(ips[0].String())
 }

@@ -89,20 +89,20 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	if err != nil {
 		return nil, bad(err.Error())
 	}
-	text := "<b>Porchlight is connected</b>\nIt will tell you here when something is wrong."
 	if in.Test {
-		text = "<b>Porchlight can reach you here</b>\nThis is only a test. Nothing is saved yet."
-	}
-	if _, err := sendMessage(r.Context(), in.Token, chat, text, false, 0); err != nil {
-		return nil, bad(err.Error())
-	}
-	if in.Test {
+		if _, err := sendMessage(r.Context(), in.Token, chat, "<b>Porchlight can reach you here</b>\nThis is only a test. Nothing is saved yet.", false, 0); err != nil {
+			return nil, bad(err.Error())
+		}
 		return map[string]string{"bot": bot, "who": who}, nil
+	}
+	// "Typing" shows if the bot may write to this chat, without sending a message.
+	if err := telegram(r.Context(), in.Token, "sendChatAction", map[string]any{"chat_id": chat, "action": "typing"}, nil); err != nil {
+		return nil, bad(err.Error())
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.secrets.Telegram = in.Token
-	a.telegram = TelegramState{Last: time.Now().Unix()}
+	a.telegram = TelegramState{}
 	if err := a.files.saveSecrets(a.secrets); err != nil {
 		return nil, err
 	}

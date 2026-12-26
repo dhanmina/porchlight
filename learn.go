@@ -98,7 +98,7 @@ func (a *App) learnAddresses(ctx context.Context) {
 			continue
 		}
 		look, stop := context.WithTimeout(ctx, 3*time.Second)
-		if found, err := net.DefaultResolver.LookupIP(look, "ip4", host); err == nil && len(found) > 0 {
+		if found, err := findIPs(look, host); err == nil {
 			names[host] = found[0].String()
 		}
 		stop()

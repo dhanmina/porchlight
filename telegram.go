@@ -10,7 +10,6 @@ import (
 	"html"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -46,13 +45,10 @@ func telegram(ctx context.Context, token, method string, send, into any) error {
 		return errors.New("That is not a bot token.")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := http.DefaultClient.Do(req)
+	res, err := telegramHTTP.Do(req)
 	if err != nil {
-		var u *url.Error
-		if errors.As(err, &u) {
-			err = u.Err
-		}
-		return errors.New("Telegram: " + plainError(err))
+		// The error has the token in it, so only its meaning goes on.
+		return errors.New("Porchlight cannot reach Telegram right now. " + plainError(err))
 	}
 	defer res.Body.Close()
 	var answer struct {
@@ -70,6 +66,9 @@ func telegram(ctx context.Context, token, method string, send, into any) error {
 		text := "Telegram says: " + answer.Description
 		if res.StatusCode == 401 || res.StatusCode == 404 {
 			text = "Telegram does not know that token."
+		}
+		if res.StatusCode == 403 {
+			text = "The bot cannot write to you. Open it in Telegram and press Start."
 		}
 		return &telegramError{res.StatusCode, text, answer.Parameters.RetryAfter}
 	}

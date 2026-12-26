@@ -49,6 +49,7 @@ func proxmoxGet(ctx context.Context, link ProxmoxLink, secret, path string, into
 	defer cancel()
 	client := &http.Client{Transport: &http.Transport{
 		DisableKeepAlives: true,
+		DialContext:       dial,
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: true, // checked by fingerprint just below
 			VerifyConnection: func(c tls.ConnectionState) error {

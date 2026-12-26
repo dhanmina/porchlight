@@ -9,7 +9,6 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -39,6 +38,7 @@ type Result struct {
 	Unknown bool // nobody could tell, for example when Proxmox does not answer
 	Why     string
 	MS      *float64
+	Status  int   // what a website answered, like 404
 	CertEnd int64 // when the certificate stops working
 	Numbers
 }
@@ -87,7 +87,7 @@ func checkInternet(ctx context.Context) Result {
 
 func checkPort(ctx context.Context, address string) Result {
 	start := time.Now()
-	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	conn, err := dial(ctx, "tcp", address)
 	if err != nil {
 		return failed(plainError(err))
 	}
@@ -99,6 +99,7 @@ func checkWebsite(ctx context.Context, t Thing) Result {
 	var certEnd int64
 	client := &http.Client{Transport: &http.Transport{
 		DisableKeepAlives: true,
+		DialContext:       dial,
 		TLSClientConfig: &tls.Config{
 			// Home servers often sign their own certificate, so only public names must have a real one.
 			InsecureSkipVerify: isLocal(t.Address),
@@ -121,7 +122,7 @@ func checkWebsite(ctx context.Context, t Thing) Result {
 		return failed(plainError(err))
 	}
 	defer res.Body.Close()
-	out := Result{MS: timed(start), CertEnd: certEnd}
+	out := Result{MS: timed(start), CertEnd: certEnd, Status: res.StatusCode}
 	if t.Expect == "any" {
 		out.OK = true
 		return out
@@ -130,6 +131,9 @@ func checkWebsite(ctx context.Context, t Thing) Result {
 	login := res.StatusCode == 401 || res.StatusCode == 403
 	if res.StatusCode >= 400 && !login {
 		out.Why = "It answers with error " + strconv.Itoa(res.StatusCode) + "."
+		if res.StatusCode == 404 {
+			out.Why = "The server answers, but there is no page at this address."
+		}
 		return out
 	}
 	if t.Expect != "" {
@@ -143,31 +147,14 @@ func checkWebsite(ctx context.Context, t Thing) Result {
 	return out
 }
 
-// isLocal tells if an address is inside the home or office.
-func isLocal(address string) bool {
-	u, err := url.Parse(address)
-	if err != nil {
-		return false
-	}
-	host := u.Hostname()
-	if ip := net.ParseIP(host); ip != nil {
-		return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || tailscale.Contains(ip)
-	}
-	for _, end := range []string{".lan", ".local", ".home", ".internal", ".home.arpa", ".ts.net"} {
-		if strings.HasSuffix(host, end) {
-			return true
-		}
-	}
-	return !strings.Contains(host, ".")
-}
-
-var _, tailscale, _ = net.ParseCIDR("100.64.0.0/10")
-
 // checkPing sends up to three pings and stops at the first answer.
 func checkPing(ctx context.Context, host string) Result {
-	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
-	if err != nil || len(ips) == 0 {
-		return failed("That name leads nowhere.")
+	ips, err := findIPs(ctx, host)
+	if err != nil {
+		return failed(plainError(err))
+	}
+	if ips[0].To4() == nil {
+		return failed("Porchlight can only ping addresses like 192.168.1.5.")
 	}
 	conn, to, err := openPing(ips[0])
 	if err != nil {
@@ -236,11 +223,8 @@ func checkDNS(ctx context.Context, server string) Result {
 	if _, _, err := net.SplitHostPort(server); err != nil {
 		server = net.JoinHostPort(server, "53")
 	}
-	resolver := &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, server)
-	}}
 	start := time.Now()
-	_, err := resolver.LookupIP(ctx, "ip4", "cloudflare.com.")
+	_, err := askDNS(server).LookupIP(ctx, "ip4", "cloudflare.com.")
 	if err != nil {
 		var dns *net.DNSError
 		if errors.As(err, &dns) && dns.IsNotFound {
@@ -268,8 +252,12 @@ func plainError(err error) string {
 	var dns *net.DNSError
 	var cert *tls.CertificateVerificationError
 	switch {
+	case errors.Is(err, errBlocked):
+		return "Your DNS server blocks that name, like Pi-hole does."
+	case noSuchName(err):
+		return "That name does not exist. Check the spelling."
 	case errors.As(err, &dns):
-		return "That name leads nowhere."
+		return "Your DNS server does not answer, so nobody can find that name."
 	case errors.As(err, &cert):
 		return "Its security certificate is not valid."
 	case errors.Is(err, syscall.ECONNREFUSED):

@@ -223,6 +223,10 @@ func (s *Settings) check() error {
 		if err := t.check(); err != nil {
 			return err
 		}
+		// Without this, every website would send its own message when the internet is down.
+		if t.Kind == KindInternet {
+			t.OkayOff = false
+		}
 	}
 	for i := range s.Things {
 		t := &s.Things[i]

@@ -20,7 +20,7 @@ import (
 var webFiles embed.FS
 
 // anyCert is only for looking at local pages, never for sending a secret.
-var anyCert = &http.Client{Timeout: checkTimeout, Transport: &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+var anyCert = &http.Client{Timeout: checkTimeout, Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
 
 // problemFor is an error the page can show as it is.
 type problemFor struct {
@@ -190,7 +190,7 @@ func (a *App) routes() http.Handler {
 		a.mu.Unlock()
 		return out, nil
 	})
-	private("POST /api/find", a.find)
+	private("POST /api/look", a.look)
 	private("POST /api/no", a.noThanks)
 	private("POST /api/proxmox", a.connectProxmox)
 	private("GET /api/proxmox", a.listProxmox)
@@ -272,23 +272,28 @@ func read(r *http.Request, into any) error {
 // webPages gives the files of the page. Every address without a file is the page itself.
 func webPages() http.HandlerFunc {
 	files, _ := fs.Sub(webFiles, "web")
-	server := http.FileServerFS(files)
 	index, _ := fs.ReadFile(files, "index.html")
 	index = bytes.ReplaceAll(index, []byte("VERSION"), []byte(version))
 	return func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimPrefix(r.URL.Path, "/")
-		if _, err := fs.Stat(files, path); err != nil || path == "" || path == "index.html" {
+		// Files are asked with the version in front, so an update never mixes old and new ones.
+		path, exact := strings.CutPrefix(path, version+"/")
+		_, err := fs.Stat(files, path)
+		if err != nil && (strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".css")) {
+			http.NotFound(w, r) // a file of an older version
+			return
+		}
+		if err != nil || path == "" || path == "index.html" {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Write(index)
 			return
 		}
-		if strings.HasSuffix(path, ".woff2") {
+		if exact {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
-			w.Header().Set("ETag", `"`+version+`"`)
 		}
-		server.ServeHTTP(w, r)
+		http.ServeFileFS(w, r, files, path)
 	}
 }

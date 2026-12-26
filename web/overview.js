@@ -1,7 +1,11 @@
-import { h, mark, chevron, ask, percent, ms, span, quietButton, fromProxmox, STATUS } from './ui.js';
+import { h, icon, mark, chevron, ask, percent, ms, span, quietButton, fromProxmox, STATUS } from './ui.js';
 
 export function overviewPage(app) {
   const el = h('div');
+  const top = h('div');
+  const lists = h('div');
+  const bar = h('div');
+  el.append(top, bar, lists);
   let last = '';
   const paint = () => {
     const s = app.state;
@@ -9,7 +13,13 @@ export function overviewPage(app) {
     const now = JSON.stringify([s.things, s.problems, s.telegram, s.links, s.fresh, app.lost]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
-      el.replaceChildren(...build(app));
+      const [first, rest] = build(app);
+      top.replaceChildren(...first);
+      lists.replaceChildren(...rest);
+      filterBar(app, bar, () => {
+        last = '';
+        paint();
+      });
     }
     subtitle();
   };
@@ -45,12 +55,67 @@ function headline(s) {
   return s.problems.length === 1 ? s.problems[0] : down.length === 1 ? down[0] : null;
 }
 
+// What you filter stays while you look at other pages.
+const search = { show: 'all', text: '' };
+const FEW = 6;
+const isLong = (s) => s.things.length > FEW;
+const inTrouble = (s, t) =>
+  ['down', 'trying', 'unknown'].includes(t.status) || s.problems.some((p) => p.thing === t.id);
+
+function fits(s, t) {
+  const words = (t.name + ' ' + (t.about || '')).toLowerCase();
+  if (search.text && !words.includes(search.text.toLowerCase())) return false;
+  return { all: true, trouble: inTrouble(s, t), servers: t.server, apps: !t.server }[search.show];
+}
+
+// The bar is drawn once and then only changed, so the search box keeps what you type.
+function filterBar(app, bar, changed) {
+  const s = app.state;
+  bar.hidden = !isLong(s);
+  if (bar.hidden) return;
+  if (!bar.firstChild) {
+    const names = { all: 'All', trouble: 'Problems', servers: 'Servers', apps: 'Apps' };
+    const chips = Object.entries(names).map(([id, name]) =>
+      h(
+        'button',
+        {
+          class: 'chip',
+          'data-show': id,
+          onclick: () => {
+            search.show = id;
+            changed();
+          },
+        },
+        name,
+      ),
+    );
+    const field = h('input', {
+      class: 'field',
+      type: 'search',
+      'aria-label': 'Search by name',
+      placeholder: 'Search',
+      value: search.text,
+      oninput: () => {
+        search.text = field.value.trim();
+        changed();
+      },
+    });
+    bar.append(h('div', { class: 'filter' }, chips, h('label', { class: 'search' }, icon('search', 20), field)));
+  }
+  const count = s.things.filter((t) => inTrouble(s, t)).length;
+  for (const chip of bar.querySelectorAll('.chip')) {
+    chip.setAttribute('aria-pressed', String(chip.dataset.show === search.show));
+    if (chip.dataset.show === 'trouble') chip.textContent = 'Problems' + (count ? ` (${count})` : '');
+  }
+}
+
 function build(app) {
   const s = app.state;
-  const seen = s.things.filter((t) => !t.hidden || t.status === 'down');
+  const all = s.things.filter((t) => !t.hidden || t.status === 'down');
+  const seen = isLong(s) ? all.filter((t) => fits(s, t)) : all;
   const servers = seen.filter((t) => t.server);
   const sites = seen.filter((t) => !t.server);
-  const away = s.things.length - seen.length;
+  const away = s.things.length - all.length;
   const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
   const only = s.things.length === 1;
   let title = 'Everything is working';
@@ -58,7 +123,7 @@ function build(app) {
   else if (headline(s)) title = headline(s).title;
   else if (s.problems.length) title = s.problems.length + ' things need you';
   else if (s.checked <= 0) title = 'Having a first look';
-  return [
+  const first = [
     h(
       'div',
       { class: 'hero' },
@@ -74,6 +139,8 @@ function build(app) {
     notice(s),
     freshGuests(app),
     links(app),
+  ];
+  const rest = [
     servers.length > 0 && [
       h('h2', { class: 'section', style: 'margin-top: 0' }, 'Servers'),
       h(
@@ -112,6 +179,8 @@ function build(app) {
         ),
         h('a', { class: 'button main', href: '/add' }, 'Add something'),
       ),
+    !seen.length &&
+      h('p', { class: 'card soft' }, search.text ? `Nothing is called “${search.text}”.` : 'Nothing here.'),
     away > 0 &&
       h(
         'p',
@@ -119,9 +188,8 @@ function build(app) {
         away + ' hidden. ',
         h('a', { href: '/settings/overview' }, 'Show or move things'),
       ),
-  ]
-    .flat()
-    .filter(Boolean);
+  ];
+  return [first.flat().filter(Boolean), rest.flat().filter(Boolean)];
 }
 
 function notice(s) {

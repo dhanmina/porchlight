@@ -24,6 +24,15 @@ import {
 import { draw, timeAt, secondsAt, missing } from './chart.js';
 import { saver, choice, tall, select, toggle, number, AFTER, wordFor } from './rows.js';
 
+// Hour moves while you look, so it is the first one. Your own choice stays on this device.
+function remembered() {
+  try {
+    return localStorage.getItem('range') === 'day' ? 'day' : 'hour';
+  } catch {
+    return 'hour';
+  }
+}
+
 export function thingPage(app, id, more) {
   const el = h('div');
   const page = { el, title: '' };
@@ -31,7 +40,7 @@ export function thingPage(app, id, more) {
   let data = null;
   let failed = '';
   let left = false;
-  let range = 'day';
+  let range = remembered();
   let turn = 0;
   const find = () => app.state.things.find((t) => t.id === id);
 
@@ -102,6 +111,9 @@ export function thingPage(app, id, more) {
     if (!data || !t) return;
     const pick = (next) => {
       range = next;
+      try {
+        localStorage.setItem('range', next);
+      } catch {}
       load();
     };
     const typing = graphs.contains(document.activeElement);
@@ -400,11 +412,12 @@ function settingsPanel(app, id, panel, saving) {
             },
           ),
         }),
-      choice({
-        name: 'Okay to be off',
-        help: 'Never tell me when this is down',
-        field: toggle('Okay to be off', !!t.okayOff, (v, f) => save({ okayOff: v }, f)),
-      }),
+      t.kind !== 'internet' &&
+        choice({
+          name: 'Okay to be off',
+          help: 'Never tell me when this is down',
+          field: toggle('Okay to be off', !!t.okayOff, (v, f) => save({ okayOff: v }, f)),
+        }),
       choice({
         name: 'Show on Overview',
         field: toggle('Show on Overview', !t.hidden, (v, f) => save({ hidden: !v }, f)),
@@ -419,7 +432,7 @@ function settingsPanel(app, id, panel, saving) {
         ),
       }),
       tall({ name: 'Name', field: text('name') }),
-      tall({ name: 'What it is for', field: text('about') }),
+      tall({ name: 'Note', help: 'If you want, a few words under the name', field: text('about') }),
       ADDRESS[t.kind] && tall({ name: ADDRESS[t.kind], field: text('address') }),
       t.kind === 'website' && [
         choice({
