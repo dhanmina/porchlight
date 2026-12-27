@@ -46,6 +46,8 @@ export function overviewPage(app) {
       s.unsaved,
       s.lately,
       s.settings,
+      s.settings.holdUntil > s.now, // messages start again
+      s.before,
       app.lost,
     ]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {

@@ -170,6 +170,7 @@ func (a *App) remove(id string) error {
 		if _, there := a.container(gone.Address); there && gone.Kind == model.KindContainer && !slices.Contains(s.Docker.Left, gone.Address) {
 			s.Docker.Left = append(s.Docker.Left, gone.Address) // or it comes back by itself
 		}
+		s.Docker.Missing = slices.DeleteFunc(s.Docker.Missing, func(name string) bool { return gone.Kind == model.KindContainer && name == gone.Address })
 		for i := range s.Things {
 			if s.Things[i].RunsOn == id {
 				s.Things[i].RunsOn = gone.RunsOn
@@ -299,7 +300,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		keep := model.CopyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
-		s.Form, s.Docker, s.Found, s.SavedAt, s.Restored = keep.Form, keep.Docker, keep.Found, keep.SavedAt, keep.Restored
+		s.Form, s.Docker, s.Found, s.SavedAt, s.Restored, s.HoldUntil = keep.Form, keep.Docker, keep.Found, keep.SavedAt, keep.Restored, keep.HoldUntil
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
@@ -337,7 +338,7 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 			s.Found = nil
 		}
 		if in.Restored {
-			s.Restored = nil
+			s.Restored, s.HoldUntil = nil, 0
 		}
 		if in.Guest != "" && !slices.Contains(s.Seen, in.Guest) {
 			s.Seen = append(s.Seen, in.Guest)

@@ -1,6 +1,7 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
-import { ask, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
-import { aboutBackup } from './backup.js';
+import { ask, clock, counted, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
+import { aboutBackup, dayAndTime, undoRestore } from './backup.js';
+import { awayOf } from './containers.js';
 import { WAYS, broken, connected, openWay } from './messages.js';
 
 // A pause without an end is easy to forget, so it stays on the page.
@@ -71,10 +72,23 @@ export function unsaved(app) {
   );
 }
 
-// After a restore, so nobody has to wonder if it worked.
+// After a restore, so nobody has to wonder if it worked. Messages wait until the owner looked.
 export function cameBack(app) {
-  const back = app.state.settings.restored;
+  const s = app.state;
+  const back = s.settings.restored;
   if (!back) return null;
+  const okay = (word) =>
+    h('button', { class: 'button', onclick: press(app, () => ask('POST', 'no', { restored: true })) }, word);
+  if (back.undone) {
+    return h(
+      'div',
+      { class: 'card notice', role: 'status' },
+      h('span', {}, h('b', { class: 'strong' }, `Everything is like on ${dayAndTime(back.at)} again.`)),
+      okay('Okay'),
+    );
+  }
+  const waits = connected(s).length > 0 && s.settings.holdUntil > s.now;
+  const away = awayOf(s).length;
   return h(
     'div',
     { class: 'card notice', role: 'status' },
@@ -82,9 +96,18 @@ export function cameBack(app) {
       'span',
       {},
       h('b', { class: 'strong' }, 'Everything is back. '),
-      h('span', { class: 'soft' }, `From the backup of ${aboutBackup(back)}.`),
+      h('span', { class: 'soft' }, `From the backup of ${aboutBackup(back)}. `),
+      away > 0 && h('a', { href: '/containers' }, `${counted(away, 'container is', 'containers are')} not here yet`),
+      away > 0 && h('span', { class: 'soft' }, '. '),
+      waits &&
+        h('span', { class: 'soft' }, `Messages wait until ${clock(s.settings.holdUntil)}, so you can look first.`),
     ),
-    h('button', { class: 'button', onclick: press(app, () => ask('POST', 'no', { restored: true })) }, 'Okay'),
+    h(
+      'span',
+      { class: 'buttons' },
+      okay(waits ? 'Looks right' : 'Okay'),
+      s.before && h('button', { class: 'button plain', onclick: press(app, () => undoRestore(s.before)) }, 'Undo'),
+    ),
   );
 }
 

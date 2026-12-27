@@ -157,6 +157,9 @@ pre {
 .warn {
   color: var(--warn);
 }
+.whole {
+  white-space: nowrap;
+}
 .strong {
   font-weight: 600;
 }

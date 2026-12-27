@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/check"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
@@ -49,6 +50,8 @@ type App struct {
 	link      backupLink    // a download that waits
 	waiting   waiting       // a checked backup that waits for a yes
 	restoring sync.Mutex    // one backup at a time
+	replacing bool          // everything here goes away in a moment
+	before    *backup.Kept  // what was here before the last restore
 	news      chan struct{} // Docker said something
 	around    chan struct{} // a new Porchlight has to look around
 	learn     chan struct{} // Proxmox may know something new
@@ -123,6 +126,7 @@ func newApp(dir string) (*App, error) {
 			a.reports[t.ID] = Report{At: time.Now(), Waiting: true}
 		}
 	}
+	a.before = backup.Before(dir)
 	if copies := store.ListCopies(dir); len(copies) > 0 {
 		a.copied = copies[len(copies)-1]
 	}
@@ -420,6 +424,7 @@ func (a *App) nightly(ctx context.Context) {
 				log.Println("could not make the history smaller:", err)
 			}
 		}
+		a.dropBefore(now)
 		if due {
 			if err := a.store.Copy(now); err != nil {
 				log.Println("could not make the nightly copy:", err)

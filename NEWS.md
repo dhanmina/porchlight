@@ -2,6 +2,11 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.14.2
+- Undo a restore: Porchlight keeps what you had for 7 days, in Settings, Password and backup.
+- Move to a new server in your own time: Containers that are not there yet keep their history.
+- Look first after a restore: Messages wait for you, or for one hour.
+
 ## v1.14.1
 - Know that a restore worked: Your Overview says that everything is back, and from which backup.
 - See what is in a backup before it replaces anything: Porchlight checks the file and its password first.

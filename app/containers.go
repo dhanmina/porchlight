@@ -94,6 +94,7 @@ func (a *App) followDocker(now time.Time) {
 		_, there := a.container(name)
 		return there == (watched[name] != "")
 	})
+	a.welcomeBack()
 	long := func(name string) bool {
 		if a.docker.since[name].IsZero() {
 			a.docker.since[name] = now
@@ -107,7 +108,7 @@ func (a *App) followDocker(now time.Time) {
 		}
 	}
 	for name, id := range watched {
-		if _, there := a.container(name); !there && long(name) {
+		if _, there := a.container(name); !there && !slices.Contains(a.settings.Docker.Missing, name) && long(name) {
 			if err := a.remove(id); err != nil {
 				log.Println("could not forget a container:", err)
 			}
@@ -118,6 +119,30 @@ func (a *App) followDocker(now time.Time) {
 			log.Println("could not add new containers:", err)
 		}
 	}
+}
+
+// welcomeBack takes the containers that are here now off the list of missing ones.
+func (a *App) welcomeBack() {
+	here := func(name string) bool { _, there := a.container(name); return there }
+	if !slices.ContainsFunc(a.settings.Docker.Missing, here) {
+		return
+	}
+	if err := a.change(func(s *model.Settings) error {
+		s.Docker.Missing = slices.DeleteFunc(s.Docker.Missing, here)
+		return nil
+	}); err != nil {
+		log.Println("could not remember which containers are here:", err)
+	}
+}
+
+// isAway tells if a container of a backup is not on this server yet. Only Docker can say
+// that: while it is silent nobody knows, and then nothing may stay quiet because of it.
+func (a *App) isAway(t model.Thing, now time.Time) bool {
+	if t.Kind != model.KindContainer || !slices.Contains(a.settings.Docker.Missing, t.Address) || a.docker.At.IsZero() || now.Sub(a.docker.At) > newsLasts {
+		return false
+	}
+	_, there := a.container(t.Address)
+	return !there
 }
 
 // watchContainers adds things for these containers. Apps that we already watch and that run in
@@ -216,6 +241,8 @@ func (a *App) addContainers(results map[string]check.Result, now time.Time) {
 			r.Unknown, r.Why = true, "Waiting for Docker."
 		case now.Sub(a.docker.At) > newsLasts:
 			r.Unknown, r.Why = true, "The helper of Porchlight does not say anything about it."
+		case a.isAway(t, now):
+			r.Unknown, r.Why = true, "It is not on this server yet."
 		case !there:
 			r.Unknown, r.Why = true, "Docker does not have it right now."
 		case c.Ends >= manyStarts:
@@ -229,6 +256,26 @@ func (a *App) addContainers(results map[string]check.Result, now time.Time) {
 		}
 		results[t.ID] = r
 	}
+	// An app cannot work before its container is here.
+	for _, t := range a.settings.Things {
+		r, ok := results[t.ID]
+		if !ok || r.OK || r.Unknown {
+			continue
+		}
+		if parent, ok := a.waitsFor(t.ID, now); ok {
+			results[t.ID] = check.Result{Unknown: true, Why: "It waits for " + parent.Name + ", which is not on this server yet."}
+		}
+	}
+}
+
+// waitsFor finds the container that has to come first.
+func (a *App) waitsFor(id string, now time.Time) (model.Thing, bool) {
+	for _, one := range a.settings.Parents(id) {
+		if parent, _ := a.settings.Thing(one); a.isAway(parent, now) {
+			return parent, true
+		}
+	}
+	return model.Thing{}, false
 }
 
 func whyStopped(c model.Container) string {

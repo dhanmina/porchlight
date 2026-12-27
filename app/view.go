@@ -44,12 +44,15 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 	st := a.state(t.ID)
 	v := ThingView{Thing: t, Server: t.IsServer(), Host: t.IsHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, How: st.How, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
 	v.PausedBy = a.pausedBy(t.ID, now)
+	_, waits := a.waitsFor(t.ID, now)
 	switch {
 	case v.PausedBy != "":
 		v.Status = "paused"
 		v.PausedTill = a.settings.Paused[strings.TrimPrefix(v.PausedBy, "all")]
 	case t.OkayOff && !st.FirstFail.IsZero():
 		v.Status = "off"
+	case a.isAway(t, now), st.Unknown && waits:
+		v.Status = "away"
 	case st.Unknown:
 		v.Status = "unknown"
 	case !st.Known:
@@ -151,7 +154,7 @@ func (a *App) view() (any, error) {
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
 		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(),
 	}, nil
 }
 

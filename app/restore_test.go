@@ -15,9 +15,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/model"
+	"github.com/dhanmina/porchlight/store"
 )
 
 func (b *browser) restore(password string, file []byte, want int) string {
@@ -187,4 +189,159 @@ func weakHash(password string) string {
 	salt := make([]byte, 16)
 	key, _ := pbkdf2.Key(sha256.New, password, salt, hashRepeats, 32)
 	return fmt.Sprintf("%d$%s$%s", hashRepeats, hex.EncodeToString(salt), hex.EncodeToString(key))
+}
+
+// useIt puts a backup in, and starts Porchlight again like a real one.
+func useIt(t *testing.T, a *App, b *browser, call func()) *App {
+	t.Helper()
+	call()
+	select {
+	case <-a.restart:
+	default:
+		t.Fatal("it does not start again")
+	}
+	a.store.Close()
+	if ok, err := backup.Take(a.files.Dir); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	next, err := newApp(a.files.Dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { next.store.Close() })
+	now := openBrowser(t, next)
+	now.http.Jar.SetCookies(mustURL(now.base), b.http.Jar.Cookies(mustURL(b.base)))
+	*b = *now
+	return next
+}
+
+func (b *browser) useFile(password, file string) {
+	b.t.Helper()
+	var found struct{ ID string }
+	json.Unmarshal([]byte(b.restore(password, []byte(file), 200)), &found)
+	b.call("POST", "/api/restore/use", map[string]string{"id": found.ID}, 200)
+}
+
+func TestUndoARestore(t *testing.T) {
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	_, file := b.backup("long enough")
+	b.call("POST", "/api/restore/undo", nil, 400) // there is nothing yet
+	b.call("DELETE", "/api/things/site", nil, 200)
+	b.call("POST", "/api/password", map[string]string{"old": "long enough", "new": "another mango tree"}, 200)
+	h.app.store.AddNote("media", "only before", time.Now())
+	h.app.secrets.UpdateKey = "helper"
+
+	app := useIt(t, h.app, b, func() { b.useFile("long enough", file) })
+	if _, ok := app.settings.Thing("site"); !ok || app.before == nil || app.before.Undone || !app.holds(time.Now()) {
+		t.Fatal("not restored", app.before, app.settings.HoldUntil)
+	}
+	// Nobody else may do it, and not in the middle of an update.
+	openBrowser(t, app).call("POST", "/api/restore/undo", nil, 401)
+	app.secrets.Updating = &model.Updating{Version: "v9"}
+	if text := b.call("POST", "/api/restore/undo", nil, 400); !strings.Contains(text, "updating") {
+		t.Fatal(text)
+	}
+	app.secrets.Updating = nil
+
+	app = useIt(t, app, b, func() { b.call("POST", "/api/restore/undo", nil, 200) })
+	if _, ok := app.settings.Thing("site"); ok || !app.before.Undone || app.holds(time.Now()) || !app.settings.Restored.Undone || app.secrets.UpdateKey != "helper" {
+		t.Fatal("not undone")
+	}
+	if notes, _ := app.store.Notes("media"); len(notes) == 0 {
+		t.Fatal("the history is gone")
+	}
+	b.call("GET", "/api/state", nil, 200)
+	openBrowser(t, app).call("POST", "/api/login", map[string]string{"password": "another mango tree"}, 200)
+
+	app = useIt(t, app, b, func() { b.call("POST", "/api/restore/undo", nil, 200) })
+	if _, ok := app.settings.Thing("site"); !ok || app.before.Undone {
+		t.Fatal("the undo cannot be taken back")
+	}
+	openBrowser(t, app).call("POST", "/api/login", map[string]string{"password": "long enough"}, 200)
+
+	app.dropBefore(time.Now().Add(6 * 24 * time.Hour))
+	if app.before == nil {
+		t.Fatal("too early")
+	}
+	app.dropBefore(time.Now().Add(8 * 24 * time.Hour))
+	if _, err := os.Stat(filepath.Join(app.files.Dir, backup.BeforeFolder)); err == nil || app.before != nil {
+		t.Fatal("it stays forever")
+	}
+}
+
+func TestOldProblemsEndWithTheBackup(t *testing.T) {
+	h := newHouse(t)
+	h.now = time.Now().Add(-14 * 24 * time.Hour)
+	h.fail["site"] = true
+	h.pass(5 * time.Minute)
+	h.want(1, "example.com")
+	h.app.store.Close()
+	if err := store.Settle(h.dir, h.now); err != nil {
+		t.Fatal(err)
+	}
+	saved := h.now
+	h.now = time.Now()
+	h.start()
+	h.fail["site"] = false
+	h.pass(5 * time.Minute)
+	h.want(1) // the old message stays as it is
+	out, _ := h.app.store.Outages("site", saved.Add(-time.Hour))
+	if len(out) != 1 || out[0].End == nil || *out[0].End > saved.Unix() {
+		t.Fatalf("%+v", out)
+	}
+	h.fail["site"] = true
+	h.pass(5 * time.Minute)
+	h.want(2, "example.com")
+}
+
+func TestMessagesWaitAfterARestore(t *testing.T) {
+	h := newHouse(t)
+	h.app.settings.HoldUntil = h.now.Add(time.Hour).Unix()
+	h.app.files.SaveSettings(h.app.settings)
+	h.fail["site"] = true
+	h.pass(10 * time.Minute)
+	h.fail["site"] = false
+	h.fail["media"] = true
+	h.pass(10 * time.Minute)
+	h.app.store.Close()
+	h.start() // the hour does not begin again
+	h.pass(35 * time.Minute)
+	h.want(0)
+	h.pass(10 * time.Minute)
+	h.want(1, "media")
+}
+
+func TestLooksRight(t *testing.T) {
+	h := newHouse(t)
+	h.app.settings.HoldUntil, h.app.settings.Restored = h.now.Add(time.Hour).Unix(), &model.Restored{}
+	h.fail["site"] = true
+	h.pass(5 * time.Minute)
+	h.want(0)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	b.call("PATCH", "/api/settings", map[string]any{"often": 60}, 200)
+	if h.app.settings.HoldUntil == 0 {
+		t.Fatal("another setting ends the wait")
+	}
+	b.call("POST", "/api/no", map[string]bool{"restored": true}, 200)
+	h.pass(time.Minute)
+	h.want(1, "example.com")
+}
+
+func TestNoRestoreDuringAnUpdate(t *testing.T) {
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	_, file := b.backup("long enough")
+	var found struct{ ID string }
+	json.Unmarshal([]byte(b.restore("long enough", []byte(file), 200)), &found)
+	h.app.secrets.Updating = &model.Updating{Version: "v9"}
+	b.call("POST", "/api/restore/use", map[string]string{"id": found.ID}, 400)
+	h.app.secrets.Updating = nil
+	b.call("POST", "/api/restore/use", map[string]string{"id": found.ID}, 200)
+	if h.app.orderUpdate(true, time.Now()) == nil {
+		t.Fatal("an update starts while a backup is put in")
+	}
 }

@@ -98,7 +98,7 @@ func TestTakeAfterAPowerCut(t *testing.T) {
 	put("settings.json", "new")
 	put("restored/secrets.json", "new")
 	put("restored/history.db", "new")
-	if err := Ready(data); err != nil {
+	if err := Ready(data, nil); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := Take(data); !ok || err != nil {
@@ -117,6 +117,72 @@ func TestTakeAfterAPowerCut(t *testing.T) {
 	for _, name := range Files {
 		if text, _ := os.ReadFile(filepath.Join(data, name)); string(text) != "new" {
 			t.Fatal(name, string(text))
+		}
+	}
+}
+
+// Every step of Take is one rename, so a power cut can only be between two of them.
+func TestUndoAfterAPowerCut(t *testing.T) {
+	ends := []string{"", ".spare", "-wal", "-shm"}
+	steps := len(Files)*(len(ends)+1) + 1
+	for cut := range steps + 1 {
+		data := t.TempDir()
+		for _, name := range Files {
+			os.MkdirAll(filepath.Join(data, Folder), 0o700)
+			os.WriteFile(filepath.Join(data, Folder, name), []byte("new"), 0o600)
+			for _, end := range ends {
+				os.WriteFile(filepath.Join(data, name+end), []byte("old"), 0o600)
+			}
+		}
+		if err := Ready(data, &Kept{At: 5}); err != nil {
+			t.Fatal(err)
+		}
+		os.Mkdir(filepath.Join(data, BeforeFolder), 0o700)
+		n := 0
+		move := func(from, to string) {
+			if n++; n <= cut {
+				if err := os.Rename(filepath.Join(data, from), filepath.Join(data, to)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		for _, name := range Files {
+			for _, end := range ends {
+				move(name+end, BeforeFolder+"/"+name+end)
+			}
+			move(Folder+"/"+name, name)
+		}
+		move(Folder+"/"+keptName, BeforeFolder+"/"+beforeName)
+		if ok, err := Take(data); !ok || err != nil {
+			t.Fatal(cut, ok, err)
+		}
+		look := func(where, name, want string) {
+			if text, _ := os.ReadFile(filepath.Join(data, where, name)); string(text) != want {
+				t.Fatalf("cut %d: %s/%s is %q, want %q", cut, where, name, text, want)
+			}
+		}
+		for _, name := range Files {
+			look("", name, "new")
+			look(BeforeFolder, name+"-wal", "old")
+			look(BeforeFolder, name, "old")
+			look("", name+"-wal", "")
+		}
+		if kept := Before(data); kept == nil || kept.At != 5 {
+			t.Fatal(cut, kept)
+		}
+		// And back again.
+		if err := Undo(data, Kept{At: 6, Undone: true}); err != nil {
+			t.Fatal(err)
+		}
+		if ok, err := Take(data); !ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		for _, name := range Files {
+			look("", name, "old")
+			look(BeforeFolder, name, "new")
+		}
+		if kept := Before(data); kept == nil || !kept.Undone {
+			t.Fatal(kept)
 		}
 	}
 }

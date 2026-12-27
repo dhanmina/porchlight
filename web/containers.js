@@ -4,10 +4,20 @@ import { backLink } from './nav.js';
 import { choice, toggle } from './rows.js';
 
 export const containersOf = (s) => s.things.filter((t) => t.kind === 'container');
+// They came back from a backup, but Docker does not have them on this server yet.
+export const awayOf = (s) => containersOf(s).filter((t) => t.status === 'away');
 export const isBroken = (t) => t.status === 'down' || t.status === 'trying';
 
 // "12 are running", or "11 of 12 are running". What is okay to be off does not count as missing.
-export function countWords(list) {
+export function countWords(all) {
+  const away = all.filter((t) => t.status === 'away').length;
+  const here = all.filter((t) => t.status !== 'away');
+  if (!away) return runningWords(here);
+  const words = `${away} not here yet`;
+  return here.length ? `${runningWords(here).replace(/ (is|are) running/, ' running')}, ${words}` : words;
+}
+
+function runningWords(list) {
   const on = list.filter((t) => t.status === 'working' || t.status === 'paused').length;
   const all = list.filter((t) => t.status !== 'off').length;
   if (list.every((t) => t.status === 'unknown' || t.status === 'new')) return 'Asking Docker';
@@ -138,6 +148,50 @@ export function containersPage(app, first) {
     foundApps(),
   ];
 
+  // After a restore, the ones that this server does not have yet.
+  const waiting = () => {
+    const list = awayOf(app.state);
+    if (!list.length) return null;
+    const forget = async (things) => {
+      const title = things.length === 1 ? `Forget ${things[0].name}?` : `Forget these ${things.length}?`;
+      if (!(await sure(title, `${things.length === 1 ? 'Its' : 'Their'} history goes too.`, 'Forget'))) return;
+      await run(async () => {
+        for (const t of things) await ask('DELETE', 'things/' + t.id);
+      });
+    };
+    return [
+      h('h2', { class: 'section' }, 'Not here yet'),
+      h('p', { class: 'soft intro' }, 'They are in your backup. When one starts on this server, it goes on by itself.'),
+      h(
+        'div',
+        { class: 'card rows' },
+        list.map((t) =>
+          h(
+            'div',
+            { class: 'choice' },
+            h(
+              'span',
+              { class: 'words' },
+              h('span', { class: 'strong' }, t.name),
+              h('small', {}, 'Its history is kept'),
+            ),
+            h(
+              'button',
+              { class: 'button', type: 'button', 'aria-label': 'Forget ' + t.name, onclick: () => forget([t]) },
+              'Forget',
+            ),
+          ),
+        ),
+        list.length > 1 &&
+          h(
+            'div',
+            { class: 'choice' },
+            h('button', { class: 'link bad', type: 'button', onclick: () => forget(list) }, 'Forget all'),
+          ),
+      ),
+    ];
+  };
+
   // Right after the install, the apps are here too, because this is where "Change" goes.
   const foundApps = () => {
     if (!apps?.length) return null;
@@ -205,7 +259,7 @@ export function containersPage(app, first) {
       );
     } else if (!data.ready) {
       body.replaceChildren(h('p', { class: 'soft', role: 'status' }, 'Asking Docker what it has.'));
-    } else if (!data.list.length) {
+    } else if (!data.list.length && !awayOf(s).length) {
       body.replaceChildren(
         ...[
           h(
@@ -221,7 +275,9 @@ export function containersPage(app, first) {
           .filter(Boolean),
       );
     } else {
-      body.replaceChildren(...[server(), on() ? manage() : choose()].flat(2).filter(Boolean));
+      body.replaceChildren(
+        ...[server(), on() ? (data.list.length ? manage() : null) : choose(), waiting()].flat(2).filter(Boolean),
+      );
     }
   };
 
@@ -271,12 +327,13 @@ export function containerRows(s, broken) {
   const list = containersOf(s).filter((t) => !t.hidden || isBroken(t));
   if (!list.length) return [];
   const bad = list.some(isBroken);
+  const none = list.every((t) => t.status === 'away');
   return [
     h(
       'a',
       { class: 'row site', href: '/containers' },
-      h('span', { class: 'strong' }, 'Containers'),
-      h('span', { class: 'status ' + (bad ? 'warn' : 'good') }, countWords(list)),
+      h('span', { class: 'strong whole' }, 'Containers'),
+      h('span', { class: 'status ' + (bad ? 'warn' : none ? 'soft' : 'good') }, countWords(list)),
       h('span', { hidden: true }),
       h('span', { class: 'wide' }),
       chevron(),

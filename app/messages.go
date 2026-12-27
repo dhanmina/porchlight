@@ -90,7 +90,12 @@ func (a *App) messenger(ctx context.Context) {
 			a.checkWays(ctx)
 		}
 		a.sendAll(ctx, time.Now())
-		a.tellUpdate(ctx)
+		a.mu.Lock()
+		holds := a.holds(time.Now())
+		a.mu.Unlock()
+		if !holds {
+			a.tellUpdate(ctx)
+		}
 		a.finishNote(ctx, time.Now())
 		a.updateAtNight(time.Now())
 		a.lostUpdate(ctx, time.Now())
@@ -102,6 +107,9 @@ func (a *App) messenger(ctx context.Context) {
 		}
 	}
 }
+
+// holds tells if messages wait, because the owner looks around after a restore.
+func (a *App) holds(now time.Time) bool { return now.Unix() < a.settings.HoldUntil }
 
 // nextSend is sooner when a way asked for a short break.
 func (a *App) nextSend(now time.Time) time.Duration {
@@ -153,7 +161,7 @@ func (a *App) sendWay(ctx context.Context, name string, problems []*model.Proble
 		text := words.HTML() // only to see if it changed
 		ended := p.End != 0
 		silent := a.settings.IsSilent(p.Thing, now)
-		quiet := a.pausedBy(p.Thing, now) != ""
+		quiet := a.pausedBy(p.Thing, now) != "" || a.holds(now)
 		late := ended && now.Unix()-p.End > tooLate
 		remind := a.remindDue(p, old, now)
 		// An email cannot change, so there is only one more, when it is over.

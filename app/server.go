@@ -226,6 +226,7 @@ func (a *App) routes() http.Handler {
 	private("POST /api/backup", a.askBackup(wrong))
 	private("GET /api/backup/{id}", a.sendBackup)
 	open("POST /api/restore/use", a.useBackup) // these two ask who you are by themselves
+	private("POST /api/restore/undo", a.undoRestore)
 	mux.HandleFunc("POST /api/restore", limited(mostUpload, a.restore(wrong)))
 	private("POST /api/try", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t model.Thing

@@ -3,12 +3,11 @@ import { ask, clock, h, mark, sure } from './ui.js';
 
 // "December 27, 10:58 PM, with 14 servers and websites"
 export function aboutBackup({ at, things, containers }) {
-  const day = new Date(at * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' });
   const parts = [
     things > 0 && `${things} ${things === 1 ? 'server or website' : 'servers and websites'}`,
     containers > 0 && `${containers} ${containers === 1 ? 'container' : 'containers'}`,
   ].filter(Boolean);
-  return `${day}, ${clock(at)}` + (parts.length ? ', with ' + parts.join(', and ') : '');
+  return dayAndTime(at) + (parts.length ? ', with ' + parts.join(', and ') : '');
 }
 
 // The browser downloads it like any other file, so big ones work too.
@@ -149,6 +148,19 @@ export function restoreForm(isNew) {
     wrong,
     h('div', {}, button),
   );
+}
+
+// "December 27, 11:20 PM"
+export const dayAndTime = (at) =>
+  `${new Date(at * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' })}, ${clock(at)}`;
+
+// What was here before a restore and the backup change places, so this can be taken back too.
+export async function undoRestore({ at, undone }) {
+  const [title, yes] = undone ? ['Use the backup again?', 'Use it'] : ['Undo the restore?', 'Undo'];
+  const text = `Everything is like on ${dayAndTime(at)} again, also your password from then. You can take this back for 7 days.`;
+  if (!(await sure(title, text, yes, 'main'))) return;
+  await ask('POST', 'restore/undo');
+  waitForStart();
 }
 
 // Porchlight starts again with the old data, and this device is signed in already.

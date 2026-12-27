@@ -82,6 +82,9 @@ func (a *App) updateNow(w http.ResponseWriter, r *http.Request) (any, error) {
 
 // orderUpdate writes down what the helper has to do. The caller holds the lock.
 func (a *App) orderUpdate(auto bool, now time.Time) error {
+	if a.replacing {
+		return bad("A backup is on its way. Try again in a minute.")
+	}
 	a.secrets.Updating = &model.Updating{Version: a.update.Version, From: Version, News: a.update.News, Auto: auto, At: now.Unix()}
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
 		a.secrets.Updating = nil

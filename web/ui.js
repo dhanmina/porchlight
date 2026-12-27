@@ -215,10 +215,14 @@ export const STATUS = {
   paused: ['Paused', 'soft'],
   unknown: ['Cannot tell', 'warn'],
   new: ['First check', 'soft'],
+  away: ['Not here yet', 'soft'],
 };
 
 // A container is not just down: it stopped, restarts again and again, or is not healthy.
 const HOW = { stopped: 'Stopped', loops: 'Restarts', sick: 'Not healthy' };
+// "1 is" or "3 are"
+export const counted = (n, one, more) => `${n} ${n === 1 ? one : more}`;
+
 export const statusOf = (t) =>
   t.status === 'down' && HOW[t.how]
     ? [HOW[t.how], 'bad']
@@ -226,8 +230,8 @@ export const statusOf = (t) =>
       ? ['Running', 'good fine']
       : STATUS[t.status];
 
-// A question before something that cannot be undone.
-export function sure(title, text, yes) {
+// A question before something big. Only what cannot be undone is red.
+export function sure(title, text, yes, look = 'danger') {
   return new Promise((answer) => {
     const box = h(
       'dialog',
@@ -244,7 +248,7 @@ export function sure(title, text, yes) {
         'form',
         { method: 'dialog', class: 'buttons' },
         h('button', { class: 'button', value: 'no' }, 'Cancel'),
-        h('button', { class: 'button danger', value: 'yes' }, yes),
+        h('button', { class: 'button ' + look, value: 'yes' }, yes),
       ),
     );
     document.body.append(box);

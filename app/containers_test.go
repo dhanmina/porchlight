@@ -263,3 +263,60 @@ func emptyHouse(t *testing.T) *house {
 	h.app.settings.Things = h.app.settings.Things[:1]
 	return h
 }
+
+func TestContainersThatAreNotHereYet(t *testing.T) {
+	h, tell := dockerHome(t, box("web", "running"), box("db", "running"))
+	tell(6*time.Minute, box("web", "running"), box("db", "running"))
+	ids := h.app.watchedContainers()
+	h.app.settings.Things = append(h.app.settings.Things, model.Thing{ID: "page", Name: "page", Kind: model.KindWebsite, Address: "http://10.0.0.5:81", RunsOn: ids["web"]})
+	h.app.store.StartOutage(ids["web"], h.now)
+	h.app.store.EndOutage(ids["web"], h.now.Add(time.Second))
+	h.app.settings.Docker.Missing = []string{"web", "db"}
+	h.app.docker = Containers{}
+	status := func() string { v, _ := h.app.viewOf(mustThing(t, h.app, ids["web"]), h.now); return v.Status }
+	page := func(long time.Duration, list ...model.Container) {
+		for end := h.now.Add(long); h.now.Before(end); h.now = h.now.Add(20 * time.Second) {
+			if list != nil {
+				text, _ := json.Marshal(model.DockerNews{List: list})
+				h.app.takeNews(string(text), h.now)
+			}
+			r := map[string]check.Result{model.InternetID: {OK: true}, "page": check.Failed("It does not answer.")}
+			h.app.addContainers(r, h.now)
+			h.app.judge(r, h.now)
+		}
+	}
+	page(30*time.Minute, box("db", "running"))
+	if got := containerNames(h.app); got != "web db" || status() != "away" || openTitles(h.app) != "" {
+		t.Fatal(got, status(), openTitles(h.app))
+	}
+	if out, _ := h.app.store.Outages(ids["web"], h.now.Add(-24*time.Hour)); len(out) != 1 {
+		t.Fatal("its history is gone")
+	}
+	// Nobody hears from Docker any more, so the page is not quiet because of it.
+	page(15 * time.Minute)
+	if status() == "away" || !strings.HasPrefix(openTitles(h.app), "page is down") {
+		t.Fatal(status(), openTitles(h.app))
+	}
+	page(time.Minute, box("db", "running"), box("web", "running"))
+	if len(h.app.settings.Docker.Missing) != 0 || status() != "working" {
+		t.Fatal(h.app.settings.Docker.Missing, status())
+	}
+	// From now on it is like any other.
+	page(6*time.Minute, box("db", "running"))
+	if got := containerNames(h.app); got != "db" {
+		t.Fatal(got)
+	}
+	h.app.settings.Docker.Missing = []string{"db"}
+	if err := h.app.remove(ids["db"]); err != nil || len(h.app.settings.Docker.Missing) != 0 {
+		t.Fatal("a forgotten one is still waited for", err)
+	}
+}
+
+func mustThing(t *testing.T, a *App, id string) model.Thing {
+	t.Helper()
+	x, ok := a.settings.Thing(id)
+	if !ok {
+		t.Fatal("no thing", id)
+	}
+	return x
+}

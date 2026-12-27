@@ -18,13 +18,18 @@ var Files = []string{"settings.json", "secrets.json", "history.db"}
 // Folder is where a restored backup waits until Porchlight starts again, inside its data.
 const Folder = "restored"
 
+// BeforeFolder is where the things wait that a restore replaced, so it can be undone.
+const BeforeFolder = "before"
+
 // Unfinished is how the folders begin where a backup is made.
 const Unfinished = ".backup-"
 
 const (
-	aboutName = "about.json"
-	readyName = "ready"
-	mostBytes = 8 << 30
+	aboutName  = "about.json"
+	readyName  = "ready"
+	keptName   = "kept.json"
+	beforeName = "before.json"
+	mostBytes  = 8 << 30
 )
 
 // About says where a backup comes from.
@@ -133,22 +138,73 @@ func half(err error) error {
 	return ErrHalf
 }
 
-// Ready says that everything in the folder is right. The next start takes it.
-func Ready(data string) error {
-	return os.WriteFile(filepath.Join(data, Folder, readyName), nil, 0o600)
+// Kept says what waits in BeforeFolder.
+type Kept struct {
+	At     int64 `json:"at"`               // when it was replaced
+	Undone bool  `json:"undone,omitempty"` // the owner went back, so this is what the backup had
+}
+
+// Ready says that everything in the folder is right. The next start takes it. What is here
+// now waits in BeforeFolder, or goes away when kept is nil.
+func Ready(data string, kept *Kept) error {
+	// Only the last one can be undone.
+	if err := os.RemoveAll(filepath.Join(data, BeforeFolder)); err != nil {
+		return err
+	}
+	return ready(filepath.Join(data, Folder), kept)
+}
+
+func ready(dir string, kept *Kept) error {
+	if kept != nil {
+		text, err := json.Marshal(kept)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, keptName), text, 0o600); err != nil {
+			return err
+		}
+	}
+	return os.WriteFile(filepath.Join(dir, readyName), nil, 0o600)
+}
+
+// Undo makes the next start take what waits in BeforeFolder. It is ready before it moves, so
+// a power cut finds it in one of the two places, and always whole.
+func Undo(data string, kept Kept) error {
+	from, to := filepath.Join(data, BeforeFolder), filepath.Join(data, Folder)
+	if err := errors.Join(ready(from, &kept), os.RemoveAll(to)); err != nil {
+		return err
+	}
+	return os.Rename(from, to)
+}
+
+// Before tells what waits in BeforeFolder, or nil.
+func Before(data string) *Kept {
+	text, err := os.ReadFile(filepath.Join(data, BeforeFolder, beforeName))
+	kept := &Kept{}
+	if err != nil || json.Unmarshal(text, kept) != nil {
+		return nil
+	}
+	return kept
 }
 
 // Take puts a restored backup in the place of what was there. A power cut in the middle is
-// fine, because the next start goes on with the files that are left.
+// fine: a file that still waits in the folder did not have its turn, so the next start goes on.
 func Take(data string) (bool, error) {
 	// A power cut while somebody saved a backup leaves a folder behind.
 	unfinished, _ := filepath.Glob(filepath.Join(data, Unfinished+"*"))
 	for _, dir := range unfinished {
 		os.RemoveAll(dir)
 	}
-	from := filepath.Join(data, Folder)
+	from, before := filepath.Join(data, Folder), filepath.Join(data, BeforeFolder)
 	if _, err := os.Stat(filepath.Join(from, readyName)); err != nil {
 		return false, os.RemoveAll(from) // half a backup, or none
+	}
+	_, err := os.Stat(filepath.Join(from, keptName))
+	keep := err == nil
+	if keep {
+		if err := os.MkdirAll(before, 0o700); err != nil {
+			return false, err
+		}
 	}
 	for _, name := range Files {
 		if _, err := os.Stat(filepath.Join(from, name)); errors.Is(err, os.ErrNotExist) {
@@ -157,8 +213,15 @@ func Take(data string) (bool, error) {
 			return false, err
 		}
 		// What belongs to the old file must not mix with the new one.
-		for _, end := range []string{".spare", "-wal", "-shm"} {
-			if err := os.Remove(filepath.Join(data, name+end)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		for _, end := range []string{"", ".spare", "-wal", "-shm"} {
+			old := filepath.Join(data, name+end)
+			var err error
+			if keep {
+				err = os.Rename(old, filepath.Join(before, name+end))
+			} else {
+				err = os.Remove(old)
+			}
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
 				return false, err
 			}
 		}
@@ -167,5 +230,10 @@ func Take(data string) (bool, error) {
 		}
 	}
 	os.RemoveAll(filepath.Join(data, "copies"))
+	if keep {
+		if err := os.Rename(filepath.Join(from, keptName), filepath.Join(before, beforeName)); err != nil {
+			return false, err
+		}
+	}
 	return true, os.RemoveAll(from)
 }

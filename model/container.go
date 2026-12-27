@@ -27,6 +27,8 @@ type Docker struct {
 	Left  []string `json:"left,omitempty"`  // not these
 	Host  string   `json:"host,omitempty"`  // the address that people use for this server
 	First bool     `json:"first,omitempty"` // a new install that has not looked around yet
+	// Missing came back from a backup, and Docker did not have them so far.
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Restored is what came back from a backup. The page says it once.
@@ -34,6 +36,7 @@ type Restored struct {
 	At         int64 `json:"at"` // when the backup was saved
 	Things     int   `json:"things"`
 	Containers int   `json:"containers"`
+	Undone     bool  `json:"undone,omitempty"` // it is what was here before, from an undo
 }
 
 // Found is what a new install found by itself. The page says it once.

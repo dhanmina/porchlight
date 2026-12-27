@@ -267,13 +267,34 @@ func (s *Store) CopyTo(path string) error {
 	return err
 }
 
-// Try tells if the history in a folder is whole.
-func Try(dir string) error {
+// ErrBroken means that a history cannot be read.
+var ErrBroken = errors.New("the history is damaged")
+
+// Settle checks the history of a backup, and ends what was wrong at that moment. Nobody
+// watched after it, so nobody can say how long it really took.
+func Settle(dir string, at time.Time) (err error) {
 	s, err := tryStore(dir, filepath.Join(dir, "history.db"))
+	if err != nil {
+		return errors.Join(ErrBroken, err)
+	}
+	defer func() { err = errors.Join(err, s.DB.Close()) }()
+	if _, err := s.DB.Exec("UPDATE outage SET end = max(start, ?) WHERE end IS NULL", at.Unix()); err != nil {
+		return err
+	}
+	open, err := s.OpenProblems()
 	if err != nil {
 		return err
 	}
-	return s.DB.Close()
+	for _, p := range open {
+		if p.End == 0 {
+			p.End = max(p.Start, at.Unix())
+		}
+		p.Told = true // its message is old, so it stays as it is
+		if err := s.SaveProblem(p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // ListCopies gives the names of the copies, oldest first.

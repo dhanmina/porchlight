@@ -1,7 +1,7 @@
 import { h, icon, keepHere, kept } from './ui.js';
 
 // Sorting. Each list has its own, and it stays on this device. Your own order is the normal one.
-const WORST = ['down', 'trying', 'unknown', 'new', 'paused', 'off', 'working'];
+const WORST = ['down', 'trying', 'unknown', 'new', 'away', 'paused', 'off', 'working'];
 const SORTS = {
   servers: {
     name: ['Name', (t) => t.name],

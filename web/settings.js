@@ -22,7 +22,7 @@ import { moveSteps, updateMood, updatesPart } from './updates.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
-import { restoreForm, saveForm } from './backup.js';
+import { dayAndTime, restoreForm, saveForm, undoRestore } from './backup.js';
 import { strengthLine } from './strength.js';
 
 const SECTIONS = [
@@ -208,6 +208,23 @@ function graphLook(l, save) {
     ),
     hint,
   );
+}
+
+// What was here before the last restore, for a week.
+function undoRow(app) {
+  const { before } = app.state;
+  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
+  const press = () => {
+    wrong.textContent = '';
+    undoRestore(before).catch((e) => {
+      wrong.textContent = e.message;
+    });
+  };
+  const until = new Date(before.until * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' });
+  const [name, help, word] = before.undone
+    ? ['Use the backup again', `You undid the restore on ${dayAndTime(before.at)}. Possible until ${until}`, 'Use it']
+    : ['Undo the restore', `Like it was on ${dayAndTime(before.at)}. Possible until ${until}`, 'Undo'];
+  return [choice({ name, help, field: h('button', { class: 'button', type: 'button', onclick: press }, word) }), wrong];
 }
 
 const PARTS = {
@@ -588,6 +605,7 @@ const PARTS = {
         field: opening.opener('Open a backup', () => restoreForm(false)),
       }),
       openPlace,
+      app.state.before && undoRow(app),
       choice({
         name: 'This device',
         help: 'You are signed in here',
