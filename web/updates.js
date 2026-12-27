@@ -1,43 +1,37 @@
 // Settings, Updates: which version this is, and how to get a new one.
-import { ask, command, getCommand, h, hourName, moment } from './ui.js';
-import { choice, openers, select, toggle } from './rows.js';
+import { ask, h, hourName, moment } from './ui.js';
+import { choice, select, toggle } from './rows.js';
 
-const IMAGE = 'ghcr.io/dhanmina/porchlight';
 const HOURS = Array.from({ length: 24 }, (_, n) => n);
 
+// Someone who installed Porchlight without its helper updates it the same way.
 const byHand = () =>
   h(
-    'div',
-    { class: 'way-form' },
-    h('p', { class: 'strong' }, 'With Docker Compose'),
-    h('p', { class: 'small soft' }, 'Run this in the folder of its compose.yml:'),
-    command('docker compose pull && docker compose up -d'),
-    h('p', { class: 'strong gap' }, 'With one command'),
-    h('p', { class: 'small soft' }, 'Run this, and then the command that you installed it with:'),
-    command(`docker pull ${IMAGE}\ndocker stop porchlight && docker rm porchlight`),
-    h('p', { class: 'strong gap' }, 'On a NAS or in Portainer'),
-    h('p', { class: 'small soft' }, 'Use its own button to update or recreate the container.'),
-    h('p', { class: 'small gap' }, 'Your settings and history stay. This page loads the new version by itself.'),
+    'p',
+    { class: 'small soft gap' },
+    'To update, install it again. Your settings and history stay. ',
+    h(
+      'a',
+      { href: 'https://github.com/dhanmina/porchlight#install', target: '_blank', rel: 'noopener' },
+      'How to install it',
+    ),
   );
 
-const setUp = async () => {
-  const { key } = await ask('POST', 'updater/key');
-  return h(
-    'div',
-    { class: 'way-form' },
-    h(
-      'p',
-      { class: 'small soft' },
-      'Run this once, as root, on the server where Porchlight runs. After that, one button is enough.',
-    ),
-    getCommand((get) => `${get} ${location.origin}/update.sh | sh -s install ${key}`),
-    h(
-      'p',
-      { class: 'small soft', style: 'margin-top: 8px' },
-      'It adds a small helper that can only update Porchlight. To stop it: porchlight-update remove',
-    ),
+// A line in NEWS.md is "What you can do now: why it helps, and where it is."
+const newsList = (news) =>
+  h(
+    'ul',
+    { class: 'news' },
+    news.map((line) => {
+      const [title, ...rest] = line.split(': ');
+      return h(
+        'li',
+        {},
+        h('span', { class: 'strong' }, title),
+        rest.length > 0 && h('span', { class: 'small soft' }, rest.join(': ')),
+      );
+    }),
   );
-};
 
 const busy = (u) =>
   h(
@@ -54,7 +48,6 @@ const busy = (u) =>
 export function updatesPart(app, save, again) {
   const { update: u, version, settings } = app.state;
   if (u.busy) return busy(u);
-  const place = h('div');
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const patch = async (change) => {
     if (await save(change)) again();
@@ -98,23 +91,16 @@ export function updatesPart(app, save, again) {
         : [
             h('h3', {}, `Porchlight ${u.version} is ready`),
             h('p', { class: 'soft' }, `You have ${version}.`),
-            u.news?.length > 0 &&
-              h(
-                'ul',
-                {},
-                u.news.map((line) => h('li', {}, line)),
-              ),
+            u.news?.length > 0 && newsList(u.news),
           ],
+      !on && byHand(),
       h(
         'div',
         { class: 'buttons' },
-        on
-          ? press(failed ? 'Try again' : 'Update now', 'Starting', start, !failed)
-          : openers(place, 'Close', 'button').opener('Show me how', byHand),
+        on && press(failed ? 'Try again' : 'Update now', 'Starting', start, !failed),
         skip,
       ),
       wrong,
-      place,
     );
 
   const skipped = settings.skip && settings.skip === u.version;
@@ -129,41 +115,36 @@ export function updatesPart(app, save, again) {
   const show = h('button', { class: 'button', type: 'button', onclick: () => patch({ skip: '' }) }, 'Show it');
   const look = press('Check now', 'Checking', () => ask('POST', 'update').catch(() => {}), false);
 
-  // The helper: not there, there, or it stopped.
-  const helperPlace = h('div');
-  const { opener } = openers(helperPlace, 'Close', 'button');
-  const helper = () =>
-    on
-      ? [
-          choice({
-            name: 'Update by itself',
-            help: 'At night, when nothing is wrong',
-            field: toggle('Update by itself', settings.autoUpdate, (autoUpdate) => patch({ autoUpdate })),
-          }),
-          settings.autoUpdate &&
-            choice({
-              name: 'At',
-              field: select(
-                'At',
-                HOURS.map((n) => [n, hourName(n)]),
-                settings.autoHour,
-                (v, f) => save({ autoHour: v }, f),
-              ),
-            }),
-        ]
-      : [
-          choice({
-            name: 'Update from this page',
-            help:
-              u.helper === 'gone'
-                ? `The helper on ${u.helperName || 'your server'} does not answer. Set it up again.`
-                : 'One command, once. After that, a button is enough.',
-            field: opener('Set up', setUp),
-          }),
-          helperPlace,
-        ];
+  const night = () => [
+    choice({
+      name: 'Update by itself',
+      help: 'At night, when nothing is wrong',
+      field: toggle('Update by itself', settings.autoUpdate, (autoUpdate) => patch({ autoUpdate })),
+    }),
+    settings.autoUpdate &&
+      choice({
+        name: 'At',
+        field: select(
+          'At',
+          HOURS.map((n) => [n, hourName(n)]),
+          settings.autoHour,
+          (v, f) => save({ autoHour: v }, f),
+        ),
+      }),
+  ];
 
+  const day = 86_400_000;
+  const itself =
+    !u.ready && u.last?.ok && u.last.auto && u.last.version === version && Date.now() - u.last.at * 1000 < day;
   return [
+    itself &&
+      h(
+        'div',
+        { class: 'update' },
+        h('h3', {}, 'Porchlight updated itself to ' + version),
+        h('p', { class: 'soft' }, `It was ${u.last.from}.`),
+        u.last.news?.length > 0 && newsList(u.last.news),
+      ),
     u.ready
       ? news()
       : [
@@ -174,7 +155,7 @@ export function updatesPart(app, save, again) {
           }),
           wrong,
         ],
-    !settings.noUpdates && u.can && helper(),
+    !settings.noUpdates && u.can && on && night(),
     choice({
       name: 'Look for new versions',
       help: 'Once a day. It asks GitHub, and sends nothing about you.',

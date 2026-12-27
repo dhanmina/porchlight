@@ -30,22 +30,27 @@ It can watch Proxmox containers and VMs, any Linux server, websites, ports, devi
 You need Docker, on a normal computer or on a 64-bit Raspberry Pi. Run this on it:
 
 ```
-docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchlight:/data ghcr.io/dhanmina/porchlight
+docker run --rm --pull always -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/dhanmina/porchlight install
 ```
 
 Open `http://your-server:8060` and choose a password. That's all.
 
+If port 8060 is already used, it takes the next free one and tells you. You can also choose one yourself, like `install 9000`.
+
 ### Update it
 
-Open Settings, then Updates, and press "Set up". It gives you one command for the server. After that, updating is one button, or it happens at night by itself.
+Press "Update now" in Settings, then Updates. Or let it update itself at night. When a new version does not work, the old one comes back with everything in it.
 
-That command adds a small helper beside Porchlight, because Porchlight itself has no access to your Docker. The helper can only do one thing: put a newer official version of Porchlight in place of the old one. `porchlight-update remove` takes it away.
+No button there? Then Porchlight was installed without its helper. Run the install command once. It keeps your settings and history.
 
-You can also do it by hand. Run these, and then the first command again. Your settings and history stay:
+### What the command does
+
+It starts two small containers. `porchlight` is the app. `porchlight-updater` is the button for updates: it is the only one that can talk to Docker, it has no network, and all it does is put a newer official version in place of the old one. The app itself has no access to your Docker.
+
+If you don't want the second one, install it like this, and update it by hand:
 
 ```
-docker pull ghcr.io/dhanmina/porchlight
-docker stop porchlight && docker rm porchlight
+docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchlight:/data ghcr.io/dhanmina/porchlight
 ```
 
 ### With Docker Compose
@@ -56,11 +61,7 @@ curl -O https://raw.githubusercontent.com/dhanmina/porchlight/main/compose.yml
 docker compose up -d
 ```
 
-To update it later, run this in the same folder:
-
-```
-docker compose pull && docker compose up -d
-```
+The button for updates is in it too.
 
 ### On the internet
 

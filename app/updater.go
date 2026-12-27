@@ -15,9 +15,9 @@ import (
 	"github.com/dhanmina/porchlight/model"
 )
 
-// The helper is update.sh on the server that has our container. It asks us all the time
-// if there is something to do. We never get the keys to Docker: all we can say is
-// "update" and a version, and the helper takes only the official image.
+// The helper is a second container (swap/helper.go). It asks us all the time if there is
+// something to do. We never get the keys to Docker: all we can say is "update" and a
+// version, and the helper takes only the official image.
 
 const (
 	helperWaits = 50 * time.Second // how long one question stays open
@@ -40,16 +40,13 @@ func (a *App) helperState(now time.Time) (state string, busy string) {
 	return "on", busy
 }
 
-func (a *App) updaterKey(w http.ResponseWriter, r *http.Request) (any, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.secrets.UpdateKey == "" {
-		a.secrets.UpdateKey = model.NewID(16)
-		if err := a.files.SaveSecrets(a.secrets); err != nil {
-			return nil, err
-		}
+// makeUpdaterKey makes the key that only the helper can read, inside our container.
+func (a *App) makeUpdaterKey() error {
+	if a.secrets.UpdateKey != "" {
+		return nil
 	}
-	return map[string]string{"key": a.secrets.UpdateKey}, nil
+	a.secrets.UpdateKey = model.NewID(16)
+	return a.files.SaveSecrets(a.secrets)
 }
 
 func (a *App) updateNow(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -120,7 +117,7 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	word, rest, _ := strings.Cut(said, " ")
 	switch word {
 	case "bye":
-		a.secrets.Helper, a.secrets.UpdateKey, a.secrets.HelperName = 0, "", ""
+		a.secrets.Helper, a.secrets.UpdateKey, a.secrets.HelperName = 0, model.NewID(16), ""
 		nudge(a.order) // its last question may still be open
 	case "ok", "failed":
 		version, why, _ := strings.Cut(rest, " ")
@@ -185,7 +182,7 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 		why = why[:300]
 	}
 	a.secrets.Updating = nil
-	a.secrets.LastUpdate = &model.UpdateResult{Version: version, From: job.From, OK: good, Why: why, At: now.Unix()}
+	a.secrets.LastUpdate = &model.UpdateResult{Version: version, From: job.From, OK: good, Why: why, At: now.Unix(), Auto: job.Auto, News: job.News}
 	m := model.Message{Title: "Porchlight updated itself to " + version, Lines: append([]string{"It was " + job.From + "."}, newsLines(job.News)...)}
 	if !good {
 		// We just started again, and do not know yet that there is a new version.
@@ -197,6 +194,36 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 		return nil // the owner pressed the button and sees it
 	}
 	return func() { a.tellAll(context.Background(), m) }
+}
+
+// updateNotice is what the settings icon says: "ready", "updated", "failed" or nothing. The
+// caller holds the lock.
+func (a *App) updateNotice(now time.Time) string {
+	last := a.secrets.LastUpdate
+	switch {
+	case a.secrets.Updating != nil:
+		return ""
+	case last != nil && !last.OK && last.Version == a.update.Version:
+		if last.Seen || !a.ready() {
+			return ""
+		}
+		return "failed"
+	case a.ready() && !a.willUpdateItself(now):
+		return "ready"
+	case last != nil && last.OK && last.Auto && !last.Seen && last.Version == Version && now.Sub(time.Unix(last.At, 0)) < 24*time.Hour:
+		return "updated"
+	}
+	return ""
+}
+
+func (a *App) updateSeen(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if last := a.secrets.LastUpdate; last != nil && !last.Seen {
+		last.Seen = true
+		return done, a.files.SaveSecrets(a.secrets)
+	}
+	return done, nil
 }
 
 // lostUpdate ends an update that nobody talks about any more.

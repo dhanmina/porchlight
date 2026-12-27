@@ -45,6 +45,23 @@ type Swapper struct {
 type object = map[string]any
 
 func (s *Swapper) call(ctx context.Context, method, path string, send, into any) error {
+	res, err := s.open(ctx, method, path, send)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	data, err := io.ReadAll(res.Body)
+	if err != nil {
+		return err
+	}
+	if into != nil && len(data) > 0 {
+		return json.Unmarshal(data, into)
+	}
+	return nil
+}
+
+// open asks Docker something. Whoever calls it reads the answer and closes it.
+func (s *Swapper) open(ctx context.Context, method, path string, send any) (*http.Response, error) {
 	if s.http == nil {
 		s.http = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", s.Socket)
@@ -54,39 +71,34 @@ func (s *Swapper) call(ctx context.Context, method, path string, send, into any)
 	if send != nil {
 		data, err := json.Marshal(send)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		body = bytes.NewReader(data)
 	}
 	req, err := http.NewRequestWithContext(ctx, method, "http://docker"+path, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	res, err := s.http.Do(req)
 	if err != nil {
-		return fmt.Errorf("Docker does not answer: %w", err)
-	}
-	defer res.Body.Close()
-	data, err := io.ReadAll(res.Body)
-	if err != nil {
-		return err
+		return nil, fmt.Errorf("Docker does not answer: %w", err)
 	}
 	if res.StatusCode >= 400 {
+		defer res.Body.Close()
 		var no struct{ Message string }
-		json.Unmarshal(data, &no)
-		return fmt.Errorf("Docker says: %s", cmp.Or(no.Message, res.Status))
+		json.NewDecoder(res.Body).Decode(&no)
+		return nil, fmt.Errorf("Docker says: %s", cmp.Or(no.Message, res.Status))
 	}
-	if into != nil && len(data) > 0 {
-		return json.Unmarshal(data, into)
-	}
-	return nil
+	return res, nil
 }
 
 type container struct {
 	ID    string `json:"Id"`
 	Name  string
 	Image string // the ID of its image
+	Path  string // the program, and what it was asked to do
+	Args  []string
 	State struct {
 		Running bool
 	}
@@ -94,7 +106,7 @@ type container struct {
 	Config          object
 	HostConfig      object
 	NetworkSettings struct{ Networks map[string]object }
-	Mounts          []struct{ Type, Name, Destination string }
+	Mounts          []struct{ Type, Name, Source, Destination string }
 }
 
 func (c container) name() string { return strings.TrimPrefix(c.Name, "/") }

@@ -796,6 +796,15 @@ textarea.field {
   margin: 10px 0 0;
   padding-left: 20px;
 }
+.update .news {
+  display: grid;
+  gap: 10px;
+  max-width: 62ch;
+  margin-top: 14px;
+}
+.news span {
+  display: block;
+}
 .update .buttons {
   margin-top: 14px;
 }
@@ -806,9 +815,9 @@ textarea.field {
 .way-button {
   min-width: 92px;
 }
-/* A new version is ready. */
-[data-update='ready'] .news-dot,
-[data-update='ready'] :is(.square, .bottom a)[href='/settings']::after {
+/* News about Porchlight itself, at the gear. */
+[data-update]:not([data-update='']) .news-dot,
+[data-update]:not([data-update='']) .gear::after {
   content: '';
   display: block;
   width: 9px;
@@ -816,13 +825,23 @@ textarea.field {
   border-radius: 50%;
   background: var(--light);
 }
-[data-update='ready'] :is(.square, .bottom a)[href='/settings'] {
+.gear {
   position: relative;
 }
-[data-update='ready'] :is(.square, .bottom a)[href='/settings']::after {
+.gear::after {
   position: absolute;
   top: 7px;
   left: calc(50% + 8px);
+}
+.square.wide {
+  width: auto;
+  padding: 0 14px;
+}
+.square.wide::after {
+  position: static;
+}
+.square:not(.wide) > span:empty {
+  display: none;
 }
 .steps {
   display: grid;

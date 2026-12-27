@@ -113,6 +113,10 @@ export function settingsPage(app, id) {
       sameWidth(card);
     };
     fill();
+    // Now the owner knows how the update went.
+    if (key === 'updates' && ['updated', 'failed'].includes(app.state.update.notice)) {
+      ask('POST', 'update/seen').then(app.refresh, () => {});
+    }
     page.title = name;
     el.replaceChildren(
       now && (isPhone() || cameFrom()) ? backLink('/settings', 'Settings') : '',
@@ -147,13 +151,8 @@ export function settingsPage(app, id) {
   show();
   // An update can start and end while you look at it.
   let mood = updateMood(app.state);
-  let helper = app.state.update.helper;
   page.fresh = () => {
     if (id !== 'updates' || updateMood(app.state) === mood) return;
-    // Open steps stay open, until the helper that they are for is there.
-    const { helper: now, busy } = app.state.update;
-    if (card.querySelector('.way-form') && now === helper && !busy) return;
-    helper = now;
     mood = updateMood(app.state);
     show();
   };

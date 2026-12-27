@@ -1,7 +1,6 @@
 package app
 
 import (
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -13,7 +12,7 @@ import (
 	"github.com/dhanmina/porchlight/model"
 )
 
-// helper talks like update.sh.
+// helper talks like the one in swap/helper.go.
 func helper(t *testing.T, b *browser, key, say string) (int, string) {
 	t.Helper()
 	req, _ := http.NewRequest("POST", b.base+"/updater?name=box", strings.NewReader(url.Values{"say": {say}}.Encode()))
@@ -48,12 +47,14 @@ func TestUpdateFromThePage(t *testing.T) {
 		t.Fatal("a helper without a key got", code)
 	}
 	b.call("POST", "/api/update/now", nil, 400) // no helper yet
-	var in struct{ Key string }
-	json.Unmarshal([]byte(b.call("POST", "/api/updater/key", nil, 200)), &in)
-	if code, _ := helper(t, b, in.Key+"0", "hello"); code != 401 {
+	if err := h.app.makeUpdaterKey(); err != nil {
+		t.Fatal(err)
+	}
+	key := h.app.secrets.UpdateKey
+	if code, _ := helper(t, b, key+"0", "hello"); code != 401 {
 		t.Fatal("a wrong key got", code)
 	}
-	if code, said := helper(t, b, in.Key, "hello"); code != 200 || said != "thanks" {
+	if code, said := helper(t, b, key, "hello"); code != 200 || said != "thanks" {
 		t.Fatal(code, said)
 	}
 	b.call("POST", "/api/update/now", nil, 400) // nothing newer
@@ -61,7 +62,7 @@ func TestUpdateFromThePage(t *testing.T) {
 
 	// The helper asks first, and the answer comes when the button is pressed.
 	answer := make(chan string)
-	go func() { _, said := helper(t, b, in.Key, ""); answer <- said }()
+	go func() { _, said := helper(t, b, key, ""); answer <- said }()
 	time.Sleep(50 * time.Millisecond)
 	b.call("POST", "/api/update/now", nil, 200)
 	select {
@@ -76,7 +77,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	// The new version did not work, so this is the old one again.
 	h.start()
 	b = openBrowser(t, h.app)
-	helper(t, b, in.Key, "failed v1.11 It stopped.")
+	helper(t, b, key, "failed v1.11 It stopped.")
 	h.app.mu.Lock()
 	last, busy, ready := h.app.secrets.LastUpdate, h.app.secrets.Updating, h.app.ready()
 	h.app.mu.Unlock()
@@ -90,7 +91,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	Version = "v1.11"
 	h.start()
 	b = openBrowser(t, h.app)
-	go helper(t, b, in.Key, "")
+	go helper(t, b, key, "")
 	time.Sleep(100 * time.Millisecond)
 	h.app.mu.Lock()
 	last, busy = h.app.secrets.LastUpdate, h.app.secrets.Updating
@@ -98,8 +99,8 @@ func TestUpdateFromThePage(t *testing.T) {
 	if busy != nil || !last.OK {
 		t.Fatalf("busy %v, last %+v", busy, last)
 	}
-	helper(t, b, in.Key, "bye")
-	if code, _ := helper(t, b, in.Key, "hello"); code != 401 {
+	helper(t, b, key, "bye")
+	if code, _ := helper(t, b, key, "hello"); code != 401 {
 		t.Fatal("the key still works after bye:", code)
 	}
 }
@@ -153,6 +154,40 @@ func TestUpdateAtNight(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 	h.want(1, "The update to v1.12 did not work", "v1.10 is running again")
+}
+
+func TestUpdateNotice(t *testing.T) {
+	asVersion(t, "v1.10")
+	h := newHouse(t)
+	want := func(notice, when string) {
+		t.Helper()
+		if got := h.app.updateNotice(h.now); got != notice {
+			t.Errorf("%s: %q, want %q", when, got, notice)
+		}
+	}
+	want("", "nothing new")
+	newVersion(h)
+	want("ready", "a new version")
+	h.app.settings.Skip = "v1.11"
+	want("", "skipped")
+	h.app.settings.Skip = ""
+	h.app.settings.AutoUpdate, h.app.secrets.UpdateKey, h.app.secrets.Helper = true, "k", h.now.Unix()
+	want("", "it comes at night anyway")
+	h.app.secrets.LastUpdate = &model.UpdateResult{Version: "v1.11", At: h.now.Unix()}
+	want("failed", "it did not work")
+	h.app.secrets.LastUpdate.Seen = true
+	want("", "the owner knows that it did not work")
+	h.app.settings.AutoUpdate = false
+	h.app.update.Version = "v1.12"
+	want("ready", "a newer one than the broken one")
+
+	h.app.update.Release = check.Release{}
+	h.app.secrets.LastUpdate = &model.UpdateResult{Version: "v1.10", OK: true, At: h.now.Unix()}
+	want("", "the owner pressed the button")
+	h.app.secrets.LastUpdate.Auto = true
+	want("updated", "it updated itself")
+	h.now = h.now.Add(25 * time.Hour)
+	want("", "a day later")
 }
 
 func TestUpdatedMessage(t *testing.T) {

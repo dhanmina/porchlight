@@ -12,8 +12,3 @@ var Report string
 //
 //go:embed watch.sh
 var Watch string
-
-// Update puts a new version in the place of the old one, when the owner presses the button.
-//
-//go:embed update.sh
-var Update string

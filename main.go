@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -40,12 +43,18 @@ func main() {
 		err = app.NewPassword(model.Files{Dir: *dir})
 	case "health":
 		err = health(*listen)
+	case "install":
+		err = install(flag.Arg(1))
+	case "updater":
+		err = help()
+	case "ask":
+		err = askSelf(*dir, *listen, flag.Arg(1))
 	case "swap":
 		err = swapVersions(flag.Arg(1))
 	case "version":
 		fmt.Println(app.Version)
 	default:
-		err = fmt.Errorf("Porchlight does not know %q. Try: password, health, version", flag.Arg(0))
+		err = fmt.Errorf("Porchlight does not know %q. Try: install, password, health, version", flag.Arg(0))
 	}
 	if err != nil {
 		log.Fatal(err)
@@ -68,6 +77,41 @@ func swapVersions(id string) error {
 	}
 	fmt.Println("done")
 	return nil
+}
+
+// install runs once, in its own container, and starts Porchlight and its helper.
+func install(port string) error {
+	s := swap.Swapper{Socket: "/var/run/docker.sock", Version: app.Version}
+	said, err := s.Install(context.Background(), port)
+	if err != nil {
+		fmt.Println(err)
+		os.Exit(1)
+	}
+	fmt.Println(said)
+	return nil
+}
+
+// help is the second container, which updates the first one.
+func help() error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	s := swap.Swapper{Socket: "/var/run/docker.sock", Version: app.Version}
+	return s.Help(ctx)
+}
+
+// askSelf is how the helper talks to Porchlight, from inside Porchlight's container.
+func askSelf(dir, listen, say string) error {
+	data, err := os.ReadFile(filepath.Join(dir, "secrets.json"))
+	if err != nil {
+		return err
+	}
+	var secrets model.Secrets
+	if err := json.Unmarshal(data, &secrets); err != nil {
+		return err
+	}
+	answer, err := swap.Ask(listen, secrets.UpdateKey, say)
+	fmt.Print(answer)
+	return err
 }
 
 func env(name, normal string) string {

@@ -266,9 +266,8 @@ func (a *App) routes() http.Handler {
 
 	private("POST /api/update", a.lookNow)
 	private("POST /api/update/now", a.updateNow)
-	private("POST /api/updater/key", a.updaterKey)
+	private("POST /api/update/seen", a.updateSeen)
 	mux.HandleFunc("POST /updater", a.updaterTalks)
-	mux.HandleFunc("GET /update.sh", func(w http.ResponseWriter, r *http.Request) { giveScript(w, r, scripts.Update, "") })
 	private("DELETE /api/watchers/{name}", a.forgetWatcher)
 
 	open("POST /api/report", a.takeReport)

@@ -198,6 +198,10 @@ type UpdateResult struct {
 	OK      bool   `json:"ok"`
 	Why     string `json:"why,omitempty"`
 	At      int64  `json:"at"`
+
+	Auto bool     `json:"auto,omitempty"`
+	News []string `json:"news,omitempty"`
+	Seen bool     `json:"seen,omitempty"` // the owner opened Updates after it
 }
 
 type NtfyLink struct {

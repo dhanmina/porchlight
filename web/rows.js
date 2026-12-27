@@ -143,6 +143,14 @@ export const toggle = (label, value, change) =>
   });
 
 export function number(label, value, unit, change, most = 100) {
+  // Every press of an arrow is a change. Saving draws the box again, so it waits for the last one.
+  let timer = 0;
+  const save = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = 0;
+    change(Math.round(Number(field.value)), field);
+  };
   const field = h('input', {
     type: 'number',
     class: 'field',
@@ -152,7 +160,11 @@ export function number(label, value, unit, change, most = 100) {
     step: 1,
     value,
     inputmode: 'numeric',
-    onchange: () => change(Math.round(Number(field.value)), field),
+    onchange: () => {
+      clearTimeout(timer);
+      timer = setTimeout(save, 800);
+    },
+    onblur: save,
   });
   return h('span', { class: 'unit' }, field, h('span', {}, unit));
 }

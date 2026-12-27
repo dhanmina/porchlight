@@ -83,16 +83,32 @@ func Newest(ctx context.Context, mine string) (Release, error) {
 	return out, nil
 }
 
+const mostNews = 4
+
+// newsSince gives the newest lines. Someone who skipped many versions gets the first ones
+// and a count of the others.
 func newsSince(page, mine string) []string {
 	news := []string{}
 	fresh := false
+	more := 0
 	for line := range strings.Lines(page) {
 		line = strings.TrimSpace(line)
 		if version, ok := strings.CutPrefix(line, "## "); ok {
 			fresh = IsNewer(version, mine)
-		} else if text, ok := strings.CutPrefix(line, "- "); ok && fresh && len(news) < 6 {
-			news = append(news, cut(text, 160))
+		} else if text, ok := strings.CutPrefix(line, "- "); ok && fresh {
+			if len(news) == mostNews {
+				more++
+				continue
+			}
+			news = append(news, cut(text, 240))
 		}
+	}
+	switch more {
+	case 0:
+	case 1:
+		news = append(news, "And 1 smaller change")
+	default:
+		news = append(news, fmt.Sprintf("And %d smaller changes", more))
 	}
 	return news
 }

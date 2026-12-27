@@ -26,6 +26,9 @@ func Serve(dir, listen string) error {
 	if err != nil {
 		return err
 	}
+	if err := app.makeUpdaterKey(); err != nil {
+		return err
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go app.watch(ctx)

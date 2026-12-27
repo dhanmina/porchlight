@@ -5,6 +5,7 @@ import (
 	"log"
 	"math/rand/v2"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
@@ -66,7 +67,7 @@ func (a *App) ready() bool {
 func (a *App) updateView() map[string]any {
 	helper, busy := a.helperState(time.Now())
 	return map[string]any{
-		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "last": a.secrets.LastUpdate,
+		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "notice": a.updateNotice(time.Now()), "last": a.secrets.LastUpdate,
 		"ready": a.ready(), "version": a.update.Version, "news": a.update.News, "checked": a.update.Checked, "error": a.update.Error,
 		"can": check.IsNewer(Version, "v0"),
 	}
@@ -79,13 +80,15 @@ func (a *App) lookNow(w http.ResponseWriter, r *http.Request) (any, error) {
 	return done, nil
 }
 
+// newsLines is for a message: only the titles, the page has the rest.
 func newsLines(news []string) []string {
 	if len(news) == 0 {
 		return nil
 	}
 	lines := []string{"New:"}
 	for _, line := range news {
-		lines = append(lines, "• "+line)
+		title, _, _ := strings.Cut(line, ": ")
+		lines = append(lines, "• "+title)
 	}
 	return lines
 }

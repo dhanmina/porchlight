@@ -1,13 +1,19 @@
 # What is new
 
+<!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
+
+## v1.11
+- Update with one click: Press "Update now", or let Porchlight do it at night. If a new version doesn't work, the old one comes back.
+- You can't miss an update any more: "Update ready" shows at the settings icon, on every page.
+- The arrows at a number follow every press: Before, fast presses got lost.
+
 ## v1.10
-- Update with one button, or by itself at night. When a new version does not work, the old one comes back
-- Put up to 4 graphs on the Overview
+- See your favorite graphs first: Open a graph, press its settings icon, and turn on "Show on the Overview". It then shows above your servers.
 
 ## v1.9.1
-- Back always goes where you came from, and the page is just as you left it
+- Back goes where you came from: It sometimes went to the wrong page. Now the page before opens just as you left it.
 
 ## v1.9
-- Messages with Discord, ntfy and email, beside Telegram
-- Porchlight tells you when a new version is ready
-- A quieter Overview when something is down
+- Get messages where you already are: Use Discord, ntfy or email, beside Telegram. It is in Settings, Messages.
+- Hear about new versions: Porchlight looks once a day and tells you. You can turn it off in Settings, Updates.
+- A calmer Overview: When something is down, one box says what and since when.

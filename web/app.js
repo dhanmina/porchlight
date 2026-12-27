@@ -21,6 +21,8 @@ const TABS = [
   ['Settings', '/settings', 'gear'],
 ];
 
+const NOTICES = { ready: 'Update ready', updated: 'Updated', failed: 'Update failed' };
+
 addEventListener('signed-out', () => {
   if (app.state) start();
 });
@@ -68,13 +70,14 @@ function show() {
             h(
               'a',
               {
-                class: 'square',
+                class: 'square gear',
                 href: '/settings',
                 'aria-label': 'Settings',
                 title: 'Settings',
                 'aria-current': here('/settings'),
               },
               icon('gear'),
+              h('span'),
             ),
           ),
         ),
@@ -84,7 +87,14 @@ function show() {
     h(
       'nav',
       { class: 'bottom' },
-      TABS.map(([name, link, shape]) => h('a', { href: link, 'aria-current': here(link) }, icon(shape, 24), name)),
+      TABS.map(([name, link, shape]) =>
+        h(
+          'a',
+          { class: link === '/settings' && 'gear', href: link, 'aria-current': here(link) },
+          icon(shape, 24),
+          h('span', {}, name),
+        ),
+      ),
     ),
   );
   document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
@@ -102,8 +112,22 @@ function shine() {
     logo.setAttribute('aria-label', 'Porchlight. ' + moodWords(mood));
     logo.title = moodWords(mood);
   }
-  // A small dot on the gear: there is a new version.
-  document.documentElement.dataset.update = app.state?.update?.ready ? 'ready' : '';
+  // News about Porchlight itself is at the gear, never in the line about your servers.
+  const notice = app.state?.update?.notice || '';
+  document.documentElement.dataset.update = notice;
+  // When something is down, only the dot stays.
+  const words = mood === 'on' ? (NOTICES[notice] ?? '') : '';
+  for (const gear of root.querySelectorAll('.gear')) {
+    const text = gear.querySelector('span');
+    const small = gear.classList.contains('square');
+    if (text.dataset.words === words) continue;
+    text.dataset.words = words;
+    text.textContent = words || (small ? '' : 'Settings');
+    gear.classList.toggle('wide', small && Boolean(words));
+    gear.setAttribute('href', words ? '/settings/updates' : '/settings');
+    gear.setAttribute('aria-label', words ? 'Settings. ' + words : 'Settings');
+    if (small) gear.setAttribute('title', words ? '' : 'Settings');
+  }
   const icon = document.querySelector('link[rel=icon]');
   const file = mood === 'on' ? '/icon.svg' : `/icon-${mood}.svg`;
   if (icon.getAttribute('href') !== file) icon.setAttribute('href', file);
