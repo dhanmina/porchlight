@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -244,7 +245,7 @@ func (s *Store) Copy(now time.Time) error {
 	}
 	path := filepath.Join(dir, "history-"+now.Format("2006-01-02")+".db")
 	os.Remove(path + ".new")
-	if err := s.CopyTo(path + ".new"); err != nil {
+	if err := s.CopyTo(path+".new", Whole); err != nil {
 		return err
 	}
 	if err := os.Rename(path+".new", path); err != nil {
@@ -258,13 +259,87 @@ func (s *Store) Copy(now time.Time) error {
 	return nil
 }
 
-// CopyTo writes the whole history to a new file.
-func (s *Store) CopyTo(path string) error {
+// How much of the history a copy has.
+const (
+	Whole    = iota
+	OnlyHour // without the small steps of the last days
+	NoGraphs // only what happened, without any numbers
+)
+
+// CopyTo writes the history to a new file.
+func (s *Store) CopyTo(path string, less int) error {
 	if err := s.flush(); err != nil {
 		return err
 	}
-	_, err := s.DB.Exec("VACUUM INTO ?", path)
-	return err
+	if less == Whole {
+		_, err := s.DB.Exec("VACUUM INTO ?", path)
+		return err
+	}
+	// All of it on one connection, because the other file belongs to that.
+	ctx := context.Background()
+	line, err := s.DB.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer line.Close()
+	if _, err := line.ExecContext(ctx, "ATTACH ? AS small", path); err != nil {
+		return err
+	}
+	defer line.ExecContext(ctx, "DETACH small")
+	rows, err := line.QueryContext(ctx, "SELECT name, sql FROM main.sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	makes := map[string]string{}
+	for rows.Next() {
+		var name, text string
+		if err := rows.Scan(&name, &text); err != nil {
+			return err
+		}
+		makes[name] = text
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	step := StepHour
+	if less == NoGraphs {
+		step = -1
+	}
+	do := []string{"BEGIN"}
+	for name, text := range makes {
+		do = append(do, strings.Replace(text, "CREATE TABLE ", "CREATE TABLE small.", 1), "INSERT INTO small."+name+" SELECT * FROM main."+name)
+		switch {
+		case name == "history":
+			do[len(do)-1] += fmt.Sprintf(" WHERE step = %d", step)
+		case name == "past" && less == NoGraphs:
+			do[len(do)-1] += " WHERE 0" // so Proxmox gives its old numbers again
+		}
+	}
+	for _, one := range append(do, "COMMIT") {
+		if _, err := line.ExecContext(ctx, one); err != nil {
+			line.ExecContext(ctx, "ROLLBACK")
+			return err
+		}
+	}
+	return nil
+}
+
+// IsWhole reads a history file and tells if it is not damaged.
+func IsWhole(path string) error {
+	db, err := sql.Open("sqlite3", "file:"+path+"?mode=ro&immutable=1")
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	var state string
+	if err := db.QueryRow("PRAGMA quick_check").Scan(&state); err != nil {
+		return err
+	}
+	if state != "ok" {
+		return ErrBroken
+	}
+	return nil
 }
 
 // ErrBroken means that a history cannot be read.

@@ -5,19 +5,27 @@ import (
 	"bufio"
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
+	"slices"
 )
 
 // The file is a first line, a salt, and then pieces. Each piece is locked with AES-256-GCM and
 // has its own number, and the last one is marked. So nobody can change, swap or cut pieces.
+//
+// A backup by hand (1) makes its key from the password and a new salt. A backup by itself (2)
+// has only a kept key, and one key must never lock two files: then both can be read without it.
+// So each of them mixes its own random numbers into the key, and has them after the salt.
 const (
 	firstLine = "PORCHLIGHT BACKUP 1\n"
+	keptLine  = "PORCHLIGHT BACKUP 2\n"
 	saltSize  = 16
+	ownSize   = 32
 	piece     = 64 << 10
 )
 
@@ -30,12 +38,33 @@ var (
 	ErrHalf  = errors.New("This backup is damaged or not complete. Try another one.")
 )
 
-func lockFor(password string, salt []byte) (cipher.AEAD, error) {
-	key, err := pbkdf2.Key(sha256.New, password, salt, repeats, 32)
-	if err != nil {
-		return nil, err
+// Key is what stays on the server to lock backups by itself. The password cannot be read from it.
+type Key struct {
+	Salt []byte `json:"salt"`
+	Raw  []byte `json:"raw"`
+}
+
+func MakeKey(password string) (Key, error) {
+	salt := make([]byte, saltSize)
+	rand.Read(salt)
+	return keyFor(password, salt)
+}
+
+func keyFor(password string, salt []byte) (Key, error) {
+	raw, err := pbkdf2.Key(sha256.New, password, salt, repeats, 32)
+	return Key{Salt: salt, Raw: raw}, err
+}
+
+// lock gives the lock for one file. own is nil only for a key that is used once.
+func (k Key) lock(own []byte) (cipher.AEAD, error) {
+	raw := k.Raw
+	if own != nil {
+		var err error
+		if raw, err = hkdf.Key(sha256.New, raw, own, "porchlight backup", 32); err != nil {
+			return nil, err
+		}
 	}
-	block, err := aes.NewCipher(key)
+	block, err := aes.NewCipher(raw)
 	if err != nil {
 		return nil, err
 	}
@@ -60,13 +89,29 @@ type locker struct {
 
 // Lock gives a writer that locks what goes through it. Close writes the end.
 func Lock(to io.Writer, password string) (io.WriteCloser, error) {
-	salt := make([]byte, saltSize)
-	rand.Read(salt)
-	lock, err := lockFor(password, salt)
+	key, err := MakeKey(password)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := to.Write(append([]byte(firstLine), salt...)); err != nil {
+	return startLock(to, firstLine, key, nil)
+}
+
+// LockWith is like Lock, with a kept key.
+func LockWith(to io.Writer, key Key) (io.WriteCloser, error) {
+	if len(key.Salt) != saltSize || len(key.Raw) != 32 {
+		return nil, errors.New("the key for backups is damaged")
+	}
+	own := make([]byte, ownSize)
+	rand.Read(own)
+	return startLock(to, keptLine, key, own)
+}
+
+func startLock(to io.Writer, line string, key Key, own []byte) (io.WriteCloser, error) {
+	lock, err := key.lock(own)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := to.Write(slices.Concat([]byte(line), key.Salt, own)); err != nil {
 		return nil, err
 	}
 	return &locker{to: to, lock: lock, wait: make([]byte, 0, piece)}, nil
@@ -106,13 +151,36 @@ type opener struct {
 
 // Open gives a reader for what Lock wrote. A wrong password shows at once.
 func Open(from io.Reader, password string) (io.Reader, error) {
+	return open(from, func(salt []byte) (Key, error) { return keyFor(password, salt) })
+}
+
+// OpenWith checks a file that LockWith made, without the password.
+func OpenWith(from io.Reader, key Key) (io.Reader, error) {
+	return open(from, func([]byte) (Key, error) { return key, nil })
+}
+
+func open(from io.Reader, keyOf func(salt []byte) (Key, error)) (io.Reader, error) {
 	o := &opener{from: bufio.NewReaderSize(from, piece+64)}
 	head := make([]byte, len(firstLine)+saltSize)
-	if _, err := io.ReadFull(o.from, head); err != nil || string(head[:len(firstLine)]) != firstLine {
+	if _, err := io.ReadFull(o.from, head); err != nil {
 		return nil, ErrOther
 	}
-	var err error
-	if o.lock, err = lockFor(password, head[len(firstLine):]); err != nil {
+	var own []byte
+	switch string(head[:len(firstLine)]) {
+	case firstLine:
+	case keptLine:
+		own = make([]byte, ownSize)
+		if _, err := io.ReadFull(o.from, own); err != nil {
+			return nil, ErrHalf
+		}
+	default:
+		return nil, ErrOther
+	}
+	key, err := keyOf(head[len(firstLine):])
+	if err != nil {
+		return nil, err
+	}
+	if o.lock, err = key.lock(own); err != nil {
 		return nil, err
 	}
 	if err := o.next(); errors.Is(err, ErrHalf) {

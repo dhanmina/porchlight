@@ -165,6 +165,7 @@ func (a *App) routes() http.Handler {
 			return nil, problemFor{401, "That is not the password."}
 		}
 		wrong.forget(r.RemoteAddr)
+		a.typedPassword(in.Password, false)
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return done, a.signIn(w, r)
@@ -202,9 +203,14 @@ func (a *App) routes() http.Handler {
 			return nil, bad(err.Error())
 		}
 		a.mu.Lock()
-		defer a.mu.Unlock()
 		a.secrets.Password, a.secrets.Sessions = hash, map[string]int64{}
-		return done, a.signIn(w, r)
+		a.secrets.BackupKey = nil // it belongs to the old one
+		err = a.signIn(w, r)
+		a.mu.Unlock()
+		if err == nil {
+			a.typedPassword(in.New, true)
+		}
+		return done, err
 	})
 
 	private("GET /api/state", func(w http.ResponseWriter, r *http.Request) (any, error) { return a.view() })
@@ -225,6 +231,10 @@ func (a *App) routes() http.Handler {
 	private("PATCH /api/settings", a.changeSettings)
 	private("POST /api/backup", a.askBackup(wrong))
 	private("GET /api/backup/{id}", a.sendBackup)
+	private("PUT /api/backup/auto", a.setAutoBackup(wrong))
+	private("DELETE /api/backup/auto", a.stopAutoBackup)
+	private("POST /api/backup/auto/now", a.sendBackupNow)
+	private("POST /api/move", a.goOn)
 	open("POST /api/restore/use", a.useBackup) // these two ask who you are by themselves
 	private("POST /api/restore/undo", a.undoRestore)
 	mux.HandleFunc("POST /api/restore", limited(mostUpload, a.restore(wrong)))

@@ -2371,3 +2371,40 @@ a.card {
     animation: none;
   }
 }
+
+/* After a move, and backups that go out by themselves. */
+.own-line {
+  display: block;
+}
+.auto-row > .choice {
+  border-top: 1px solid var(--line);
+}
+.notice.ask > .buttons {
+  margin-top: 6px;
+}
+.auto-form .choice:last-child {
+  padding-bottom: 0;
+}
+.move .rows > div + div,
+.move .rows > .gap {
+  border-top: 1px solid var(--line);
+}
+.move > p {
+  margin: -14px 0 20px;
+}
+.move > p:empty,
+.move .way-form:empty {
+  display: none;
+}
+/* Two buttons go under the words on a phone, or the words get too narrow. */
+.move .choice > .words {
+  min-width: 160px;
+}
+.move .arrived {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 0;
+  color: var(--good);
+  font-weight: 600;
+}

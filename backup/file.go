@@ -2,7 +2,9 @@ package backup
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -38,12 +40,8 @@ type About struct {
 	At      int64  `json:"at"`
 }
 
-// Write puts the files into one locked file.
-func Write(to io.Writer, password string, about About, files map[string]string) error {
-	lock, err := Lock(to, password)
-	if err != nil {
-		return err
-	}
+// Write puts the files into the lock that Lock or LockWith gave, and closes it.
+func Write(lock io.WriteCloser, about About, files map[string]string) error {
 	zip := gzip.NewWriter(lock)
 	pack := tar.NewWriter(zip)
 	first, err := json.Marshal(about)
@@ -128,6 +126,57 @@ func Unpack(open io.Reader, dir string) (about About, err error) {
 		return about, ErrHalf
 	}
 	return about, nil
+}
+
+// Verify reads a whole backup and compares it with the files it was made from. It needs no
+// space, so a backup is never sent before somebody read it to the end.
+func Verify(open io.Reader, files map[string]string) error {
+	zip, err := gzip.NewReader(open)
+	if err != nil {
+		return ErrHalf
+	}
+	pack := tar.NewReader(zip)
+	seen := 0
+	for {
+		head, err := pack.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return half(err)
+		}
+		if head.Name == aboutName {
+			continue
+		}
+		got := sha256.New()
+		if _, err := io.Copy(got, pack); err != nil {
+			return half(err)
+		}
+		file, err := os.Open(files[head.Name])
+		if err != nil {
+			return err
+		}
+		want := sha256.New()
+		_, err = io.Copy(want, file)
+		file.Close()
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got.Sum(nil), want.Sum(nil)) {
+			return ErrHalf
+		}
+		seen++
+	}
+	if _, err := io.Copy(io.Discard, zip); err != nil {
+		return half(err)
+	}
+	if _, err := io.Copy(io.Discard, open); err != nil {
+		return half(err)
+	}
+	if seen != len(Files) {
+		return ErrHalf
+	}
+	return nil
 }
 
 // half keeps the errors of the disk, like a full one. Everything else is a damaged file.

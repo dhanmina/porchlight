@@ -16,6 +16,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dhanmina/porchlight/backup"
 )
 
 // Kinds of things Porchlight can watch.
@@ -174,6 +176,10 @@ type Settings struct {
 	Restored   *Restored        `json:"restored,omitempty"`  // until the owner saw it
 	HoldUntil  int64            `json:"holdUntil,omitempty"` // no messages before this, so the owner can look around after a restore
 	Found      *Found           `json:"found,omitempty"`     // until the owner saw it
+	AutoBackup *AutoBackup      `json:"autoBackup,omitempty"`
+	NoAskSave  bool             `json:"noAskSave,omitempty"` // do not say that the last backup is old
+	Trying     bool             `json:"trying,omitempty"`    // there is a real Porchlight somewhere else, so this one stays silent
+	Move       *Move            `json:"move,omitempty"`      // until everything arrived
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -196,6 +202,8 @@ type Secrets struct {
 	Discord string    `json:"discord,omitempty"` // number and key of the webhook
 	Ntfy    NtfyLink  `json:"ntfy,omitzero"`
 	Email   EmailLink `json:"email,omitzero"`
+
+	BackupKey *backup.Key `json:"backupKey,omitempty"` // locks the backups that go out by themselves
 }
 
 // Updating is an update that the helper is busy with. It is on the disk, because the new
@@ -260,6 +268,12 @@ func NormalSettings() Settings {
 	}
 }
 
+// Installed is when somebody chose the first password, which is when the internet was added.
+func (s Settings) Installed() int64 {
+	first, _ := s.Thing(InternetID)
+	return first.Added
+}
+
 func (s Settings) Thing(id string) (Thing, bool) {
 	for _, t := range s.Things {
 		if t.ID == id {
@@ -304,6 +318,9 @@ func (s Settings) Location() *time.Location {
 
 // Check fixes what is missing and refuses what makes no sense.
 func (s *Settings) Check() error {
+	if s.AutoBackup != nil {
+		s.AutoBackup.clean()
+	}
 	s.Form = max(s.Form, Form)
 	if s.Things == nil {
 		s.Things = []Thing{}

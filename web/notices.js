@@ -1,8 +1,11 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
 import { ask, clock, counted, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
 import { aboutBackup, dayAndTime, undoRestore } from './backup.js';
+import { STOPS, STUCK, dayName, everyWord, openAuto } from './autobackup.js';
 import { awayOf } from './containers.js';
 import { WAYS, broken, connected, openWay } from './messages.js';
+import { moveCard } from './move.js';
+import { openSave } from './settings.js';
 
 // A pause without an end is easy to forget, so it stays on the page.
 export function pauses(app) {
@@ -76,7 +79,7 @@ export function unsaved(app) {
 export function cameBack(app) {
   const s = app.state;
   const back = s.settings.restored;
-  if (!back) return null;
+  if (!back || back.new || s.settings.trying || s.settings.move) return moveCard(app, press);
   const okay = (word) =>
     h('button', { class: 'button', onclick: press(app, () => ask('POST', 'no', { restored: true })) }, word);
   if (back.undone) {
@@ -107,6 +110,49 @@ export function cameBack(app) {
       { class: 'buttons' },
       okay(waits ? 'Looks right' : 'Okay'),
       s.before && h('button', { class: 'button plain', onclick: press(app, () => undoRestore(s.before)) }, 'Undo'),
+    ),
+  );
+}
+
+// The backup that goes out by itself does not work, or there was none for a month.
+export function backups(app) {
+  const { settings, backup } = app.state;
+  const card = (title, text, ...buttons) =>
+    h(
+      'div',
+      { class: 'card notice' },
+      h('span', {}, h('b', { class: 'strong' }, title + ' '), h('span', { class: 'soft' }, text)),
+      h('span', { class: 'buttons' }, buttons),
+    );
+  const there = (name, open) => h('a', { class: 'button', href: '/settings/safety', onclick: open }, name);
+  const [way] = backup.fails;
+  if (STUCK.includes(backup.stops)) {
+    return card(
+      `Your ${everyWord(settings.autoBackup.every)} backup is not going out.`,
+      STOPS[backup.stops] + '.',
+      there('Open its settings', openAuto),
+    );
+  }
+  if (way) {
+    const kind = everyWord(settings.autoBackup.every);
+    return card(
+      `Your ${kind} backup did not go to ${WAYS[way][0]}.`,
+      settings.autoBackup.sent[way].error,
+      there('Open its settings', openAuto),
+    );
+  }
+  if (!backup.old) return null;
+  return card(
+    settings.savedAt ? `Your last backup is from ${dayName(settings.savedAt)}.` : 'You have no backup yet.',
+    settings.savedAt
+      ? 'A fresh one also has everything since then.'
+      : 'With one, you get everything back after a broken disk.',
+    backup.ways.length > 0 && there('Send it every week', openAuto),
+    there('Save one', openSave),
+    h(
+      'button',
+      { class: 'button plain', onclick: press(app, () => ask('PATCH', 'settings', { noAskSave: true })) },
+      'Do not ask',
     ),
   );
 }

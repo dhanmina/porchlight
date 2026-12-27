@@ -58,6 +58,9 @@ func (a *App) noteWatcher(r *http.Request, now time.Time) error {
 		a.secrets.Watchers = map[string]int64{}
 	}
 	a.secrets.Watchers[name] = now.Unix()
+	if err := a.movedHere("", name); err != nil {
+		return err
+	}
 	// Once an hour is enough for the disk. A normal stop writes the last one.
 	if known && now.Unix()/3600 == last/3600 {
 		return nil
@@ -68,7 +71,11 @@ func (a *App) noteWatcher(r *http.Request, now time.Time) error {
 func (a *App) forgetWatcher(w http.ResponseWriter, r *http.Request) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	delete(a.secrets.Watchers, r.PathValue("name"))
+	name := r.PathValue("name")
+	delete(a.secrets.Watchers, name)
+	if err := a.movedHere("", name); err != nil {
+		return nil, err
+	}
 	return done, a.files.SaveSecrets(a.secrets)
 }
 

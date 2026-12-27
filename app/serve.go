@@ -39,6 +39,7 @@ func Serve(dir, listen string) error {
 	defer stop()
 	go app.watch(ctx)
 	go app.nightly(ctx)
+	go app.sendBackups(ctx)
 	go app.messenger(ctx)
 	go app.updates(ctx)
 	go app.study(ctx)

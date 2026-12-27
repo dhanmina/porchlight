@@ -156,7 +156,7 @@ func (a *App) view() (any, error) {
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
 		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now),
 	}, nil
 }
 

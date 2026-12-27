@@ -37,6 +37,7 @@ type Restored struct {
 	Things     int   `json:"things"`
 	Containers int   `json:"containers"`
 	Undone     bool  `json:"undone,omitempty"` // it is what was here before, from an undo
+	New        bool  `json:"new,omitempty"`    // on a new Porchlight, so maybe the owner only tries it
 }
 
 // Found is what a new install found by itself. The page says it once.

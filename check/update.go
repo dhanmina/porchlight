@@ -124,7 +124,7 @@ func download(ctx context.Context, address, token string) ([]byte, error) {
 	}
 	res, err := messageHTTP.Do(req)
 	if err != nil {
-		return nil, errors.New("Porchlight cannot reach GitHub right now. " + PlainError(err))
+		return nil, errors.New("Porchlight cannot reach GitHub right now. " + serviceError(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {

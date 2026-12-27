@@ -54,6 +54,8 @@ type App struct {
 	replacing bool          // everything here goes away in a moment
 	before    *backup.Kept  // what was here before the last restore
 	news      chan struct{} // Docker said something
+	backupNow chan struct{} // a backup by itself may be due
+	sending   bool          // it is on its way
 	around    chan struct{} // a new Porchlight has to look around
 	learn     chan struct{} // Proxmox may know something new
 }
@@ -97,7 +99,7 @@ func newApp(dir string) (*App, error) {
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
-		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), around: make(chan struct{}, 1),
+		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), backupNow: make(chan struct{}, 1), around: make(chan struct{}, 1),
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err

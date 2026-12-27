@@ -186,6 +186,9 @@ func (a *App) remove(id string) error {
 		delete(s.Paused, id)
 		return nil
 	})
+	if err == nil {
+		err = a.movedHere(id, "")
+	}
 	if err != nil {
 		return err
 	}
@@ -301,6 +304,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
 		s.Form, s.Docker, s.Found, s.SavedAt, s.Restored, s.HoldUntil = keep.Form, keep.Docker, keep.Found, keep.SavedAt, keep.Restored, keep.HoldUntil
+		s.AutoBackup, s.Trying, s.Move = keep.AutoBackup, keep.Trying, keep.Move
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}

@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.15
+- Get a backup every week by itself: Porchlight sends the locked file to your Telegram, email or Discord. Turn it on in Settings, Password and backup.
+- Finish a move to a new server: One page shows who still sends to the old one, and each line goes away when it works.
+- Try a backup without surprises: A second Porchlight sends no messages while you only try it.
+- Hear when your last backup is old: One quiet line on your Overview after 30 days.
+
 ## v1.14.3
 - Get the newest version in one press: Porchlight looks again when you open Updates.
 - Get one message about an update: It changes when another version comes before you update.

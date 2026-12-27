@@ -21,23 +21,26 @@ function installWords(s) {
   return [way, s.watchKey, way === 'ntfy' && server, way === 'ntfy' && locked && 'token'].filter(Boolean).join(' ');
 }
 
+// The command that makes a device watch this Porchlight.
+export function watchCommand(app, text) {
+  if (!wayOf(app.state)) {
+    return h(
+      'p',
+      { class: 'small soft' },
+      'The script cannot send email. Set up Telegram, Discord or ntfy in Messages, and it can use that.',
+    );
+  }
+  return [
+    h('p', { class: 'small soft' }, text),
+    getCommand((get) => `${get} ${location.origin}/watch.sh | sh -s install ${installWords(app.state)}`, 'wget'),
+  ];
+}
+
 export function watchRows(app) {
   const el = h('div', { class: 'choice tall' });
   const ages = [];
 
-  const install = (text) => () => {
-    if (!wayOf(app.state)) {
-      return h(
-        'p',
-        { class: 'small soft' },
-        'The script cannot send email. Set up Telegram, Discord or ntfy in Messages, and it can use that.',
-      );
-    }
-    return [
-      h('p', { class: 'small soft' }, text()),
-      getCommand((get) => `${get} ${location.origin}/watch.sh | sh -s install ${installWords(app.state)}`, 'wget'),
-    ];
-  };
+  const install = (text) => () => watchCommand(app, text());
   const remove = (w) => () => [
     h('p', { class: 'small soft' }, `Run this on ${w.name}, as root. Nobody tells you any more if Porchlight stops.`),
     command('porchlight-watch remove'),
@@ -103,6 +106,14 @@ export function watchRows(app) {
     ];
   };
 
+  const tryingOnly = () => [
+    h(
+      'small',
+      { class: 'small soft', style: 'display: block' },
+      'You are only trying this Porchlight, so your devices stay with the real one.',
+    ),
+  ];
+
   let drawn = '';
   const kind = () => JSON.stringify(app.state.watchers.map((w) => [w.name, w.stopped]));
   const draw = () => {
@@ -111,7 +122,7 @@ export function watchRows(app) {
     const list = app.state.watchers;
     el.replaceChildren(
       h('span', { class: 'strong' }, 'If Porchlight itself stops'),
-      ...(list.length ? list.map(one) : nobody()),
+      ...(app.state.settings.trying ? tryingOnly() : list.length ? list.map(one) : nobody()),
     );
     tell();
   };

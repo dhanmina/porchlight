@@ -109,8 +109,11 @@ func (a *App) messenger(ctx context.Context) {
 	}
 }
 
-// holds tells if messages wait, because the owner looks around after a restore.
-func (a *App) holds(now time.Time) bool { return now.Unix() < a.settings.HoldUntil }
+// holds tells if messages wait: the owner looks around after a restore, or only tries this
+// Porchlight. The caller holds the lock.
+func (a *App) holds(now time.Time) bool {
+	return a.settings.Trying || now.Unix() < a.settings.HoldUntil
+}
 
 // nextSend is sooner when a way asked for a short break.
 func (a *App) nextSend(now time.Time) time.Duration {
@@ -394,7 +397,12 @@ func (a *App) connectWay(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
 		return nil, err
 	}
-	return done, a.change(func(s *model.Settings) error { s.NoMessages = false; return nil })
+	defer nudge(a.backupNow)
+	return done, a.change(func(s *model.Settings) error {
+		s.NoMessages = false
+		changedWay(s, name, true)
+		return nil
+	})
 }
 
 func (a *App) testWay(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -449,17 +457,19 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 		if name == model.Telegram {
 			s.Telegram = model.TelegramLink{}
 		}
+		changedWay(s, name, false)
 		return nil
 	})
 }
 
-// tellAll sends one quiet message with every way, and gives where it went. It is fine when
-// one of them got it.
 // tellAll sends one quiet message with every way, and gives where it went. A message in old
 // changes, and only when that does not work there is a new one.
 func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]string) map[string]string {
 	a.mu.Lock()
 	ways := a.connected()
+	if a.settings.Trying {
+		ways = nil
+	}
 	var senders []sendFunc
 	for _, name := range ways {
 		senders = append(senders, a.sender(name))

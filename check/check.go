@@ -252,5 +252,13 @@ func PlainError(err error) string {
 	return "The connection broke."
 }
 
+// serviceError is for names that we know are right, so the owner has no spelling to check.
+func serviceError(err error) string {
+	if noSuchName(err) {
+		return "Your DNS server does not find it. Is the internet working?"
+	}
+	return PlainError(err)
+}
+
 // anyCert is only for looking at local pages, never for sending a secret.
 var anyCert = &http.Client{Timeout: checkTimeout, Transport: &http.Transport{DisableKeepAlives: true, DialContext: dial, TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}

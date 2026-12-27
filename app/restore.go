@@ -88,34 +88,25 @@ func (a *App) sendBackup(w http.ResponseWriter, r *http.Request) (any, error) {
 	if right {
 		a.link = backupLink{}
 	}
-	settings, secrets, zone := model.CopyOf(a.settings), model.CopyOf(a.secrets), a.settings.Location()
+	zone := a.settings.Location()
 	a.mu.Unlock()
 	if !right {
 		return nil, problemFor{404, "This link does not work any more. Save the backup again."}
 	}
-	dir, err := os.MkdirTemp(a.files.Dir, backup.Unfinished)
+	paths, forget, err := a.packBackup(now, store.Whole)
+	defer forget()
 	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	// These are only for this device and this server.
-	secrets.Sessions, secrets.UpdateKey, secrets.Helper = nil, "", 0
-	secrets.Updating, secrets.LastUpdate, secrets.UpdateNote = nil, nil, nil
-	settings.SavedAt, settings.Restored, settings.HoldUntil = now.Unix(), nil, 0
-	files := model.Files{Dir: dir}
-	history := filepath.Join(dir, "history.db")
-	if err := errors.Join(files.SaveSettings(settings), files.SaveSecrets(secrets), a.store.CopyTo(history)); err != nil {
 		return nil, err
 	}
 	http.NewResponseController(w).SetWriteDeadline(time.Time{}) // a big history takes longer
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Disposition", `attachment; filename="porchlight-`+now.In(zone).Format("2006-01-02-150405")+`.backup"`)
-	paths := map[string]string{}
-	for _, name := range backup.Files {
-		paths[name] = filepath.Join(dir, name)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+backupName("", now.In(zone))+`"`)
+	lock, err := backup.Lock(w, link.password)
+	if err == nil {
+		err = backup.Write(lock, backup.About{Version: Version, At: now.Unix()}, paths)
 	}
-	if err := backup.Write(w, link.password, backup.About{Version: Version, At: now.Unix()}, paths); err != nil {
+	if err != nil {
 		log.Println("could not send the backup:", err)
 		panic(http.ErrAbortHandler) // so the browser knows that the file is not complete
 	}
@@ -263,6 +254,11 @@ func (a *App) useBackup(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, a.keepsRunning(err)
 	}
 	settings.HoldUntil = now.Add(holdLasts).Unix()
+	if isNew && settings.Restored != nil {
+		settings.Restored.New = true
+	} else {
+		settings.Move = nil // everybody still sends to the same place
+	}
 	newCookie(w, r, &secrets)
 	kept := &backup.Kept{At: now.Unix()}
 	if isNew {
@@ -410,6 +406,17 @@ func (a *App) prepare(dir, password string, at int64) (what model.Restored, err 
 		}
 	}
 	settings.Restored = &what
+	if settings.Move == nil {
+		settings.Move = guessMove(settings, secrets, at)
+	}
+	if auto := settings.AutoBackup; auto != nil {
+		for _, sent := range auto.Sent {
+			*sent = model.SentBackup{At: sent.At, Size: sent.Size, Less: sent.Less}
+		}
+	}
+	if err := keepKey(&settings, &secrets, password); err != nil {
+		return what, err
+	}
 	settings.Docker.Host, settings.Docker.First, settings.Found = "", false, nil // maybe it is another server
 	a.mu.Lock()
 	secrets.UpdateKey, secrets.Helper = a.secrets.UpdateKey, a.secrets.Helper

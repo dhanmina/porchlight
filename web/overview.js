@@ -19,7 +19,7 @@ import { containerRows, containersOf } from './containers.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
 import { heading, pointed, sorted, titles } from './sort.js';
-import { cameBack, freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
+import { backups, cameBack, freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -48,6 +48,7 @@ export function overviewPage(app) {
       s.settings,
       s.settings.holdUntil > s.now, // messages start again
       s.before,
+      s.backup,
       app.lost,
     ]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
@@ -185,6 +186,7 @@ function build(app, again, peek, togglePeek) {
     lookingAround(app),
     pauses(app),
     notice(app),
+    backups(app),
     freshGuests(app),
     unsaved(app),
     links(app),

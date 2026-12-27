@@ -23,6 +23,7 @@ import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
 import { dayAndTime, restoreForm, saveForm, undoRestore } from './backup.js';
+import { autoRow } from './autobackup.js';
 import { strengthLine } from './strength.js';
 
 const SECTIONS = [
@@ -36,6 +37,10 @@ const SECTIONS = [
   ['safety', 'Password and backup', 'lock', 'Your password, and one file to get everything back.'],
   ['updates', 'Updates', 'fresh', 'New versions of Porchlight.'],
 ];
+// The Overview can open "Save a backup".
+let saveNow = false;
+export const openSave = () => (saveNow = true);
+
 const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
 
 // Nobody sees a page for something they do not have.
@@ -554,6 +559,7 @@ const PARTS = {
             e.preventDefault();
             try {
               await ask('POST', 'password', { old: old.value, new: next.value });
+              await app.refresh();
               close(
                 h(
                   'p',
@@ -573,6 +579,26 @@ const PARTS = {
       );
     };
     const changeButton = opener('Change', form);
+    const saveButton = saving.opener('Save a backup', () =>
+      saveForm(
+        () =>
+          saving.close(
+            h(
+              'p',
+              { class: 'right-text', style: 'padding-bottom: 15px' },
+              'Look in your downloads. Keep the file somewhere else than on this server.',
+            ),
+          ),
+        () => {
+          saving.close();
+          changeButton.click();
+        },
+      ),
+    );
+    if (saveNow) {
+      saveNow = false;
+      requestAnimationFrame(() => saveButton.click());
+    }
     return [
       choice({
         name: 'Password',
@@ -585,24 +611,10 @@ const PARTS = {
         help: saved
           ? 'Last saved ' + new Date(saved * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' })
           : 'Everything in one file: settings, history and connections',
-        field: saving.opener('Save a backup', () =>
-          saveForm(
-            () =>
-              saving.close(
-                h(
-                  'p',
-                  { class: 'right-text', style: 'padding-bottom: 15px' },
-                  'Look in your downloads. Keep the file somewhere else than on this server.',
-                ),
-              ),
-            () => {
-              saving.close();
-              changeButton.click();
-            },
-          ),
-        ),
+        field: saveButton,
       }),
       savePlace,
+      ...autoRow(app, () => changeButton.click()),
       choice({
         name: 'Get everything back',
         help: 'From a backup that you saved, also from another server',

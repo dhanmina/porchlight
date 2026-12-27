@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -40,9 +41,14 @@ func Telegram(ctx context.Context, token, method string, send, into any) error {
 	res, err := messageHTTP.Do(req)
 	if err != nil {
 		// The error has the token in it, so only its meaning goes on.
-		return errors.New("Porchlight cannot reach Telegram right now. " + PlainError(err))
+		return errors.New("Porchlight cannot reach Telegram right now. " + serviceError(err))
 	}
 	defer res.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
+	return telegramAnswer(res.StatusCode, data, into)
+}
+
+func telegramAnswer(code int, data []byte, into any) error {
 	var answer struct {
 		OK          bool
 		Description string
@@ -51,18 +57,18 @@ func Telegram(ctx context.Context, token, method string, send, into any) error {
 			RetryAfter int `json:"retry_after"`
 		}
 	}
-	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
+	if err := json.Unmarshal(data, &answer); err != nil {
 		return errors.New("Telegram gave a strange answer.")
 	}
 	if !answer.OK {
 		text := "Telegram says: " + answer.Description
-		if res.StatusCode == 401 || res.StatusCode == 404 {
+		if code == 401 || code == 404 {
 			text = "Telegram does not know that token."
 		}
-		if res.StatusCode == 403 {
+		if code == 403 {
 			text = "The bot cannot write to you. Open it in Telegram and press Start."
 		}
-		return &Refused{res.StatusCode, text, answer.Parameters.RetryAfter}
+		return &Refused{code, text, answer.Parameters.RetryAfter}
 	}
 	if into == nil {
 		return nil

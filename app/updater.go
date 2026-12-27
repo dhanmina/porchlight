@@ -123,7 +123,7 @@ func (a *App) isTheNight(now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain })
-	return a.secrets.Updating == nil && !a.replacing && !wrong && a.willUpdateItself(now) && now.In(a.settings.Location()).Hour() == a.settings.AutoHour
+	return a.secrets.Updating == nil && !a.replacing && !a.sending && !a.holds(now) && !wrong && a.willUpdateItself(now) && now.In(a.settings.Location()).Hour() == a.settings.AutoHour
 }
 
 // updaterTalks answers the helper with one line. It says how an update went, or it

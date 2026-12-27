@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -61,11 +60,15 @@ func discord(ctx context.Context, method, path string, send, into any) error {
 	res, err := messageHTTP.Do(req)
 	if err != nil {
 		// The error has the key in it, so only its meaning goes on.
-		return errors.New("Porchlight cannot reach Discord right now. " + PlainError(err))
+		return errors.New("Porchlight cannot reach Discord right now. " + serviceError(err))
 	}
 	defer res.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(res.Body, 1<<20))
-	if res.StatusCode < 300 {
+	return discordAnswer(res.StatusCode, data, into)
+}
+
+func discordAnswer(status int, data []byte, into any) error {
+	if status < 300 {
 		if into == nil {
 			return nil
 		}
@@ -83,14 +86,14 @@ func discord(ctx context.Context, method, path string, send, into any) error {
 	switch {
 	case no.Code == messageGone:
 		return errGoneMessage
-	case res.StatusCode == 429:
+	case status == 429:
 		return &Refused{429, "Discord wants Porchlight to wait a moment.", int(no.RetryAfter) + 1}
-	case res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 404:
-		return &Refused{res.StatusCode, "Discord does not know that webhook. Make a new one in the channel.", 0}
-	case res.StatusCode >= 500:
+	case status == 401 || status == 403 || status == 404:
+		return &Refused{status, "Discord does not know that webhook. Make a new one in the channel.", 0}
+	case status >= 500:
 		return errors.New("Discord has a problem right now.")
 	}
-	return &Refused{res.StatusCode, fmt.Sprintf("Discord did not take the message (error %d).", res.StatusCode), 0}
+	return &Refused{status, fmt.Sprintf("Discord did not take the message (error %d).", status), 0}
 }
 
 var errGoneMessage = errors.New("the message is gone")
@@ -287,6 +290,11 @@ func CheckEmail(l *model.EmailLink) error {
 func post(ctx context.Context, l model.EmailLink, do func(*smtp.Client) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	return postFor(ctx, l, do)
+}
+
+// postFor is post for as long as ctx lives.
+func postFor(ctx context.Context, l model.EmailLink, do func(*smtp.Client) error) error {
 	host, port, err := net.SplitHostPort(l.Server)
 	if err != nil {
 		return err
@@ -296,8 +304,15 @@ func post(ctx context.Context, l model.EmailLink, do func(*smtp.Client) error) e
 		return errors.New("Porchlight cannot reach the mail server right now. " + PlainError(err))
 	}
 	defer conn.Close()
-	end, _ := ctx.Deadline()
-	conn.SetDeadline(end)
+	// smtp knows no context, so closing the line is the only way to stop it.
+	line := conn
+	defer context.AfterFunc(ctx, func() { line.Close() })()
+	mailError := func(err error) error {
+		if ctx.Err() != nil {
+			err = context.DeadlineExceeded
+		}
+		return mailError(err)
+	}
 	home := IsLocalHost(host)
 	safe := &tls.Config{ServerName: host, InsecureSkipVerify: home}
 	if port == "465" {
@@ -350,26 +365,30 @@ func mailError(err error) error {
 // AskEmail signs in to the mail server. It sends no email.
 func AskEmail(ctx context.Context, l model.EmailLink) error { return post(ctx, l, nil) }
 
-// SendEmail sends one email. With old, it goes into the same conversation.
-func SendEmail(ctx context.Context, l model.EmailLink, m model.Message, old string) (string, error) {
-	id := fmt.Sprintf("<%s@porchlight>", model.NewID(12))
-	head := []string{
+func newMailID() string { return fmt.Sprintf("<%s@porchlight>", model.NewID(12)) }
+
+func mailHead(l model.EmailLink, m model.Message, id string) []string {
+	return []string{
 		"From: Porchlight <" + l.From + ">", "To: <" + l.To + ">",
 		"Subject: " + mime.QEncoding.Encode("utf-8", strings.Join(strings.Fields(m.Title), " ")),
 		"Date: " + time.Now().Format(time.RFC1123Z), "Message-ID: " + id,
-		"MIME-Version: 1.0", "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64",
-		"Auto-Submitted: auto-generated",
+		"MIME-Version: 1.0", "Auto-Submitted: auto-generated",
 	}
+}
+
+func mailText(m model.Message) string {
+	return strings.ReplaceAll(m.Title+"\n"+m.Plain()+"\n", "\n", "\r\n")
+}
+
+// SendEmail sends one email. With old, it goes into the same conversation.
+func SendEmail(ctx context.Context, l model.EmailLink, m model.Message, old string) (string, error) {
+	id := newMailID()
+	head := append(mailHead(l, m, id), "Content-Type: text/plain; charset=utf-8", "Content-Transfer-Encoding: base64")
 	if old != "" {
 		head = append(head, "In-Reply-To: "+old, "References: "+old)
 	}
-	text := base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(m.Title+"\n"+m.Plain()+"\n", "\n", "\r\n")))
 	var body strings.Builder
-	for len(text) > 76 {
-		body.WriteString(text[:76] + "\r\n")
-		text = text[76:]
-	}
-	body.WriteString(text + "\r\n")
+	writeLines(&body, strings.NewReader(mailText(m)))
 	err := post(ctx, l, func(c *smtp.Client) error {
 		if err := c.Mail(l.From); err != nil {
 			return err

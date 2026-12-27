@@ -88,7 +88,7 @@ Everything is on the page, with the commands to copy:
 
 ## Your data
 
-**Backup:** Settings, then "Password and backup". It is one file with everything: settings, history and connections, locked with your Porchlight password. On a new server, install Porchlight, open its page and press "I have a backup". Without the password, nobody can open the file, and we cannot either.
+**Backup:** Settings, then "Password and backup". It is one file with everything: settings, history and connections, locked with your Porchlight password. On a new server, install Porchlight, open its page and press "I have a backup". Without the password, nobody can open the file, and we cannot either. It can also send one by itself every week or month, to your Telegram, email or Discord.
 
 Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a copy of that folder.
 

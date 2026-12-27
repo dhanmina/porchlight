@@ -121,6 +121,7 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	}
 	return done, a.change(func(s *model.Settings) error {
 		s.Telegram, s.NoMessages = model.TelegramLink{Bot: bot, Chat: chat}, false
+		changedWay(s, model.Telegram, true)
 		return nil
 	})
 }
@@ -136,6 +137,9 @@ func (a *App) scriptFor(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	if !t.IsServer() {
 		return nil, bad("Only a server can send numbers.")
+	}
+	if m := a.settings.Move; a.settings.Trying && m != nil && t.Added <= m.From {
+		return nil, bad("You are only trying this Porchlight, so your servers stay with the real one.")
 	}
 	if a.secrets.Reports[id] == "" {
 		a.secrets.Reports[id] = model.NewID(16)
@@ -185,7 +189,7 @@ func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
 	if first {
 		nudge(a.hurry)
 	}
-	return done, nil
+	return done, a.movedHere(id, "")
 }
 
 var plainHost = regexp.MustCompile(`^[A-Za-z0-9.\-:\[\]]+$`)

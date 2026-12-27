@@ -53,7 +53,7 @@ func TestNothingIsOpenWithoutThePassword(t *testing.T) {
 	h := newHouse(t)
 	b := openBrowser(t, h.app)
 	for _, path := range []string{"GET /api/state", "GET /api/things/media", "GET /api/history", "POST /api/things", "PATCH /api/things/media", "DELETE /api/things/media", "POST /api/things/media/script",
-		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "POST /api/backup", "GET /api/backup/x", "POST /api/try", "POST /api/look",
+		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "POST /api/backup", "GET /api/backup/x", "PUT /api/backup/auto", "DELETE /api/backup/auto", "POST /api/backup/auto/now", "POST /api/move", "POST /api/try", "POST /api/look",
 		"POST /api/proxmox", "GET /api/proxmox", "DELETE /api/proxmox", "POST /api/telegram", "POST /api/telegram/code", "POST /api/ways/discord", "POST /api/ways/telegram/test", "DELETE /api/ways/telegram", "GET /api/ways/ntfy/name", "POST /api/update", "POST /api/update/now", "POST /api/update/seen", "DELETE /api/watchers/x", "POST /api/logout", "POST /api/password"} {
 		method, path, _ := strings.Cut(path, " ")
 		b.call(method, path, nil, 401)

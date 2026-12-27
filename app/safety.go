@@ -145,6 +145,7 @@ func (a *App) takeNewPassword() error {
 	}
 	if hash := trimLine(string(data)); strings.Count(hash, "$") == 2 {
 		a.secrets.Password, a.secrets.Sessions = hash, map[string]int64{}
+		a.secrets.BackupKey = nil // the next sign in makes it again
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
 			return err
 		}

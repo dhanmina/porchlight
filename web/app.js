@@ -7,6 +7,7 @@ import { graphsPage } from './graphs.js';
 import { addPage } from './add.js';
 import { containersPage } from './containers.js';
 import { settingsPage } from './settings.js';
+import { movePage } from './move.js';
 import { toast } from './toast.js';
 import { go, reopen, startMoving, tabNow } from './nav.js';
 
@@ -53,7 +54,9 @@ function show() {
             ? containersPage(app, false)
             : first === 'settings'
               ? settingsPage(app, id)
-              : overviewPage(app);
+              : first === 'move'
+                ? movePage(app)
+                : overviewPage(app);
   const here = (link) => link === tab && 'page';
   root.replaceChildren(
     h(
