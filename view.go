@@ -250,12 +250,15 @@ func (a *App) fullIn(id string, disk *float64, now time.Time) (int, error) {
 	return max(1, int(math.Round(left))), nil
 }
 
+// mostLines is how many lines the page may ask for at once.
+const mostLines = 40
+
 func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
 	_, ok := spans[q.Get("range")]
 	what := q.Get("what")
 	ids := strings.Split(q.Get("things"), ",")
-	if !ok || columns[what] == "" || len(ids) > 8 {
+	if !ok || columns[what] == "" || len(ids) > mostLines {
 		return nil, bad("Porchlight cannot draw that.")
 	}
 	a.mu.Lock()

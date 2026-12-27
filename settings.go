@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -97,6 +98,8 @@ type Look struct {
 	Theme string `json:"theme"` // auto, light, dark
 	Clock string `json:"clock"` // auto, 12, 24
 	Heat  string `json:"heat"`  // c, f
+	Style string `json:"style"` // of the graphs: line, soft, solid
+	Color string `json:"color"` // of the graphs: c1 to c8, or like #2458b8
 }
 
 // Graph is one graph the owner decided to keep.
@@ -108,6 +111,15 @@ type Graph struct {
 	Warn   bool     `json:"warn"`
 	Side   string   `json:"side"`
 	Limit  float64  `json:"limit"`
+
+	// How it looks. Empty means the normal way.
+	Name   string            `json:"name,omitempty"`
+	Style  string            `json:"style,omitempty"`  // line, soft, solid
+	Scale  string            `json:"scale,omitempty"`  // all is 0 to 100%
+	Thick  string            `json:"thick,omitempty"`  // thin, thick
+	Mark   *bool             `json:"mark,omitempty"`   // show the alert line
+	Names  map[string]string `json:"names,omitempty"`  // thing, its name in this graph
+	Colors map[string]string `json:"colors,omitempty"` // thing, its color in this graph
 }
 
 type ProxmoxLink struct {
@@ -156,7 +168,7 @@ func normalSettings() Settings {
 		Things:   []Thing{{ID: internetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
 		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Backup: 8, Remind: 60},
 		Quiet:    QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
-		Look:     Look{Theme: "auto", Clock: "auto", Heat: "c"},
+		Look:     Look{Theme: "auto", Clock: "auto", Heat: "c", Style: "soft", Color: "c1"},
 		Often:    20,
 		Keep:     365,
 		Zone:     "UTC",
@@ -266,9 +278,45 @@ func (s *Settings) check() error {
 			t.RunsOn = ""
 		}
 	}
-	for _, g := range s.Graphs {
-		if len(g.Things) == 0 || len(g.Things) > 8 {
-			return errors.New("A graph shows 1 to 8 things.")
+	s.Look.Style = oneOf(s.Look.Style, "soft", "line", "solid")
+	if !isColor.MatchString(s.Look.Color) {
+		s.Look.Color = "c1"
+	}
+	for i := range s.Graphs {
+		if err := s.Graphs[i].check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// A color goes into the page as it is, so nothing else may get in.
+var isColor = regexp.MustCompile(`^(c[1-8]|#[0-9a-f]{6})$`)
+
+func oneOf(v, normal string, others ...string) string {
+	if slices.Contains(others, v) {
+		return v
+	}
+	return normal
+}
+
+func (g *Graph) check() error {
+	if len(g.Things) == 0 || len(g.Things) > 8 {
+		return errors.New("A graph shows 1 to 8 things.")
+	}
+	g.Name = strings.TrimSpace(g.Name)
+	if len(g.Name) > 80 {
+		return errors.New("Give it a name, up to 80 letters.")
+	}
+	g.Style = oneOf(g.Style, "", "line", "soft", "solid")
+	g.Scale = oneOf(g.Scale, "", "all")
+	g.Thick = oneOf(g.Thick, "", "thin", "thick")
+	gone := func(id string) bool { return !slices.Contains(g.Things, id) }
+	maps.DeleteFunc(g.Colors, func(id, color string) bool { return gone(id) || !isColor.MatchString(color) })
+	maps.DeleteFunc(g.Names, func(id, name string) bool { return gone(id) || strings.TrimSpace(name) == "" })
+	for _, name := range g.Names {
+		if len(name) > 80 {
+			return errors.New("Give it a name, up to 80 letters.")
 		}
 	}
 	return nil

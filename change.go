@@ -265,6 +265,11 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	err = a.change(func(s *Settings) error {
+		// Go writes over the old list and keeps what the new one leaves out.
+		var sent struct{ Graphs json.RawMessage }
+		if json.Unmarshal(body, &sent) == nil && sent.Graphs != nil {
+			s.Graphs = nil
+		}
 		if err := json.Unmarshal(body, s); err != nil {
 			return bad("Porchlight did not understand that.")
 		}

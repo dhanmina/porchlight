@@ -108,7 +108,8 @@ export async function ask(method, path, body) {
 }
 
 // Words. Porchlight talks like a person, never "99.97%".
-let look = { clock: 'auto', heat: 'c' };
+let look = { clock: 'auto', heat: 'c', style: 'soft', color: 'c1' };
+export const lookNow = () => look;
 export const setLook = (next) => {
   look = next;
 };

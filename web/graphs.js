@@ -1,28 +1,18 @@
-// The graphs of everything. It opens with one answer: who is the highest now. All the other
-// lines are quiet, until you press a name.
-import { WHAT, ask, big, h, kept, keepHere, s, say } from './ui.js';
-import { draw, timeAt, secondsAt, missing } from './chart.js';
-import { makerPage, linesOf, nameOf, COLORS, MOST } from './maker.js';
+// The graphs of everything. Each server or website has its own row, and what changed comes first.
+import { STATUS, WHAT, big, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
+import { draw, follow, missing, secondsAt, sides, timeAt } from './chart.js';
+import { changeOf } from './changes.js';
+import { paintOf } from './colors.js';
+import { comparePage, linesFor } from './compare.js';
+import { RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const KINDS = ['memory', 'cpu', 'disk', 'heat', 'time'];
-const TITLES = {
-  memory: 'Memory',
-  cpu: 'CPU',
-  disk: 'Disk',
-  heat: 'Temp',
-  time: innerWidth < 760 ? 'Answers' : 'Answer time',
-};
-const RANGES = ['hour', 'day', 'week', 'month'];
-const TOP = {
-  memory: 'uses the most',
-  cpu: 'works the hardest',
-  disk: 'is the fullest',
-  heat: 'is the hottest',
-  time: 'is the slowest',
-};
+const TITLES = { memory: 'Memory', cpu: 'CPU', disk: 'Disk', heat: 'Temp', time: 'Answer time' };
+const FEW = 8;
+const MORE = 12;
 
 export function graphsPage(app, id) {
-  return id ? makerPage(app, id) : browsePage(app);
+  return id ? comparePage(app, id) : browsePage(app);
 }
 
 function browsePage(app) {
@@ -42,33 +32,36 @@ function browsePage(app) {
   }
   let what = kept('graph', kinds, kinds[0]);
   let range = kept('range', RANGES, 'day');
-  let chosen = ''; // the name you pressed
+  let shown = FEW;
+  let open = ''; // the row that is open
   let data = null;
-  let at = null; // null is now
+  let order = []; // stays the same until you choose something else
   let turn = 0;
 
   const tabs = h('div', { class: 'ranges', role: 'group', 'aria-label': 'What to show' });
   const spans = h('div', { class: 'ranges', role: 'group', 'aria-label': 'How far back' });
-  const headline = h('p', { class: 'answer', role: 'status' });
-  const when = h('span', { class: 'soft when' });
-  const chart = s('svg', { class: 'chart browse-chart', tabindex: '0' });
-  const list = h('div', { class: 'names' });
-  const more = h('p', { class: 'small soft' });
+  const list = h('div', { class: 'card rows graph-rows' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const own = h('div');
 
   const choose = () => {
     const button = (name, on, press) =>
       h('button', { type: 'button', 'aria-pressed': String(on), 'data-key': 'g-' + name, onclick: press }, name);
+    const change = () => {
+      order = [];
+      open = '';
+      shown = FEW;
+      choose();
+      load();
+    };
+    const title = (k) => (k === 'time' && isPhone() ? 'Answers' : TITLES[k]);
     tabs.hidden = kinds.length < 2;
     tabs.replaceChildren(
       ...kinds.map((k) =>
-        button(TITLES[k], k === what, () => {
+        button(title(k), k === what, () => {
           what = k;
-          chosen = '';
           keepHere('graph', k);
-          choose();
-          load();
+          change();
         }),
       ),
     );
@@ -77,27 +70,21 @@ function browsePage(app) {
         button(big(r), r === range, () => {
           range = r;
           keepHere('range', r);
-          choose();
-          load();
+          change();
         }),
       ),
     );
   };
 
-  // Eight lines are the most anyone can read, so only the highest ones.
-  const highest = () =>
-    linesOf(app.state, what)
-      .toSorted((a, b) => (b.now ?? -1) - (a.now ?? -1))
-      .slice(0, MOST);
-
   async function load() {
     const mine = ++turn;
-    const things = highest();
+    const ids = linesOf(app.state, what)
+      .filter((l) => l.status !== 'off')
+      .map((l) => l.id);
     try {
-      const next = await ask('GET', `history?what=${what}&range=${range}&things=${things.map((t) => t.id).join(',')}`);
+      const next = ids.length ? await historyOf(what, range, ids) : { lines: {}, what, range };
       if (mine !== turn) return;
-      data = { ...next, what, range, things: things.filter((t) => next.lines[t.id]) };
-      at = null;
+      data = next;
       wrong.textContent = '';
     } catch (e) {
       if (mine === turn) wrong.textContent = e.message;
@@ -106,74 +93,174 @@ function browsePage(app) {
     paint();
   }
 
+  // What one row says, and how much it needs you.
+  function judge(l) {
+    const { end, step, lines } = data;
+    if (l.now == null) {
+      const [word, tone] = STATUS[l.status];
+      return { ...l, words: l.status === 'working' ? 'No numbers yet' : word, tone, rank: l.status === 'down' ? 0 : 3 };
+    }
+    const limit = limitOf(app.state, l.id, data.what);
+    if (limit > 0 && l.now > limit)
+      return { ...l, words: `Above your alert of ${say(data.what, limit)}`, tone: 'bad', rank: 0 };
+    const { words, size } = changeOf(data.what, lines[l.id], end, step);
+    return { ...l, words, size, tone: size ? 'changed' : 'soft', rank: size ? 1 : 2 };
+  }
+
   function paint() {
-    if (!data?.things.length) return;
-    const { things, lines, end, step } = data;
-    const count = lines[things[0].id].length;
-    const first = things[0].id;
-    const focus = things.some((t) => t.id === chosen) ? chosen : first;
-    const words = (t) => {
-      if (at === null) return t.now == null ? 'off' : say(data.what, t.now);
-      const v = lines[t.id][at];
-      const added = app.state.things.find((x) => x.id === t.id.split(':')[0])?.added ?? 0;
-      return v === null
-        ? missing(secondsAt(at, count, end, step), added, data.downs[t.id], data.gaps, step)
-        : say(data.what, v);
-    };
-    const it = things.find((t) => t.id === focus);
-    const top = focus === first && at === null && things.length > 1 && it.now != null;
-    headline.replaceChildren(
-      h('b', {}, it.name),
-      ' ' + (top ? TOP[data.what] + ', ' : ''),
-      h('b', { class: 'number' }, words(it)),
+    const all = linesOf(app.state, data.what);
+    const rows = all.filter((l) => data.lines[l.id]).map(judge);
+    const off = all.filter((l) => l.status === 'off');
+    if (rows.length !== order.length || rows.some((r) => !order.includes(r.id))) {
+      order = rows
+        .toSorted((a, b) => a.rank - b.rank || (b.size ?? 0) - (a.size ?? 0) || (b.now ?? -1) - (a.now ?? -1))
+        .map((r) => r.id);
+    }
+    rows.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+    // One scale for all rows, so a small change never looks big.
+    const same = sides(
+      data.what,
+      rows.map((r) => data.lines[r.id]),
+      0,
+      true,
     );
-    when.textContent = at === null ? 'Now' : timeAt(at, count, end, step);
-    const quietFirst = things.toSorted((a, b) => (a.id === focus) - (b.id === focus));
-    draw(chart, {
-      lines: quietFirst.map((t) => ({
-        id: t.id,
-        values: lines[t.id],
-        quiet: t.id !== focus,
-        color: t.id === focus ? 'var(--c1)' : 'var(--bar)',
-      })),
-      what: data.what,
-      end,
-      step,
-      height: innerWidth < 760 ? 210 : 330,
-      at,
-      downs: data.downs[focus].map((d) => ({ ...d, name: it.name })),
-      label: `${big(WHAT[data.what])} for the last ${data.range}. ${headline.textContent}`,
-    });
+    const focus = document.activeElement?.dataset.key;
+    const left = rows.length - shown;
     list.replaceChildren(
+      ...(rows.length === 1
+        ? [h('div', { class: 'graph-row alone' }, words(rows[0]), number(rows[0])), details(rows[0], all)]
+        : rows.slice(0, shown).flatMap((r) => row(r, same, all))),
+      ...(left > 0
+        ? [
+            h(
+              'div',
+              { class: 'choice' },
+              h(
+                'button',
+                {
+                  class: 'link',
+                  type: 'button',
+                  'data-key': 'more',
+                  onclick: () => {
+                    shown += MORE;
+                    paint();
+                  },
+                },
+                `Show ${Math.min(left, MORE)} more`,
+              ),
+            ),
+          ]
+        : []),
+      ...(off.length
+        ? [
+            h(
+              'p',
+              { class: 'soft off-line' },
+              off.length > 3
+                ? `${off.length} are off`
+                : `${off.map((l) => l.name).join(', ')} ${off.length > 1 ? 'are' : 'is'} off`,
+            ),
+          ]
+        : []),
+    );
+    if (focus) list.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  const words = (r) =>
+    h(
+      'span',
+      { class: 'words' },
+      h('span', { class: 'strong' }, r.name),
+      h('small', { class: r.tone, style: r.tone === 'changed' && `color: ${paintOf(lookNow().color)}` }, r.words),
+    );
+  const number = (r) => h('b', { class: 'number' }, r.now == null ? '–' : say(data.what, r.now));
+
+  const colorOf = (r) =>
+    r.rank === 0 ? 'var(--bad)' : r.rank === 1 || r.id === open ? paintOf(lookNow().color) : 'var(--bar)';
+
+  function row(r, same, all) {
+    const isOpen = r.id === open;
+    const chart = !isOpen && s('svg', { class: 'chart', height: 44 });
+    if (chart)
+      requestAnimationFrame(() =>
+        draw(chart, {
+          lines: [{ values: data.lines[r.id], color: colorOf(r), fill: lookNow().style }],
+          what: data.what,
+          end: data.end,
+          step: data.step,
+          height: 44,
+          plain: true,
+          sides: same,
+        }),
+      );
+    return [
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'graph-row',
+          'aria-expanded': String(isOpen),
+          'data-key': 'row-' + r.id,
+          onclick: () => {
+            open = isOpen ? '' : r.id;
+            paint();
+          },
+        },
+        words(r),
+        chart || h('span', { class: 'chart' }),
+        number(r),
+        h('span', { class: 'turn' }, icon('next', 18)),
+      ),
+      isOpen && details(r, all),
+    ].filter(Boolean);
+  }
+
+  // The big graph of one row, with times and numbers.
+  function details(r, all) {
+    const { end, step, downs, gaps } = data;
+    const values = data.lines[r.id];
+    const chart = s('svg', { class: 'chart', height: isPhone() ? 200 : 240 });
+    const moment = h('p', { class: 'soft moment' });
+    const thing = app.state.things.find((t) => t.id === r.id.split(':')[0]);
+    const show = (at) => {
+      moment.replaceChildren(
+        at === null
+          ? (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') + ' the graph to see each moment.'
+          : timeAt(at, values.length, end, step) +
+              ': ' +
+              (values[at] === null
+                ? missing(secondsAt(at, values.length, end, step), thing?.added ?? 0, downs[r.id], gaps, step)
+                : say(data.what, values[at])),
+      );
+      chart.classList.toggle('pointing', at !== null);
+      draw(chart, {
+        lines: [{ values, color: colorOf(r), fill: lookNow().style }],
+        what: data.what,
+        end,
+        step,
+        height: isPhone() ? 200 : 240,
+        filled: true,
+        fit: true,
+        downs: downs[r.id],
+        at,
+        label: `${big(WHAT[data.what])} of ${r.name} for the last ${data.range}. ${r.words}`,
+      });
+    };
+    follow(chart, show);
+    requestAnimationFrame(() => show(null));
+    const query = `?what=${data.what}&of=${encodeURIComponent(r.id)}`;
+    return h(
+      'div',
+      { class: 'graph-more' },
+      chart,
+      moment,
       h(
         'div',
-        { class: 'name-row soft small' },
-        h('span', {}, ''),
-        h('span', {}, 'Highest'),
-        h('span', {}, at === null ? 'Now' : 'Then'),
+        { class: 'links' },
+        h('a', { class: 'link', href: '/graphs/new' + query }, all.length > 1 ? 'Compare it' : 'Make your own graph'),
+        thing && h('a', { class: 'link', href: '/thing/' + thing.id }, `Open ${thing.name}`),
       ),
-      ...things.map((t) => {
-        const seen = lines[t.id].filter((v) => v !== null);
-        return h(
-          'button',
-          {
-            class: 'name-row',
-            type: 'button',
-            'aria-pressed': String(t.id === focus),
-            'data-key': 'n-' + t.id,
-            onclick: () => {
-              chosen = t.id;
-              paint();
-            },
-          },
-          h('span', {}, t.name),
-          h('span', { class: 'soft' }, seen.length ? say(data.what, Math.max(...seen)) : '–'),
-          h('b', {}, words(t)),
-        );
-      }),
     );
-    const all = linesOf(app.state, data.what).length;
-    more.textContent = all > MOST ? `These ${MOST} are the highest of ${all}. Every one has its own page too.` : '';
   }
 
   function showOwn() {
@@ -192,42 +279,17 @@ function browsePage(app) {
     );
   }
 
-  const point = (e) => {
-    if (!chart.at) return;
-    at = chart.at(e.clientX - chart.getBoundingClientRect().left);
-    paint();
-  };
-  const back = () => {
-    at = null;
-    paint();
-  };
-  chart.addEventListener('pointermove', point);
-  chart.addEventListener('pointerdown', point);
-  chart.addEventListener('pointerleave', back);
-  chart.addEventListener('blur', back);
-  chart.addEventListener('keydown', (e) => {
-    const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (!go || !data) return;
-    e.preventDefault();
-    const last = data.lines[data.things[0].id].length - 1;
-    at = Math.max(0, Math.min(last, (at ?? last) + go));
-    paint();
-  });
-
+  const many = kinds.some((k) => linesOf(app.state, k).length > 1);
   el.append(
     h(
       'div',
       { class: 'graphs-head' },
       h('h1', { class: 'head' }, 'Graphs'),
-      h('a', { class: 'button', href: '/graphs/new' }, 'Make your own'),
+      h('a', { class: 'button', href: '/graphs/new' }, many ? 'Compare' : 'Make your own'),
     ),
     h('div', { class: 'graphs-bar' }, tabs, spans),
-    h(
-      'div',
-      { class: 'card browse' },
-      h('div', { class: 'browse-graph' }, h('div', { class: 'answer-line' }, headline, when), chart, wrong),
-      h('div', {}, list, more),
-    ),
+    list,
+    wrong,
     own,
   );
   choose();
@@ -237,7 +299,7 @@ function browsePage(app) {
   });
   let checked = app.state.checked;
   const fresh = () => {
-    if (app.state.checked === checked || at !== null) return;
+    if (app.state.checked === checked || list.querySelector('.pointing')) return;
     checked = app.state.checked;
     load();
   };
@@ -247,18 +309,26 @@ function browsePage(app) {
 // One of your graphs, small. Press it to open it.
 function small(app, g) {
   const chart = s('svg', { class: 'chart gap', height: 70 });
-  ask('GET', `history?what=${g.what}&range=${g.range}&things=${g.things.join(',')}`)
+  historyOf(g.what, g.range, g.things)
     .then((d) => {
-      const lines = g.things.filter((id) => d.lines[id]).map((id, i) => ({ values: d.lines[id], color: COLORS[i] }));
-      if (lines.length)
-        draw(chart, { lines, what: g.what, end: d.end, step: d.step, height: 70, plain: true, label: '' });
+      const lines = linesFor(app.state, g, d);
+      if (!lines.length) return;
+      draw(chart, {
+        lines,
+        what: g.what,
+        end: d.end,
+        step: d.step,
+        height: 70,
+        plain: true,
+        fit: g.scale !== 'all',
+      });
     })
     .catch(() => {});
   return h(
     'a',
     { class: 'card', href: '/graphs/' + g.id },
-    h('div', { class: 'strong' }, `${big(WHAT[g.what])}, last ${g.range}`),
-    h('div', { class: 'small soft' }, g.things.map((id) => nameOf(app.state, id, g.what)).join(', ')),
+    h('div', { class: 'strong' }, titleOf(g)),
+    h('div', { class: 'small soft' }, g.things.map((id) => g.names?.[id] || nameOf(app.state, id, g.what)).join(', ')),
     chart,
     g.warn && h('div', { class: 'small soft gap' }, `Sends a message ${g.side} ${say(g.what, g.limit)}`),
   );

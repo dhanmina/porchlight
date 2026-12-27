@@ -1,0 +1,60 @@
+// What can be drawn: every server, website and drive that has a line.
+import { WHAT, ask, big } from './ui.js';
+
+export const RANGES = ['hour', 'day', 'week', 'month'];
+export const MOST = 3; // more lines in one graph lie on top of each other
+
+// With one server that has drives, everybody knows where they are.
+const inServer = (state, t) => (state.things.filter((x) => x.drives?.length).length > 1 ? t.name + ': ' : '');
+
+// Everything that has a line for this. "pve:1234" is a drive of pve.
+export const linesOf = (state, what) =>
+  state.things
+    .filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)))
+    .flatMap((t) => [
+      {
+        id: t.id,
+        name: what === 'heat' ? t.name + ' CPU' : t.name,
+        status: t.status,
+        now: what === 'time' ? t.ms : t[what],
+      },
+      ...(t.drives || [])
+        .filter((d) => !d.gone && d[what] != null)
+        .map((d) => ({ id: t.id + ':' + d.id, name: inServer(state, t) + d.name, status: t.status, now: d[what] })),
+    ])
+    .filter((l) => what !== 'heat' || l.now != null);
+
+export function nameOf(state, id, what) {
+  const [thing, drive] = id.split(':');
+  const t = state.things.find((x) => x.id === thing);
+  if (!t || !drive) return t ? t.name + (what === 'heat' ? ' CPU' : '') : 'Removed';
+  return inServer(state, t) + (t.drives?.find((d) => d.id === drive)?.name ?? 'a drive');
+}
+
+// Above this number the normal alerts send a message. 0 when there is no alert.
+export function limitOf(state, id, what) {
+  const [thing, drive] = id.split(':');
+  const t = state.things.find((x) => x.id === thing);
+  const a = state.settings.alerts;
+  if (!t || !['memory', 'disk', 'heat'].includes(what)) return 0;
+  const d = drive && t.drives?.find((x) => x.id === drive);
+  if (d) {
+    const own = t.ownDrives?.[drive]?.[what];
+    return own ?? (what === 'heat' ? (d.kind === 'hdd' ? a.heatHdd : a.heatNvme) : (t.own.disk ?? a.disk));
+  }
+  return t.own[what] ?? a[what];
+}
+
+export const titleOf = (g) => g.name || `${big(WHAT[g.what])}, last ${g.range}`;
+
+// Porchlight gives 40 lines at a time.
+export async function historyOf(what, range, ids) {
+  let all = null;
+  for (let i = 0; i < ids.length; i += 40) {
+    const next = await ask('GET', `history?what=${what}&range=${range}&things=${ids.slice(i, i + 40).join(',')}`);
+    all = all
+      ? { ...all, lines: { ...all.lines, ...next.lines }, downs: { ...all.downs, ...next.downs } }
+      : { ...next, what, range };
+  }
+  return all;
+}

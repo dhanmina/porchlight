@@ -1,5 +1,6 @@
 import {
   h,
+  s as svg,
   icon,
   chevron,
   ask,
@@ -17,6 +18,9 @@ import {
 import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
+import { draw } from './chart.js';
+import { colorHint, paintOf, picker } from './colors.js';
+import { stylePicker } from './compare.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
@@ -139,6 +143,47 @@ export function settingsPage(app, id) {
     return true;
   };
   return page;
+}
+
+// How the graphs look, with a small one that changes while you choose.
+const SOME = [38, 39, 38, 40, 39, 41, 40, 38, 39, 24, 18, 17, 18, 17, 19, 18, 17, 18];
+function graphLook(l, save) {
+  let { style, color } = l;
+  let timer;
+  const chart = svg('svg', { class: 'chart', height: 90 });
+  const hint = h('p', { class: 'small soft', role: 'status' });
+  const show = () => {
+    const lines = [{ values: SOME, color: paintOf(color), fill: style }];
+    draw(chart, { lines, what: 'memory', end: 0, step: 60, height: 90, plain: true, fit: true });
+    hint.textContent = colorHint(color);
+  };
+  requestAnimationFrame(show);
+  return h(
+    'div',
+    { class: 'graph-look' },
+    h('h3', {}, 'Graphs'),
+    chart,
+    choice({
+      name: 'Style',
+      field: stylePicker(style, (v) => {
+        style = v;
+        show();
+        save({ look: { style } });
+      }),
+    }),
+    h(
+      'div',
+      { class: 'choice' },
+      h('span', { class: 'words strong' }, 'Color'),
+      picker('the graphs', color, (v) => {
+        color = v;
+        show();
+        clearTimeout(timer);
+        timer = setTimeout(() => save({ look: { color } }), 400);
+      }),
+    ),
+    hint,
+  );
 }
 
 const PARTS = {
@@ -527,6 +572,7 @@ const PARTS = {
           ['c', 'Celsius'],
           ['f', 'Fahrenheit'],
         ]),
+      graphLook(l, save),
     ];
   },
 

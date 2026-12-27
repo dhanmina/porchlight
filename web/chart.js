@@ -4,12 +4,17 @@ import { s, say, clock, day, moment, hourName, toHeat, fromHeat } from './ui.js'
 const LEFT = 48;
 const RIGHT = 8;
 const TOP = 22;
+const FILLS = { soft: 0.16, solid: 0.85 }; // how strong the color under a line is
 
 // The lowest and highest number at the side. Everything starts at 0, except temperature:
 // 0 degrees means nothing, and all the lines would lie on top of each other.
-export function sides(what, lists, limit = 0) {
-  if (what !== 'time' && what !== 'heat') return [0, 100];
+export function sides(what, lists, limit = 0, fit = false) {
   const all = lists.flat().filter((v) => v !== null);
+  if (what !== 'time' && what !== 'heat') {
+    // Low lines get a lower top, so they do not all lie at the bottom.
+    const high = Math.max(0, limit, ...all) * 1.04;
+    return [0, (fit && [20, 40, 60].find((n) => n >= high)) || 100];
+  }
   if (what === 'heat') {
     const shown = [...all, ...(limit > 0 ? [limit] : [])].map(toHeat);
     if (!shown.length) shown.push(toHeat(40));
@@ -83,7 +88,7 @@ const nameOf = (l) => (l.name.length > 19 ? l.name.slice(0, 11).trim() + '…' +
 const room = (lines, width) => (width < 520 ? 40 : 62 + Math.max(...lines.map((l) => nameOf(l).length)) * 7.4);
 
 // endNames writes each name at the end of its line. Close ones move apart.
-function endNames(lines, what, y, x, top, floor, faded, width) {
+function endNames(lines, what, y, x, top, floor, faded, width, onlyNames) {
   const list = lines
     .map((l) => ({ l, v: l.values.findLast((v) => v !== null) }))
     .filter((n) => n.v !== undefined)
@@ -100,7 +105,8 @@ function endNames(lines, what, y, x, top, floor, faded, width) {
       opacity: faded(l) ? 0.2 : 1,
       style: `fill: ${l.color}; font-weight: 600; font-size: 14px`,
     });
-    text.textContent = say(what, l.shows ?? v).replace(/ .*/, '°') + (width < 520 ? '' : ' ' + nameOf(l));
+    const number = say(what, l.shows ?? v).replace(/ .*/, '°');
+    text.textContent = onlyNames ? nameOf(l) : number + (width < 520 ? '' : ' ' + nameOf(l));
     return text;
   });
 }
@@ -110,17 +116,21 @@ export function draw(svg, data) {
   const paint = () => {
     const width = svg.clientWidth;
     if (!width) return;
-    const { lines, what, end, step, height = 280, plain, filled, names, downs = [], limit, at, label } = data;
+    const { lines, what, end, step, height = 280, plain, filled, downs = [], limit, at, label } = data;
+    const names = data.names && !(data.names === 'only' && width < 520);
     const count = lines[0]?.values.length || 1;
     const left = plain ? 0 : LEFT,
       right = plain ? 0 : names ? room(lines, width) : RIGHT,
       top = plain ? 4 : filled ? 8 : TOP,
       floor = height - (plain ? 1 : 26);
-    const [least, most] = sides(
-      what,
-      lines.map((l) => l.values),
-      limit,
-    );
+    const [least, most] =
+      data.sides ||
+      sides(
+        what,
+        lines.map((l) => l.values),
+        limit,
+        data.fit,
+      );
     const x = (i) => left + (count > 1 ? i / (count - 1) : 0) * (width - left - right);
     const y = (v) => floor - ((Math.min(Math.max(v, least), most) - least) / (most - least)) * (floor - top);
     const start = end - count * step;
@@ -164,17 +174,24 @@ export function draw(svg, data) {
       }
     }
     for (const l of lines) {
-      if (filled && lines.length === 1 && what !== 'heat')
-        fills.push(s('path', { d: fill(l.values, x, y, floor), fill: 'var(--good-fill)' }));
+      if (FILLS[l.fill] && what !== 'heat')
+        fills.push(
+          s('path', {
+            d: fill(l.values, x, y, floor),
+            fill: l.color,
+            'fill-opacity': FILLS[l.fill],
+            opacity: faded(l) ? 0.2 : 1,
+          }),
+        );
       parts.push(
         s('path', {
           d: path(l.values, x, y),
           fill: 'none',
           stroke: l.color,
-          'stroke-width': l.quiet ? 1.5 : plain || filled ? 2 : 2.5,
+          'stroke-width': l.width ?? (plain || filled ? 2 : 2.5),
           'stroke-linejoin': 'round',
           'stroke-linecap': 'round',
-          opacity: faded(l) ? 0.15 : l.quiet ? 0.4 : 1,
+          opacity: faded(l) ? 0.15 : 1,
         }),
       );
     }
@@ -203,8 +220,7 @@ export function draw(svg, data) {
       );
     }
     // The moment you look at is a dot on each line. No data, no dot.
-    const here =
-      at === undefined || at === null ? [] : lines.filter((l) => !l.quiet && (l.values[at] ?? null) !== null);
+    const here = at === undefined || at === null ? [] : lines.filter((l) => (l.values[at] ?? null) !== null);
     if (here.length && !plain) {
       parts.push(s('path', { d: `M${x(at)} ${top}V${floor}`, stroke: 'var(--edge)', 'stroke-dasharray': '2 5' }));
     }
@@ -212,7 +228,8 @@ export function draw(svg, data) {
       const dot = { cx: x(at), cy: y(l.values[at]), r: 5, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 };
       parts.push(s('circle', { ...dot, opacity: faded(l) ? 0.15 : 1 }));
     }
-    if (names) parts.push(...endNames(lines, what, y, width - right + 10, top, floor, faded, width));
+    if (names)
+      parts.push(...endNames(lines, what, y, width - right + 10, top, floor, faded, width, data.names === 'only'));
     svg.replaceChildren(...fills, ...ticks, ...parts);
     svg.at = (px) => Math.max(0, Math.min(count - 1, Math.round(((px - left) / (width - left - right)) * (count - 1))));
     svg.edges = { left, right };
@@ -237,3 +254,11 @@ export const timeAt = (i, count, end, step) => {
   const t = secondsAt(i, count, end, step); // the newest block is not over yet
   return count * step > 172800 ? moment(t) : clock(t);
 };
+
+// Calls show with the moment under the mouse or finger, and with null when it leaves.
+export function follow(chart, show) {
+  const point = (e) => chart.at && show(chart.at(e.clientX - chart.getBoundingClientRect().left));
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', () => show(null));
+}

@@ -1,13 +1,14 @@
 // The graphs on the page of one server or website.
-import { WHAT, big, h, heat, lighter, s, say, span, usedOf } from './ui.js';
+import { WHAT, big, h, heat, lighter, lookNow, s, say, span, usedOf } from './ui.js';
 import { draw, missing, secondsAt, timeAt } from './chart.js';
+import { paintOf } from './colors.js';
 
 // One graph with its name, the number now, and a line that follows your finger.
 export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height }) {
   const chart = s('svg', { class: 'chart', height }); // the height is known before the lines are
   const note = h('p', {}, calm);
   const view = {
-    lines: [{ values, color: 'var(--good)' }],
+    lines: [{ values, color: paintOf(lookNow().color), fill: lookNow().style }],
     what,
     end: data.end,
     step: data.step,
