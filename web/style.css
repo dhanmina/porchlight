@@ -537,6 +537,33 @@ pre {
 .links .link {
   font-size: 15px;
 }
+.graph-more .links {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.graph-more .links .link {
+  display: inline-flex;
+  align-items: center;
+}
+/* What the graph says, and the button that puts it on the Overview. */
+.graph-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+.graph-foot p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+@media (min-width: 700px) {
+  .graph-foot .pin-button {
+    margin-left: auto;
+  }
+}
 .group .choice.tall {
   padding-bottom: 12px;
 }
@@ -2001,7 +2028,7 @@ input::-webkit-contacts-auto-fill-button {
 .compare-top + .wrong-text {
   margin: -4px 0 12px;
 }
-.compare-top .pin-button[aria-pressed='true']:hover {
+.button.pin-button[aria-pressed='true']:hover:not(:disabled) {
   background: var(--ink);
 }
 .pin-button {

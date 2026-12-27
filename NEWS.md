@@ -2,6 +2,9 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.13
+- Put any graph on your Overview with one press: Every graph has the button "Show on Overview", in Graphs and on the page of each server or website.
+
 ## v1.12.1
 - Updates go through the first time: Sometimes the page said that an update did not work, although it did.
 

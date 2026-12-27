@@ -1,10 +1,69 @@
 // The graphs that people put on the Overview, up to four.
-import { h, s, say } from './ui.js';
+import { ask, h, icon, s, say } from './ui.js';
 import { draw } from './chart.js';
 import { linesFor } from './compare.js';
-import { historyOf, titleOf } from './lines.js';
+import { MOST, MOST_PINNED, historyOf, titleOf } from './lines.js';
+import { toast } from './toast.js';
 
 const pinnedOf = (state) => state.settings.graphs.filter((g) => g.pin);
+
+// The button beside a graph. One press puts just this graph on the Overview, another one takes it off.
+export function pinButton(app, what, things, range) {
+  const full = h('p', { class: 'small wrong-text', role: 'alert' });
+  const ids = things.slice(0, MOST);
+  const thingOf = (id) => id.split(':')[0];
+  // The hottest drives change, so then any pinned graph of the same server counts.
+  const isMine = (g) =>
+    g.pin &&
+    g.what === what &&
+    (ids.length === 1
+      ? g.things.length === 1 && g.things[0] === ids[0]
+      : g.quick && g.things.length > 1 && g.things.every((id) => thingOf(id) === thingOf(ids[0])));
+  const all = () => app.state.settings.graphs;
+  const button = h(
+    'button',
+    { class: 'button with-icon pin-button', type: 'button', 'data-key': `pin-${what}-${ids[0]}` },
+    icon('pin', 20),
+    h('span'),
+  );
+  const show = () => {
+    const on = all().some(isMine);
+    button.setAttribute('aria-pressed', String(on));
+    button.dataset.tip = on ? 'Press to take it off' : 'It shows on your first page';
+    button.lastChild.textContent = on ? 'On your Overview' : 'Show on Overview';
+  };
+  const save = async (graphs, words, action) => {
+    button.disabled = true;
+    full.textContent = '';
+    try {
+      await ask('PATCH', 'settings', { graphs });
+      await app.refresh();
+      toast(words, action);
+    } catch (e) {
+      full.textContent = e.message;
+    }
+    button.disabled = false;
+    show();
+  };
+  const press = () => {
+    const before = all();
+    if (before.some(isMine)) {
+      // A graph that you made yourself stays in Graphs.
+      const after = before.filter((g) => !(isMine(g) && g.quick)).map((g) => (isMine(g) ? { ...g, pin: false } : g));
+      return save(after, 'Taken off your Overview', ['Undo', () => save(before, 'Back on your Overview')]);
+    }
+    if (before.filter((g) => g.pin).length >= MOST_PINNED) {
+      full.textContent = `Your Overview has space for ${MOST_PINNED} graphs. Take one off first.`;
+      return;
+    }
+    const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16);
+    const mine = { id, what, range, things: ids, warn: false, side: 'above', limit: 0, pin: true, quick: true };
+    return save([...before, mine], 'Now on your Overview', ['Show it', () => app.go('/', { main: true })]);
+  };
+  button.addEventListener('click', press);
+  show();
+  return { button, full };
+}
 
 export function pinsPart(app) {
   const el = h('div', { class: 'pins' });
@@ -34,8 +93,7 @@ export function pinsPart(app) {
             h(
               'span',
               { style: `color: ${l.color}` },
-              l.name,
-              ' ',
+              lines.length > 1 && l.name + ' ',
               h('b', { class: 'strong' }, l.now == null ? '–' : say(g.what, l.now)),
             ),
           ),
@@ -58,7 +116,13 @@ export function pinsPart(app) {
       }));
       el.replaceChildren(
         ...cards.map(({ g, chart, now }) =>
-          h('a', { class: 'card pin', href: '/graphs/' + g.id }, h('div', { class: 'strong' }, titleOf(g)), chart, now),
+          h(
+            'a',
+            { class: 'card pin', href: '/graphs/' + g.id },
+            h('div', { class: 'strong' }, titleOf(g, app.state)),
+            chart,
+            now,
+          ),
         ),
       );
       if (cards.length) requestAnimationFrame(() => fill(cards));

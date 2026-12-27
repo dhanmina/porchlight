@@ -121,7 +121,8 @@ type Graph struct {
 	Warn   bool     `json:"warn"`
 	Side   string   `json:"side"`
 	Limit  float64  `json:"limit"`
-	Pin    bool     `json:"pin,omitempty"` // also on the Overview
+	Pin    bool     `json:"pin,omitempty"`   // also on the Overview
+	Quick  bool     `json:"quick,omitempty"` // made only for the pin, so it goes away with it
 
 	// How it looks. Empty means the normal way.
 	Name   string            `json:"name,omitempty"`

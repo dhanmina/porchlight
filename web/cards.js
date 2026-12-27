@@ -4,7 +4,7 @@ import { draw, missing, secondsAt, timeAt } from './chart.js';
 import { paintOf } from './colors.js';
 
 // One graph with its name, the number now, and a line that follows your finger.
-export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height }) {
+export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height, pin }) {
   const chart = s('svg', { class: 'chart', height }); // the height is known before the lines are
   const note = h('p', {}, calm);
   const view = {
@@ -43,12 +43,13 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
     { class: 'graph' },
     h('div', { class: 'graph-top' }, h('span', {}, name), h('b', {}, now)),
     chart,
-    note,
+    h('div', { class: 'graph-foot' }, note, pin.button),
+    pin.full,
   );
 }
 
 // The heat of the CPU and of every drive in one graph. Point at a name, and the others fade.
-export function heatCard(lines, t, data, range, height) {
+export function heatCard(lines, t, data, range, height, pin) {
   const chart = s('svg', { class: 'chart', height }); // the height is known before the lines are
   const count = lines[0].values.length;
   let at = null;
@@ -120,6 +121,8 @@ export function heatCard(lines, t, data, range, height) {
         ),
       ),
     ),
+    h('div', { class: 'graph-foot' }, pin.button),
+    pin.full,
   );
 }
 

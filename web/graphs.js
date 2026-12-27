@@ -5,6 +5,7 @@ import { changeOf } from './changes.js';
 import { paintOf } from './colors.js';
 import { comparePage, linesFor } from './compare.js';
 import { lastView } from './nav.js';
+import { pinButton } from './pins.js';
 import { RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const KINDS = ['memory', 'cpu', 'disk', 'heat', 'time'];
@@ -250,6 +251,7 @@ function browsePage(app) {
     };
     follow(chart, show);
     requestAnimationFrame(() => show(null));
+    const pin = pinButton(app, data.what, [r.id], data.range);
     const query = `?what=${data.what}&of=${encodeURIComponent(r.id)}`;
     return h(
       'div',
@@ -259,14 +261,20 @@ function browsePage(app) {
       h(
         'div',
         { class: 'links' },
-        h('a', { class: 'link', href: '/graphs/new' + query }, all.length > 1 ? 'Compare it' : 'Make your own graph'),
+        pin.button,
+        h(
+          'a',
+          { class: 'link', href: '/graphs/new' + query },
+          all.length > 1 ? 'Compare with others' : 'Make your own graph',
+        ),
         thing && h('a', { class: 'link', href: '/thing/' + thing.id }, `Open ${thing.name}`),
       ),
+      pin.full,
     );
   }
 
   function showOwn() {
-    const graphs = app.state.settings.graphs;
+    const graphs = app.state.settings.graphs.filter((g) => !g.quick);
     own.replaceChildren(
       ...(graphs.length
         ? [
@@ -331,7 +339,7 @@ function small(app, g) {
   return h(
     'a',
     { class: 'card', href: '/graphs/' + g.id },
-    h('div', { class: 'strong' }, titleOf(g)),
+    h('div', { class: 'strong' }, titleOf(g, app.state)),
     h('div', { class: 'small soft' }, g.things.map((id) => g.names?.[id] || nameOf(app.state, id, g.what)).join(', ')),
     chart,
     g.warn && h('div', { class: 'small soft gap' }, `Sends a message ${g.side} ${say(g.what, g.limit)}`),

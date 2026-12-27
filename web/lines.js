@@ -47,7 +47,18 @@ export function limitOf(state, id, what) {
   return t.own[what] ?? a[what];
 }
 
-export const titleOf = (g) => g.name || `${big(WHAT[g.what])}, last ${g.range}`;
+// Lines of one server have its name in the title: "Mini PC memory, last day".
+export function titleOf(g, state) {
+  if (g.name) return g.name;
+  const [id] = g.things;
+  const server = (x) => x.split(':')[0];
+  const one =
+    state &&
+    (g.things.length === 1
+      ? g.names?.[id] || nameOf(state, id, g.what)
+      : g.things.every((x) => server(x) === server(id)) && state.things.find((t) => t.id === server(id))?.name);
+  return `${one ? `${one} ${WHAT[g.what]}` : big(WHAT[g.what])}, last ${g.range}`;
+}
 
 // Porchlight gives 40 lines at a time.
 export async function historyOf(what, range, ids) {

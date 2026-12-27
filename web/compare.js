@@ -141,6 +141,7 @@ export function comparePage(app, id) {
   });
   const isReady = () => !g.warn || g.limit > 0;
   const store = () => {
+    delete g.quick; // you changed it, so now it is your own graph
     clearTimeout(timer);
     timer = null;
     return save(state().settings.graphs.map((x) => (x.id === id ? { ...g, id } : x)));
@@ -273,7 +274,7 @@ export function comparePage(app, id) {
   const hasLine = () => (g.mark ?? g.warn) && alertLine() > 0;
 
   function paint() {
-    title.textContent = g.name || (old ? titleOf(g) : big(WHAT[g.what]));
+    title.textContent = g.name || (old ? titleOf(g, state()) : big(WHAT[g.what]));
     if (!data || data.what !== g.what) return;
     const lines = linesFor(state(), g, data, all);
     if (!lines.length) return;
@@ -488,7 +489,7 @@ export function comparePage(app, id) {
             field: h('input', {
               class: 'field',
               maxlength: 40,
-              placeholder: titleOf({ ...g, name: '' }),
+              placeholder: titleOf({ ...g, name: '' }, state()),
               value: g.name ?? '',
               oninput: (e) => set({ name: e.target.value }),
             }),
@@ -686,7 +687,7 @@ export function comparePage(app, id) {
   return {
     ready,
     view: () => ({ g: old ? null : g, open, range }),
-    title: old ? titleOf(g) : 'Compare',
+    title: old ? titleOf(g, state()) : 'Compare',
     el: h('div', {}, backLink('/graphs', 'Graphs'), body),
     // A new check came, so the graph moves too.
     fresh: () => {

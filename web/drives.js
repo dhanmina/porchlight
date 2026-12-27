@@ -2,6 +2,7 @@
 import { ask, fromHeat, h, heat, heatUnit, icon, isPhone, percent, toHeat, usedOf, kept, keepHere } from './ui.js';
 import { choice, number, saver } from './rows.js';
 import { graphCard, peak } from './cards.js';
+import { pinButton } from './pins.js';
 
 const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storage in Proxmox' };
 
@@ -136,7 +137,18 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
   const same = (v) => v;
   const card = (what, name, now, calm) =>
     lines[what] &&
-    graphCard({ what, name, now, calm, values: lines[what], t, data, range, height: narrow ? 150 : 120 });
+    graphCard({
+      what,
+      name,
+      now,
+      calm,
+      values: lines[what],
+      t,
+      data,
+      range,
+      height: narrow ? 150 : 120,
+      pin: pinButton(app, what, [t.id + ':' + d.id], range),
+    });
   const parts = [
     d.disk !== null && {
       what: 'disk',

@@ -18,6 +18,7 @@ import {
 import { backLink, lastView } from './nav.js';
 import { drivesPart } from './drives.js';
 import { settingsPanel } from './panel.js';
+import { pinButton } from './pins.js';
 import { graphCard, heatCard, noteFor } from './cards.js';
 
 export function thingPage(app, id, more) {
@@ -120,6 +121,7 @@ export function thingPage(app, id, more) {
     const label = field && field.dataset.key;
     graphs.replaceChildren(
       ...graphsAndEvents(
+        app,
         t,
         data,
         range,
@@ -267,7 +269,7 @@ function howLong(state, t) {
 // The short names on the buttons of a phone.
 const TILES = { cpu: 'CPU', memory: 'Memory', disk: 'Disk', heat: 'Temp' };
 
-function graphsAndEvents(t, data, range, pick, view, drives) {
+function graphsAndEvents(app, t, data, range, pick, view, drives) {
   const now = {
     cpu: percent(t.cpu),
     memory: percent(t.memory),
@@ -294,6 +296,7 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
         data,
         range,
         height,
+        pin: pinButton(app, what, [t.id], range),
       });
     }
     const lines = [
@@ -303,7 +306,8 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
     // More than 8 lines are spaghetti, so only the hottest.
     const hottest = lines.toSorted((a, b) => (b.now ?? 0) - (a.now ?? 0)).slice(0, 8);
     const shown = lines.filter((l) => hottest.includes(l));
-    return heatCard(shown, t, data, range, height);
+    const ids = hottest.map((l) => (l.id === 'cpu' ? t.id : t.id + ':' + l.id));
+    return heatCard(shown, t, data, range, height, pinButton(app, what, ids, range));
   };
   if (hot.length) now.heat = heat(Math.max(t.heat ?? 0, ...hot.map((d) => d.heat ?? 0)));
   const cards = (tiles ? [one] : kinds).map(draw);
