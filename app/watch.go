@@ -41,13 +41,16 @@ type App struct {
 	hears    bool      // the helper is new enough to tell about containers
 	here     check.Here
 
-	hurry   chan struct{} // check again now
-	tell    chan struct{} // messages may be waiting
-	closing chan struct{} // Porchlight stops
-	order   chan struct{} // the helper has something to do
-	news    chan struct{} // Docker said something
-	around  chan struct{} // a new Porchlight has to look around
-	learn   chan struct{} // Proxmox may know something new
+	hurry     chan struct{} // check again now
+	tell      chan struct{} // messages may be waiting
+	closing   chan struct{} // Porchlight stops
+	order     chan struct{} // the helper has something to do
+	restart   chan struct{} // a restored backup is ready
+	link      backupLink    // a download that waits
+	restoring sync.Mutex    // one backup at a time
+	news      chan struct{} // Docker said something
+	around    chan struct{} // a new Porchlight has to look around
+	learn     chan struct{} // Proxmox may know something new
 }
 
 // State is what we know about one thing right now.
@@ -89,7 +92,7 @@ func newApp(dir string) (*App, error) {
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
-		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), around: make(chan struct{}, 1),
+		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), around: make(chan struct{}, 1),
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
@@ -169,7 +172,7 @@ func (a *App) watch(ctx context.Context) {
 func (a *App) round(ctx context.Context) {
 	a.mu.Lock()
 	things := slices.Clone(a.settings.Things)
-	link, secret := a.settings.Proxmox, a.secrets.Proxmox
+	link, secret, docker := a.settings.Proxmox, a.secrets.Proxmox, a.docker
 	a.mu.Unlock()
 
 	results := map[string]check.Result{}
@@ -205,6 +208,9 @@ func (a *App) round(ctx context.Context) {
 	for _, t := range things {
 		if t.Kind == model.KindHere {
 			results[t.ID] = a.here.Read()
+			if !docker.At.IsZero() && !docker.Fits { // a backup came to a server where we cannot see them
+				results[t.ID] = check.Result{Unknown: true, Why: "Porchlight cannot read the numbers of this server."}
+			}
 		}
 		if t.IsServer() || t.Kind == model.KindContainer {
 			continue

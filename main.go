@@ -39,7 +39,9 @@ func main() {
 	var err error
 	switch flag.Arg(0) {
 	case "":
-		err = app.Serve(*dir, *listen)
+		if err = app.Serve(*dir, *listen); errors.Is(err, app.ErrRestart) {
+			err = syscall.Exec("/proc/self/exe", os.Args, os.Environ()) // the same program, with the restored data
+		}
 	case "password":
 		err = app.NewPassword(model.Files{Dir: *dir})
 	case "health":

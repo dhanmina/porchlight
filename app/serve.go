@@ -14,6 +14,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -22,6 +23,11 @@ var Version = "dev"
 
 // Serve runs until someone stops it.
 func Serve(dir, listen string) error {
+	if restored, err := backup.Take(dir); err != nil {
+		return err
+	} else if restored {
+		log.Println("Everything from the backup is back.")
+	}
 	app, err := newApp(dir)
 	if err != nil {
 		return err
@@ -39,9 +45,15 @@ func Serve(dir, listen string) error {
 	go app.watchDomains(ctx)
 	go app.lookAround(ctx)
 
+	restarts := false
 	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	go func() {
-		<-ctx.Done()
+		select {
+		case <-ctx.Done():
+		case <-app.restart:
+			restarts = true
+			stop()
+		}
 		close(app.closing) // the helper waits for an answer all the time
 		wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -66,7 +78,10 @@ func Serve(dir, listen string) error {
 	if len(app.secrets.Watchers) > 0 {
 		app.files.SaveSecrets(app.secrets)
 	}
-	return app.store.Close()
+	if err := app.store.Close(); err != nil || !restarts {
+		return err
+	}
+	return ErrRestart
 }
 
 // NewPassword is for the first password, or for someone who forgot it. It works while Porchlight runs.

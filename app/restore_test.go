@@ -1,0 +1,145 @@
+package app
+
+import (
+	"bytes"
+	"encoding/json"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/dhanmina/porchlight/backup"
+	"github.com/dhanmina/porchlight/model"
+)
+
+func (b *browser) restore(password string, file []byte, want int) string {
+	b.t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	form.WriteField("password", password)
+	part, _ := form.CreateFormFile("file", "x.backup")
+	part.Write(file)
+	form.Close()
+	res, err := b.http.Post(b.base+"/api/restore", form.FormDataContentType(), &body)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	out, _ := io.ReadAll(res.Body)
+	if res.StatusCode != want {
+		b.t.Fatalf("got %d, want %d: %s", res.StatusCode, want, out)
+	}
+	return string(out)
+}
+
+func (b *browser) backup(password string) (link, file string) {
+	b.t.Helper()
+	var out struct{ Link string }
+	json.Unmarshal([]byte(b.call("POST", "/api/backup", map[string]string{"password": password}, 200)), &out)
+	return out.Link, b.call("GET", out.Link, nil, 200)
+}
+
+func TestBackupMovesEverything(t *testing.T) {
+	old := newHouse(t)
+	old.app.secrets.Proxmox = "proxmox-key"
+	old.app.secrets.UpdateKey = "old-helper"
+	old.app.settings.Docker = model.Docker{Watch: true, Host: "10.0.0.5"}
+	b := openBrowser(t, old.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	b.call("POST", "/api/backup", map[string]string{"password": "wrong"}, 400)
+	link, file := b.backup("long enough")
+	b.call("GET", link, nil, 404) // it works once
+	for _, secret := range []string{"proxmox-key", "media", "SQLite"} {
+		if strings.Contains(file, secret) {
+			t.Fatal("anybody can read", secret)
+		}
+	}
+	if old.app.settings.SavedAt == 0 {
+		t.Fatal("it does not remember the backup")
+	}
+	if left, _ := filepath.Glob(filepath.Join(old.dir, backup.Unfinished+"*")); len(left) != 0 {
+		t.Fatal(left)
+	}
+
+	dir := t.TempDir()
+	app, err := newApp(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.secrets.UpdateKey = "new-helper"
+	n := openBrowser(t, app)
+	if text := n.restore("wrong one", []byte(file), 400); !strings.Contains(text, "password") {
+		t.Fatal(text)
+	}
+	n.restore("long enough", []byte("hello"), 400)
+	n.restore("long enough", []byte(file[:len(file)-100]), 400)
+	if _, err := os.Stat(filepath.Join(dir, backup.Folder)); err == nil {
+		t.Fatal("a bad backup stays on the disk")
+	}
+	n.restore("long enough", []byte(file), 200)
+	select {
+	case <-app.restart:
+	default:
+		t.Fatal("it does not start again")
+	}
+	app.store.Close()
+	if ok, err := backup.Take(dir); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if app, err = newApp(dir); err != nil {
+		t.Fatal(err)
+	}
+	defer app.store.Close()
+	if _, ok := app.settings.Thing("media"); !ok || app.secrets.Proxmox != "proxmox-key" || app.secrets.UpdateKey != "new-helper" || app.settings.Docker.Host != "" || !app.settings.Docker.Watch {
+		t.Fatalf("%+v %+v", app.settings.Docker, app.secrets.UpdateKey)
+	}
+	// This device is signed in, the ones of the old server are not.
+	again := openBrowser(t, app)
+	again.http.Jar.SetCookies(mustURL(again.base), n.http.Jar.Cookies(mustURL(n.base)))
+	again.call("GET", "/api/state", nil, 200)
+	if len(app.secrets.Sessions) != 1 {
+		t.Fatal(len(app.secrets.Sessions))
+	}
+}
+
+func TestStrangersCannotRestore(t *testing.T) {
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	link := ""
+	var out struct{ Link string }
+	json.Unmarshal([]byte(b.call("POST", "/api/backup", map[string]string{"password": "long enough"}, 200)), &out)
+	link = out.Link
+	stranger := openBrowser(t, h.app)
+	stranger.call("GET", link, nil, 401)
+	_, file := b.backup("long enough")
+	stranger.restore("long enough", []byte(file), 401)
+	res, err := stranger.http.Post(stranger.base+"/api/restore", "text/plain", strings.NewReader("x"))
+	if err != nil || res.StatusCode != http.StatusUnauthorized {
+		t.Fatal(res, err)
+	}
+}
+
+func TestNewerBackup(t *testing.T) {
+	asVersion(t, "v9.0")
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	_, file := b.backup("long enough")
+	Version = "v1.14"
+	if text := b.restore("long enough", []byte(file), 400); !strings.Contains(text, "Update this Porchlight first") {
+		t.Fatal(text)
+	}
+}
+
+func mustURL(text string) *url.URL {
+	u, err := url.Parse(text)
+	if err != nil {
+		panic(err)
+	}
+	return u
+}

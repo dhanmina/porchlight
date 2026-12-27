@@ -87,7 +87,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	step("copy")
 
 	// The new version did not work, so this is the old one again.
-	h.app.secrets.Updating.At -= 60 // it started before us
+	h.app.secrets.Updating.At -= 3600 // it started before us
 	h.app.files.SaveSecrets(h.app.secrets)
 	h.start()
 	step("back")

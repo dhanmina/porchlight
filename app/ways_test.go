@@ -157,7 +157,7 @@ func TestWhereMessagesGoStaysSecret(t *testing.T) {
 	b.call("POST", "/api/ways/discord", map[string]any{"address": hook}, 200)
 	b.call("POST", "/api/ways/ntfy", map[string]any{"ntfy": map[string]string{"server": url, "topic": "porchlight-secret", "token": "tk_1"}}, 200)
 	h.app.secrets.Email = model.EmailLink{From: "me@example.com", To: "me@example.com", Server: "smtp.example.com:465", User: "me", Password: "hidden-word"}
-	for _, page := range []string{"/api/state", "/api/settings/file"} {
+	for _, page := range []string{"/api/state"} {
 		out := b.call("GET", page, nil, 200)
 		for _, secret := range []string{"abcdefghijklmnop", "porchlight-secret", "tk_1", "hidden-word"} {
 			if strings.Contains(out, secret) {

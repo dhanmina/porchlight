@@ -2,7 +2,7 @@
 
 It watches your servers and websites, and tells you what is wrong in plain words.
 
-![The overview when one server is down, with two graphs above the servers, on a computer and on a phone](docs/overview-with-graphs.png)
+![The overview when one server is down, with two graphs above the servers, on a computer and on a phone](docs/overview-graphs-with-numbers.png)
 
 I used two apps for this: one said what was down, the other said why. Porchlight is both in one, for our home.
 
@@ -88,7 +88,9 @@ Everything is on the page, with the commands to copy:
 
 ## Your data
 
-Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
+**Backup:** Settings, then "Password and backup". It is one file with everything: settings, history and connections, locked with your Porchlight password. On a new server, install Porchlight, open its page and press "I have a backup". Without the password, nobody can open the file, and we cannot either.
+
+Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a copy of that folder.
 
 Forgot the password?
 
@@ -113,6 +115,7 @@ sh build.sh
 - `store` remembers the numbers and the problems.
 - `model` has the things, the settings and the words.
 - `web` is the page, and `scripts` runs on your other devices.
+- `backup` puts everything into one locked file, and takes it back.
 - `swap` is the helper: it puts a new version in the place of the old one, and back when it does not work. It also listens to Docker.
 
 The page has no build step. `sh tools/check.sh` looks for typing mistakes in it with TypeScript.

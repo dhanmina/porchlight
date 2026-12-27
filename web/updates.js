@@ -43,6 +43,25 @@ const STEPS = [
 const stepOf = (app) => (app.lost && app.state.update.step !== 'back' ? 'start' : app.state.update.step);
 const isSlow = (app) => Date.now() / 1000 - app.state.update.since > 90;
 
+// The steps change in place. Drawing the whole page again would make it blink.
+let steps = null;
+export function moveSteps(app) {
+  if (!steps?.isConnected || !app.state.update.busy) return false;
+  const next = busy(app);
+  if (next.querySelectorAll('li').length !== steps.querySelectorAll('li').length) return false;
+  const old = steps.querySelectorAll('li');
+  next.querySelectorAll('li').forEach((li, n) => {
+    if (li.className === old[n].className) return;
+    old[n].className = li.className;
+    if (li.hasAttribute('aria-current')) old[n].setAttribute('aria-current', 'step');
+    else old[n].removeAttribute('aria-current');
+    old[n].querySelector('i').replaceChildren(...li.querySelector('i').childNodes);
+  });
+  const words = next.querySelector('p').textContent;
+  if (steps.querySelector('p').textContent !== words) steps.querySelector('p').textContent = words;
+  return true;
+}
+
 function busy(app) {
   const next = app.state.update.busy;
   const step = stepOf(app);
@@ -75,7 +94,7 @@ function busy(app) {
 
 export function updatesPart(app, save, again) {
   const { update: u, version, settings } = app.state;
-  if (u.busy) return busy(app);
+  if (u.busy) return (steps = busy(app));
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const patch = async (change) => {
     if (await save(change)) again();

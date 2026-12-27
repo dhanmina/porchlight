@@ -170,7 +170,8 @@ type Settings struct {
 	AutoUpdate bool             `json:"autoUpdate,omitempty"` // at night, without asking
 	AutoHour   int              `json:"autoHour"`             // hour of the day for that
 	Docker     Docker           `json:"docker"`
-	Found      *Found           `json:"found,omitempty"` // until the owner saw it
+	SavedAt    int64            `json:"savedAt,omitempty"` // the last backup that the owner saved
+	Found      *Found           `json:"found,omitempty"`   // until the owner saw it
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.

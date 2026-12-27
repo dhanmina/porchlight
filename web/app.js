@@ -153,6 +153,7 @@ function isOld(version) {
   try {
     if (sessionStorage.getItem('loaded') === version) return false; // once is enough
     sessionStorage.setItem('loaded', version);
+    sessionStorage.setItem('before', root.innerHTML); // so the page is never empty in between
   } catch {
     return false;
   }
@@ -167,7 +168,7 @@ async function refresh() {
     const next = await ask('GET', 'state');
     if (mine !== newest) return;
     next.got = Date.now();
-    if (isOld(next.version)) return;
+    if (!next.update.busy && isOld(next.version)) return;
     const { busy, last } = next.update;
     // The Updates page says it already.
     if (app.state?.update.busy && !busy && last?.ok && location.pathname !== '/settings/updates') {

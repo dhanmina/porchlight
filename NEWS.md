@@ -2,6 +2,11 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.14
+- Get everything back after a broken disk, or move to a new server: Save one locked file in Settings, Password and backup. A new Porchlight opens it on its first page.
+- See how high a line is on your Overview: The graphs there now have numbers and times at the side.
+- Updates do not blink any more: You see it from the next update on.
+
 ## v1.13
 - Put any graph on your Overview with one press: Every graph has the button "Show on Overview", in Graphs and on the page of each server or website.
 

@@ -1,20 +1,15 @@
 package app
 
 import (
-	"archive/zip"
 	"cmp"
 	"encoding/json"
 	"io"
-	"log"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dhanmina/porchlight/model"
-	"github.com/dhanmina/porchlight/store"
 )
 
 // change edits a copy of the settings, and uses it only if it is right and saved.
@@ -304,86 +299,13 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		keep := model.CopyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
-		s.Form, s.Docker, s.Found = keep.Form, keep.Docker, keep.Found
+		s.Form, s.Docker, s.Found, s.SavedAt = keep.Form, keep.Docker, keep.Found, keep.SavedAt
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
 		return nil
 	})
 	return done, err
-}
-
-func (a *App) settingsFile(w http.ResponseWriter, r *http.Request) (any, error) {
-	a.mu.Lock()
-	data, err := json.MarshalIndent(a.settings, "", "  ")
-	a.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	w.Header().Set("Content-Disposition", `attachment; filename="porchlight-settings.json"`)
-	w.Header().Set("Content-Type", "application/json")
-	w.Write(data)
-	return nil, nil
-}
-
-func (a *App) loadSettings(w http.ResponseWriter, r *http.Request) (any, error) {
-	next := model.NormalSettings()
-	next.Things = nil
-	if err := json.NewDecoder(r.Body).Decode(&next); err != nil || len(next.Things) == 0 {
-		return nil, bad("That is not a settings file from Porchlight.")
-	}
-	if next.Form > model.Form {
-		return nil, bad("That file is from a newer Porchlight. Update this one first.")
-	}
-	next.Docker.First = false
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	// A file from someone else must not decide where a saved key or a message goes.
-	next.Proxmox.Print = ""
-	if a.secrets.Proxmox != "" {
-		next.Proxmox = a.settings.Proxmox
-	}
-	if a.secrets.Telegram != "" {
-		next.Telegram = a.settings.Telegram
-	}
-	if err := a.change(func(s *model.Settings) error { *s = next; return nil }); err != nil {
-		return nil, err
-	}
-	nudge(a.hurry)
-	return done, nil
-}
-
-// fullCopy is the settings and the history in one zip. Passwords and tokens stay out.
-func (a *App) fullCopy(w http.ResponseWriter, r *http.Request) (any, error) {
-	if err := a.store.Copy(time.Now()); err != nil {
-		return nil, err
-	}
-	a.mu.Lock()
-	settings, err := json.MarshalIndent(a.settings, "", "  ")
-	a.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	names := store.ListCopies(a.store.Dir)
-	file, err := os.Open(filepath.Join(a.store.Dir, "copies", names[len(names)-1]))
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
-	http.NewResponseController(w).SetWriteDeadline(time.Time{}) // a big history takes longer
-	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="porchlight-copy.zip"`)
-	z := zip.NewWriter(w)
-	if part, err := z.Create("settings.json"); err == nil {
-		part.Write(settings)
-	}
-	if part, err := z.Create("history.db"); err == nil {
-		io.Copy(part, file)
-	}
-	if err := z.Close(); err != nil {
-		log.Println("could not send the copy:", err)
-	}
-	return nil, nil
 }
 
 // noThanks remembers a "no", so Porchlight does not ask the same thing again.

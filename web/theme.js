@@ -11,3 +11,21 @@ function showTheme(choice) {
 }
 dark.addEventListener('change', () => showTheme());
 showTheme();
+
+// After an update the page loads itself again. Until it is ready it looks like it did before,
+// so nothing blinks. This runs as soon as the empty page is there, before anyone sees it.
+try {
+  const before = sessionStorage.getItem('before');
+  sessionStorage.removeItem('before');
+  if (before) {
+    const wait = new MutationObserver(() => {
+      const place = document.getElementById('app');
+      if (!place) return;
+      wait.disconnect();
+      if (!place.childElementCount) place.innerHTML = before;
+    });
+    wait.observe(document.documentElement, { childList: true, subtree: true });
+  }
+} catch {
+  // some browsers keep nothing, and then the page is empty for a moment
+}

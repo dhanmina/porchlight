@@ -1,4 +1,18 @@
 import { h, mark, ask, command } from './ui.js';
+import { restoreForm } from './backup.js';
+
+// A new server gets everything from the old one.
+function restorePage(back) {
+  return h(
+    'main',
+    { class: 'login' },
+    mark(68, 'wait'),
+    h('h1', {}, 'Get everything back'),
+    h('p', { class: 'soft' }, 'Your settings, history and connections come from the file.'),
+    restoreForm(),
+    h('p', { class: 'gap' }, h('button', { class: 'link', type: 'button', onclick: back }, 'Start without a backup')),
+  );
+}
 
 // Nobody may choose the password here, so it says where to do it.
 function closedPage() {
@@ -45,7 +59,7 @@ export function loginPage({ new: isNew, closed }, done) {
     }
   };
   setTimeout(() => field.focus());
-  return h(
+  const page = h(
     'main',
     { class: 'login' },
     mark(68, isNew ? 'wait' : 'on'),
@@ -65,5 +79,20 @@ export function loginPage({ new: isNew, closed }, done) {
       wrong,
       h('div', {}, button),
     ),
+    isNew &&
+      h(
+        'p',
+        { class: 'gap' },
+        h(
+          'button',
+          { class: 'link', type: 'button', onclick: (e) => openBackup(e.currentTarget.closest('main')) },
+          'I have a backup',
+        ),
+      ),
   );
+  const openBackup = (now) => {
+    const other = restorePage(() => other.replaceWith(page));
+    now.replaceWith(other);
+  };
+  return page;
 }

@@ -5,6 +5,7 @@ import { linesFor } from './compare.js';
 import { MOST, MOST_PINNED, historyOf, titleOf } from './lines.js';
 import { toast } from './toast.js';
 
+const HEIGHT = 150;
 const pinnedOf = (state) => state.settings.graphs.filter((g) => g.pin);
 
 // The button beside a graph. One press puts just this graph on the Overview, another one takes it off.
@@ -75,7 +76,7 @@ export function pinsPart(app) {
     const mine = ++turn;
     asked = Date.now();
     await Promise.all(
-      cards.map(async ({ g, chart, now }) => {
+      cards.map(async ({ g, chart, now, big }) => {
         const d = await historyOf(g.what, g.range, g.things).catch(() => null);
         if (!d || mine !== turn) return;
         const lines = linesFor(app.state, g, d);
@@ -84,18 +85,19 @@ export function pinsPart(app) {
           what: g.what,
           end: d.end,
           step: d.step,
-          height: 96,
-          plain: true,
+          height: HEIGHT,
+          filled: true,
+          label: titleOf(g, app.state),
           fit: g.scale !== 'all',
         });
+        const number = (l) => (l.now == null ? '–' : say(g.what, l.now));
+        // One line has its number beside the title. More lines need their names.
+        const one = lines.length === 1;
+        big.textContent = one ? number(lines[0]) : '';
+        now.hidden = one;
         now.replaceChildren(
           ...lines.map((l) =>
-            h(
-              'span',
-              { style: `color: ${l.color}` },
-              lines.length > 1 && l.name + ' ',
-              h('b', { class: 'strong' }, l.now == null ? '–' : say(g.what, l.now)),
-            ),
+            h('span', { style: `color: ${l.color}` }, l.name, ' ', h('b', { class: 'strong' }, number(l))),
           ),
         );
       }),
@@ -111,15 +113,16 @@ export function pinsPart(app) {
       drawn = look;
       cards = graphs.map((g) => ({
         g,
-        chart: s('svg', { class: 'chart', height: 96 }),
+        chart: s('svg', { class: 'chart', height: HEIGHT }),
         now: h('div', { class: 'small pin-now' }),
+        big: h('b', {}),
       }));
       el.replaceChildren(
-        ...cards.map(({ g, chart, now }) =>
+        ...cards.map(({ g, chart, now, big }) =>
           h(
             'a',
             { class: 'card pin', href: '/graphs/' + g.id },
-            h('div', { class: 'strong' }, titleOf(g, app.state)),
+            h('div', { class: 'graph-top' }, h('span', { class: 'pin-title' }, titleOf(g, app.state)), big),
             chart,
             now,
           ),

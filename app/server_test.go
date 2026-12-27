@@ -53,7 +53,7 @@ func TestNothingIsOpenWithoutThePassword(t *testing.T) {
 	h := newHouse(t)
 	b := openBrowser(t, h.app)
 	for _, path := range []string{"GET /api/state", "GET /api/things/media", "GET /api/history", "POST /api/things", "PATCH /api/things/media", "DELETE /api/things/media", "POST /api/things/media/script",
-		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "GET /api/settings/file", "POST /api/settings/file", "GET /api/copy", "POST /api/try", "POST /api/look",
+		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "POST /api/backup", "GET /api/backup/x", "POST /api/try", "POST /api/look",
 		"POST /api/proxmox", "GET /api/proxmox", "DELETE /api/proxmox", "POST /api/telegram", "POST /api/telegram/code", "POST /api/ways/discord", "POST /api/ways/telegram/test", "DELETE /api/ways/telegram", "GET /api/ways/ntfy/name", "POST /api/update", "POST /api/update/now", "POST /api/update/seen", "DELETE /api/watchers/x", "POST /api/logout", "POST /api/password"} {
 		method, path, _ := strings.Cut(path, " ")
 		b.call(method, path, nil, 401)
@@ -107,21 +107,6 @@ func TestFirstDay(t *testing.T) {
 	}
 	if h.app.reports["pve"].Heat == nil {
 		t.Fatal("the heat did not arrive")
-	}
-
-	// Settings go out and come back. Secrets do not go out.
-	file := b.call("GET", "/api/settings/file", nil, 200)
-	if strings.Contains(file, key) || strings.Contains(file, "1:x") {
-		t.Fatal("a secret is in the settings file")
-	}
-	b.call("DELETE", "/api/things/media", nil, 200)
-	b.call("POST", "/api/settings/file", json.RawMessage(file), 200)
-	if _, ok := h.app.settings.Thing("media"); !ok {
-		t.Fatal("media did not come back")
-	}
-	b.call("POST", "/api/settings/file", "hello", 400)
-	if zip := b.call("GET", "/api/copy", nil, 200); !strings.HasPrefix(zip, "PK") {
-		t.Fatal("not a zip")
 	}
 
 	b.call("POST", "/api/password", map[string]string{"old": "wrong", "new": "another one"}, 400)

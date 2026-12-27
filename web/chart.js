@@ -144,7 +144,7 @@ export function draw(svg, data) {
     const ticks = [];
     const fills = []; // under the light lines
     const faded = (l) => data.only && l.id !== data.only;
-    for (const share of plain ? [0] : [0, 0.25, 0.5, 0.75, 1]) {
+    for (const share of plain ? [0] : height < 180 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]) {
       const v = least + (most - least) * share;
       parts.push(s('path', { d: `M${left} ${y(v)}H${width - right}`, stroke: 'var(--grid)' }));
       if (!plain) parts.push(s('text', { x: 0, y: y(v) + 4 }, say(what, v).replace('under 1 ms', '0 ms')));

@@ -33,22 +33,6 @@ func TestForgottenPasswordWhileItRuns(t *testing.T) {
 	}
 }
 
-func TestSettingsFromAStranger(t *testing.T) {
-	h := newHouse(t)
-	h.app.secrets.Proxmox = "secret"
-	h.app.settings.Proxmox = model.ProxmoxLink{Address: "https://10.0.0.1:8006", User: "a@pve!b", Print: "abc"}
-	b := openBrowser(t, h.app)
-	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
-	var file map[string]any
-	json.Unmarshal([]byte(b.call("GET", "/api/settings/file", nil, 200)), &file)
-	file["proxmox"] = map[string]string{"address": "https://evil.example:8006", "user": "a@pve!b"}
-	file["telegram"] = map[string]any{"bot": "evil", "chat": 666}
-	b.call("POST", "/api/settings/file", file, 200)
-	if s := h.app.settings; s.Proxmox.Address != "https://10.0.0.1:8006" || s.Proxmox.Print != "abc" || s.Telegram.Chat != 7 {
-		t.Fatalf("the stranger decides where secrets go: %+v %+v", s.Proxmox, s.Telegram)
-	}
-}
-
 func TestManyGuessesAtOnce(t *testing.T) {
 	var g guesses
 	now := time.Now()

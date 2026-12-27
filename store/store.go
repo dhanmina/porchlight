@@ -238,16 +238,13 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 
 // Copies are full and safe to read while Porchlight works. The newest three stay.
 func (s *Store) Copy(now time.Time) error {
-	if err := s.flush(); err != nil {
-		return err
-	}
 	dir := filepath.Join(s.Dir, "copies")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
 	path := filepath.Join(dir, "history-"+now.Format("2006-01-02")+".db")
 	os.Remove(path + ".new")
-	if _, err := s.DB.Exec("VACUUM INTO ?", path+".new"); err != nil {
+	if err := s.CopyTo(path + ".new"); err != nil {
 		return err
 	}
 	if err := os.Rename(path+".new", path); err != nil {
@@ -259,6 +256,24 @@ func (s *Store) Copy(now time.Time) error {
 		all = all[1:]
 	}
 	return nil
+}
+
+// CopyTo writes the whole history to a new file.
+func (s *Store) CopyTo(path string) error {
+	if err := s.flush(); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec("VACUUM INTO ?", path)
+	return err
+}
+
+// Try tells if the history in a folder is whole.
+func Try(dir string) error {
+	s, err := tryStore(dir, filepath.Join(dir, "history.db"))
+	if err != nil {
+		return err
+	}
+	return s.DB.Close()
 }
 
 // ListCopies gives the names of the copies, oldest first.

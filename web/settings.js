@@ -18,10 +18,11 @@ import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
-import { updateMood, updatesPart } from './updates.js';
+import { moveSteps, updateMood, updatesPart } from './updates.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
+import { restoreForm, saveForm } from './backup.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
@@ -31,7 +32,7 @@ const SECTIONS = [
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['look', 'Look', 'look', 'The same on all your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
-  ['safety', 'Password and copies', 'lock', 'Your password, and copies to get everything back.'],
+  ['safety', 'Password and backup', 'lock', 'Your password, and one file to get everything back.'],
   ['updates', 'Updates', 'fresh', 'New versions of Porchlight.'],
 ];
 const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
@@ -155,7 +156,7 @@ export function settingsPage(app, id) {
   page.fresh = () => {
     if (id !== 'updates' || updateMood(app) === mood) return;
     mood = updateMood(app);
-    show();
+    if (!moveSteps(app)) show();
   };
   page.moved = (path) => {
     if (!path.startsWith('/settings')) return false;
@@ -493,7 +494,7 @@ const PARTS = {
       }),
       choice({
         name: 'Time zone',
-        help: connected(app.state).length ? 'For quiet hours and messages' : 'For the nightly copy',
+        help: connected(app.state).length ? 'For quiet hours and messages' : 'For the times in messages',
         field: select(
           'Time zone',
           zones.map((z) => [z, z.replaceAll('_', ' ')]),
@@ -506,34 +507,11 @@ const PARTS = {
   },
 
   safety(app) {
-    const file = h('input', { type: 'file', accept: '.json,application/json', hidden: true });
-    const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-    file.addEventListener('change', async () => {
-      const text = await file.files[0]?.text();
-      file.value = '';
-      if (
-        !text ||
-        !(await sure(
-          'Use this settings file?',
-          'It replaces your list of servers and all your choices. Your history and passwords stay.',
-          'Use it',
-        ))
-      )
-        return;
-      try {
-        JSON.parse(text);
-        const res = await fetch('/api/settings/file', {
-          method: 'POST',
-          body: text,
-          headers: { 'Content-Type': 'application/json' },
-        });
-        if (!res.ok) throw new Error((await res.json()).error);
-        await app.refresh();
-        app.finished('/');
-      } catch (e) {
-        wrong.textContent = e instanceof SyntaxError ? 'That is not a settings file from Porchlight.' : e.message;
-      }
-    });
+    const saved = app.state.settings.savedAt;
+    const savePlace = h('div');
+    const saving = openers(savePlace, 'Cancel', 'button');
+    const openPlace = h('div');
+    const opening = openers(openPlace, 'Cancel', 'button');
     const change = h('div');
     const { opener, close } = openers(change, 'Cancel', 'button');
     const form = () => {
@@ -581,25 +559,37 @@ const PARTS = {
       }),
       change,
       choice({
-        name: 'Copy of everything',
-        help: app.state.lastCopy
-          ? 'Made every night. Last one on ' +
-            new Date(app.state.lastCopy + 'T12:00').toLocaleDateString([], { month: 'short', day: 'numeric' })
-          : 'Made every night, after 2:30',
-        field: h('a', { class: 'button', href: '/api/copy', download: true }, 'Download'),
-      }),
-      choice({
-        name: 'Your settings as a file',
-        help: 'To move to a new server, or go back. No passwords inside.',
-        field: h(
-          'span',
-          { class: 'buttons' },
-          h('a', { class: 'button', href: '/api/settings/file', download: true }, 'Save'),
-          h('button', { class: 'button', onclick: () => file.click() }, 'Load'),
-          file,
+        name: 'Backup',
+        help: saved
+          ? 'Last saved ' + new Date(saved * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' })
+          : 'Everything in one file: settings, history and connections',
+        field: saving.opener('Save a backup', () =>
+          saveForm(() =>
+            saving.close(
+              h(
+                'p',
+                { class: 'right-text', style: 'padding-bottom: 15px' },
+                'It is in your downloads. Keep it somewhere else than on this server.',
+              ),
+            ),
+          ),
         ),
       }),
-      wrong,
+      savePlace,
+      choice({
+        name: 'Get everything back',
+        help: 'From a backup that you saved, also from another server',
+        field: opening.opener('Open a backup', () =>
+          restoreForm(() =>
+            sure(
+              'Replace everything here?',
+              'The settings and history that are here now go away. The ones from the backup come back.',
+              'Replace it',
+            ),
+          ),
+        ),
+      }),
+      openPlace,
       choice({
         name: 'This device',
         help: 'You are signed in here',

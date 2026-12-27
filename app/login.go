@@ -69,19 +69,23 @@ func (a *App) signIn(w http.ResponseWriter, r *http.Request) error {
 			delete(a.secrets.Sessions, hash)
 		}
 	}
-	value := model.NewID(32)
-	a.secrets.Sessions[cookieHash(value)] = now.AddDate(0, 0, cookieDays).Unix()
+	newCookie(w, r, &a.secrets)
 	// With a full disk the owner must still get in. The sign-in is then only in memory.
 	if err := a.files.SaveSecrets(a.secrets); store.IsFull(err) {
 		log.Println("could not save the sign-in:", err)
 	} else if err != nil {
 		return err
 	}
+	return nil
+}
+
+func newCookie(w http.ResponseWriter, r *http.Request, secrets *model.Secrets) {
+	value := model.NewID(32)
+	secrets.Sessions[cookieHash(value)] = time.Now().AddDate(0, 0, cookieDays).Unix()
 	http.SetCookie(w, &http.Cookie{
 		Name: cookieName, Value: value, Path: "/", MaxAge: cookieDays * 86400, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 		Secure: r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https",
 	})
-	return nil
 }
 
 func (a *App) signedIn(r *http.Request) bool {

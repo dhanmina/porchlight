@@ -48,9 +48,9 @@ func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
 	wrong := &guesses{}
 
-	answer := func(h handler) http.HandlerFunc {
+	limited := func(most int64, h handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
-			r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+			r.Body = http.MaxBytesReader(w, r.Body, most)
 			data, err := h(w, r)
 			w.Header().Set("Cache-Control", "no-store")
 			if err != nil {
@@ -78,6 +78,7 @@ func (a *App) routes() http.Handler {
 			}
 		}
 	}
+	answer := func(h handler) http.HandlerFunc { return limited(2<<20, h) }
 	open := func(path string, h handler) { mux.HandleFunc(path, answer(h)) }
 	// Everything else needs the password.
 	private := func(path string, h handler) {
@@ -222,9 +223,9 @@ func (a *App) routes() http.Handler {
 	private("POST /api/pause", a.pause)
 	private("POST /api/problems/{id}/know", a.know)
 	private("PATCH /api/settings", a.changeSettings)
-	private("GET /api/settings/file", a.settingsFile)
-	private("POST /api/settings/file", a.loadSettings)
-	private("GET /api/copy", a.fullCopy)
+	private("POST /api/backup", a.askBackup(wrong))
+	private("GET /api/backup/{id}", a.sendBackup)
+	mux.HandleFunc("POST /api/restore", limited(mostUpload, a.restore(wrong))) // it asks who you are by itself
 	private("POST /api/try", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var t model.Thing
 		if err := read(r, &t); err != nil {

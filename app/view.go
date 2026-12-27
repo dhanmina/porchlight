@@ -145,18 +145,13 @@ func (a *App) view() (any, error) {
 	}
 	settings := model.CopyOf(a.settings)
 	settings.Things = nil
-	copies := store.ListCopies(a.store.Dir)
-	last := ""
-	if len(copies) > 0 {
-		last = strings.TrimSuffix(strings.TrimPrefix(copies[len(copies)-1], "history-"), ".db")
-	}
 	ways := a.wayViews()
 	return map[string]any{
 		"now": now.Unix(), "checked": a.checked.Unix(), "version": Version,
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
 		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "lastCopy": last, "watchers": a.watchers(now),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now),
 	}, nil
 }
 

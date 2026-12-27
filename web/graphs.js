@@ -320,7 +320,7 @@ function browsePage(app) {
 
 // One of your graphs, small. Press it to open it.
 function small(app, g) {
-  const chart = s('svg', { class: 'chart gap', height: 70 });
+  const chart = s('svg', { class: 'chart gap', height: 130 });
   historyOf(g.what, g.range, g.things)
     .then((d) => {
       const lines = linesFor(app.state, g, d);
@@ -330,8 +330,8 @@ function small(app, g) {
         what: g.what,
         end: d.end,
         step: d.step,
-        height: 70,
-        plain: true,
+        height: 130,
+        filled: true,
         fit: g.scale !== 'all',
       });
     })
