@@ -23,6 +23,9 @@ func main() {
 	listen := flag.String("listen", env("PORCHLIGHT_LISTEN", ":8060"), "address and port of the page")
 	flag.Parse()
 	check.TelegramAPI = env("PORCHLIGHT_TELEGRAM", check.TelegramAPI)
+	check.DiscordAPI = env("PORCHLIGHT_DISCORD", check.DiscordAPI)
+	check.Registry = env("PORCHLIGHT_REGISTRY", check.Registry)
+	check.NewsPage = env("PORCHLIGHT_NEWS", check.NewsPage)
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		log.Fatal(err)
 	}

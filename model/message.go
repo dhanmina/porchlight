@@ -132,14 +132,53 @@ func (p *Problem) Lines(s Settings) []string {
 	return out
 }
 
-// MessageText is one problem as a Telegram message.
-func (p *Problem) MessageText(s Settings) string {
-	lines := []string{"<b>" + html.EscapeString(p.Title(s.Look)) + "</b>"}
-	for _, line := range p.Lines(s) {
+// Message is what we say, before it is made ready for Telegram, Discord, ntfy or email.
+type Message struct {
+	Title string
+	Lines []string
+	Note  string // the owner's own note
+}
+
+// Words is one problem as a message.
+func (p *Problem) Words(s Settings) Message {
+	m := Message{Title: p.Title(s.Look), Lines: p.Lines(s)}
+	if p.End == 0 {
+		m.Note = p.Fix
+	}
+	return m
+}
+
+// HTML is the message for Telegram.
+func (m Message) HTML() string {
+	lines := []string{"<b>" + html.EscapeString(m.Title) + "</b>"}
+	for _, line := range m.Lines {
 		lines = append(lines, html.EscapeString(line))
 	}
-	if p.Fix != "" && p.End == 0 {
-		lines = append(lines, "", "<i>Your note:</i> "+html.EscapeString(p.Fix))
+	if m.Note != "" {
+		lines = append(lines, "", "<i>Your note:</i> "+html.EscapeString(m.Note))
+	}
+	return strings.Join(lines, "\n")
+}
+
+var plainMarks = strings.NewReplacer(`\`, `\\`, "*", `\*`, "_", `\_`, "~", `\~`, "`", "\\`", "|", `\|`, "<", `\<`, ">", `\>`, "[", `\[`, "]", `\]`, "#", `\#`)
+
+// Markdown is the message for Discord. Names from servers must not change how it looks.
+func (m Message) Markdown() string {
+	lines := []string{"**" + plainMarks.Replace(m.Title) + "**"}
+	for _, line := range m.Lines {
+		lines = append(lines, plainMarks.Replace(line))
+	}
+	if m.Note != "" {
+		lines = append(lines, "", "*Your note:* "+plainMarks.Replace(m.Note))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// Plain is everything under the title, for ntfy and email.
+func (m Message) Plain() string {
+	lines := m.Lines
+	if m.Note != "" {
+		lines = append(append([]string{}, lines...), "", "Your note: "+m.Note)
 	}
 	return strings.Join(lines, "\n")
 }

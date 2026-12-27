@@ -40,6 +40,8 @@ const SHAPES = {
   back: '<path d="M12.500 3.500L6 10l6.500 6.500"/>',
   next: '<path d="M7.500 3.500L14 10l-6.500 6.500"/>',
   grip: '<path d="M4 7.500h12M4 12.500h12"/>',
+  fresh:
+    '<path d="M16 8.500A6.500 6.500 0 0 0 4.500 7M4 11.500A6.500 6.500 0 0 0 15.500 13M4.200 3.500V7h3.500M15.800 16.500V13h-3.500"/>',
   search: '<circle cx="9" cy="9" r="5"/><path d="M12.800 12.800L17 17"/>',
   boxes:
     '<rect x="3" y="3.500" width="14" height="5.500" rx="1.500"/><rect x="3" y="11" width="14" height="5.500" rx="1.500"/><path d="M6 6.250h.1M6 13.750h.1"/>',
@@ -113,7 +115,7 @@ export async function ask(method, path, body) {
   if (res.status === 401 && !['login', 'hello'].includes(path)) {
     dispatchEvent(new Event('signed-out'));
   }
-  if (!res.ok) throw new Refused(data.error || 'That did not work.');
+  if (!res.ok) throw Object.assign(new Refused(data.error || 'That did not work.'), { status: res.status });
   return data;
 }
 

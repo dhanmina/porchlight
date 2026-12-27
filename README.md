@@ -2,12 +2,13 @@
 
 It watches your servers and websites, and tells you what is wrong in plain words.
 
-![The overview when one server is down, on a computer and on a phone](docs/overview-status-icon.png)
+![The overview when one server is down, on a computer and on a phone](docs/overview-one-box.png)
 
 I used two apps for this: one said what was down, the other said why. Porchlight is both in one, for our home.
 
-- **One problem, one message.** When a server goes down, you hear about the server, not about every app on it. The same Telegram message changes when it is back.
+- **One problem, one message.** When a server goes down, you hear about the server, not about every app on it. The same message changes when it is back.
 - **A clue.** The message says what was unusual just before, like "memory was at 97%".
+- **Messages your way.** Telegram, Discord, ntfy or email, and more than one if you want.
 - **Your own note.** Write how to fix it once, and it comes with the message.
 - **Graphs that say what changed.** "Fell from 38% to 17% at 3:50 AM" comes first, and the others are "As usual". Compare up to 3 in one graph, choose the colors, and get a message with your own number.
 - **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
@@ -15,6 +16,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
 - **Every drive has its own row.** How full it is, how hot it is, and a message when it is gone.
 - **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
+- **It tells you about updates.** A small dot and one quiet message when a new version is ready. You can turn it off.
 - **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
 ![The graphs of every server, and one server opened on a phone](docs/graphs-soft-lines.png)
@@ -33,7 +35,7 @@ docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchli
 
 Open `http://your-server:8060` and choose a password. That's all.
 
-To update it later, run these, and then the first command again. Your settings and history stay:
+To update it later, look in Settings, then Updates, or run these, and then the first command again. Your settings and history stay:
 
 ```
 docker pull ghcr.io/dhanmina/porchlight
@@ -70,12 +72,12 @@ Everything is on the page, with the commands to copy:
 
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
 - **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
-- **Telegram:** Settings, then Telegram. You need your own bot, which is free.
+- **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email.
 - **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
 
 ## Your data
 
-Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Telegram token and the Proxmox key. Only root can open them. The token and the key are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
+Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
 
 Forgot the password?
 
@@ -96,7 +98,7 @@ sh build.sh
 ```
 
 - `app` decides what is wrong and tells you about it. It also answers the page.
-- `check` asks: websites, ports, DNS servers, devices, Proxmox and Telegram.
+- `check` asks: websites, ports, DNS servers, devices and Proxmox. It also sends the messages.
 - `store` remembers the numbers and the problems.
 - `model` has the things, the settings and the words.
 - `web` is the page, and `scripts` runs on your other devices.

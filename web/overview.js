@@ -36,7 +36,7 @@ export function overviewPage(app) {
     const now = JSON.stringify([
       s.things,
       s.problems,
-      s.telegram,
+      s.ways,
       s.links,
       s.fresh,
       s.unsaved,
@@ -59,10 +59,14 @@ export function overviewPage(app) {
   };
   const subtitle = () => {
     const line = el.querySelector('.checked');
-    if (!line) return;
-    const [text, late] = underTitle(app);
+    const { text, late = false, small = false } = topLine(app);
     if (line.textContent !== text) line.textContent = text;
     line.classList.toggle('warn', late);
+    line.parentElement.classList.toggle('for-phone', small);
+    for (const age of el.querySelectorAll('[data-start]')) {
+      const words = span(nowOf(app.state) - age.dataset.start);
+      if (age.textContent !== words) age.textContent = words;
+    }
   };
   paint();
   const tick = setInterval(subtitle, 1000);
@@ -70,34 +74,22 @@ export function overviewPage(app) {
   return { el, fresh: paint, leave: () => clearInterval(tick) };
 }
 
-// The line under the title. The time of the last check matters only when it is late.
-function underTitle(app) {
+// One quiet line at the top. What is wrong stands in its own box, so there the line only counts,
+// and only a phone shows it, beside the light.
+function topLine(app) {
   const s = app.state;
-  if (app.lost) return [app.lost, true];
-  if (s.checked <= 0) return ['This takes a few seconds', false];
-  const now = s.now + (Date.now() - s.got) / 1000;
-  const old = now - s.checked;
-  if (old > s.settings.often + 60) return [`Last checked ${span(old)} ago`, true];
-  const p = headline(s);
+  if (app.lost) return { text: app.lost, late: true };
+  if (s.checked <= 0) return { text: 'Checking everything for the first time. This takes a few seconds.' };
+  const old = nowOf(s) - s.checked;
+  if (old > s.settings.often + 60) return { text: `Last checked ${span(old)} ago`, late: true };
+  const n = s.problems.length;
+  if (n) return { text: n === 1 ? '1 problem' : n + ' problems', small: true };
+  if (s.settings.paused[''] > s.now) return { text: 'Everything is paused.' };
   const paused = s.things.filter((t) => t.status === 'paused');
-  if (isCalm(app)) {
-    const resting = paused.length === 1 ? paused[0].name + ' is' : paused.length + ' are';
-    return ['Everything is working, checked just now.' + (paused.length ? ` ${resting} paused.` : ''), false];
-  }
-  if (!p) return [s.problems.length ? '' : 'Checked just now', false];
-  if (p.kind === 'cert' || p.kind === 'backup') return ['', false];
-  return [`For ${span(now - p.start)}. ${p.why && p.kind === 'down' ? p.why : ''}`.trim(), false];
+  const resting = paused.length === 1 ? paused[0].name + ' is' : paused.length + ' are';
+  return { text: 'Everything is working, checked just now.' + (paused.length ? ` ${resting} paused.` : '') };
 }
-
-// When all is well, one quiet line is enough.
-const isCalm = (app) =>
-  !app.lost && !app.state.problems.length && app.state.checked > 0 && !(app.state.settings.paused[''] > app.state.now);
-
-// headline is the one problem that the title talks about.
-function headline(s) {
-  const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
-  return s.problems.length === 1 ? s.problems[0] : down.length === 1 ? down[0] : null;
-}
+const nowOf = (s) => s.now + (Date.now() - s.got) / 1000;
 
 // What you filter stays while you look at other pages.
 const search = { show: 'all', text: '' };
@@ -168,28 +160,14 @@ function build(app, again, peek, togglePeek) {
     'sites',
     seen.filter((t) => !t.server),
   );
-  const off = s.settings.paused[''] > s.now;
   const only = s.things.length === 1;
-  let title = 'Everything is working';
-  if (app.lost) title = 'Porchlight does not answer';
-  else if (headline(s)) title = headline(s).title;
-  else if (s.problems.length) title = s.problems.length + ' things need your attention';
-  else if (off) title = 'Everything is paused';
-  else if (s.checked <= 0) title = 'Checking everything for the first time';
   const first = [
-    isCalm(app)
-      ? h('div', { class: 'calm' }, mark(24, moodOf(app)), h('h1', { class: 'checked' }))
-      : h(
-          'div',
-          { class: 'hero' },
-          mark(68, moodOf(app)),
-          h('div', {}, h('h1', {}, title), h('p', { class: 'checked' })),
-        ),
+    h('div', { class: 'calm' }, mark(24, moodOf(app)), h('h1', { class: 'checked' })),
     s.problems.length > 0 &&
       h(
         'div',
         { class: 'trouble' },
-        s.problems.map((p) => problemCard(app, p, p !== headline(s))),
+        s.problems.map((p) => problemCard(app, p)),
       ),
     pauses(app),
     notice(app),
@@ -266,7 +244,16 @@ function lately(s) {
   ];
 }
 
-function problemCard(app, p, named) {
+// "Since 2:18 PM." becomes "For 2 minutes, since 2:18 PM.", with the reason behind it.
+function problemLines(app, p) {
+  const [since, ...rest] = p.lines;
+  if (!since?.startsWith('Since ')) return p.lines.map((line) => h('p', {}, line));
+  const why = rest[0] === p.why ? ' ' + rest.shift() : '';
+  const age = h('span', { 'data-start': p.start }, span(nowOf(app.state) - p.start));
+  return [h('p', {}, 'For ', age, ', since ' + since.slice(6) + why), rest.map((line) => h('p', {}, line))];
+}
+
+function problemCard(app, p) {
   const thing = app.state.things.find((t) => t.id === p.thing);
   const know = press(app, () => ask('POST', `problems/${p.id}/know`));
   if (p.known) {
@@ -290,8 +277,8 @@ function problemCard(app, p, named) {
   return h(
     'section',
     { class: 'problem' + (p.kind === 'down' || p.kind === 'blind' ? ' is-down' : '') },
-    named && h('h2', {}, p.title),
-    p.lines.filter((line) => named || line !== p.why).map((line) => h('p', {}, line)),
+    h('h2', {}, p.title),
+    problemLines(app, p),
     p.fix && h('p', { class: 'note' }, h('b', { class: 'strong' }, 'Your note: '), p.fix),
     h(
       'div',

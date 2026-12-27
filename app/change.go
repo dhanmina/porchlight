@@ -278,7 +278,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		}
 		keep := model.CopyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
-		s.Seen, s.NoLink = keep.Seen, keep.NoLink
+		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}

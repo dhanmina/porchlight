@@ -1,5 +1,6 @@
 // A graph of your own: up to 3 lines, with its settings behind the gear at the top right.
 import { WHAT, ask, big, fromHeat, h, heatUnit, icon, isPhone, lookNow, s, say, toHeat } from './ui.js';
+import { connected } from './messages.js';
 import { choice, line, saver, select, toggle } from './rows.js';
 import { draw, follow, missing, secondsAt, timeAt } from './chart.js';
 import { colorHint, nextColor, paintOf, picker } from './colors.js';
@@ -561,15 +562,15 @@ export function comparePage(app, id) {
     if (focus) panel.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   }
 
-  // A message with your own number. It needs Telegram.
+  // A message with your own number. It needs a way to send it.
   function message() {
-    if (!state().telegram.connected) {
+    if (!connected(state()).length) {
       if (state().settings.noMessages) return null;
       return h(
         'p',
         { class: 'small soft' },
         'It can also send you a message. For that, ',
-        h('a', { href: '/settings/telegram' }, 'connect Telegram'),
+        h('a', { href: '/settings/messages' }, 'choose how'),
         '.',
       );
     }

@@ -28,8 +28,8 @@ type WatcherView struct {
 	Stopped bool   `json:"stopped"`
 }
 
-// noteWatcher remembers who asked. Only the script knows the number of the chat,
-// so other apps that open this address are not counted.
+// noteWatcher remembers who asked. Only the script knows the number of the chat, or
+// the key from its command, so other apps that open this address are not counted.
 func (a *App) noteWatcher(r *http.Request, now time.Time) error {
 	q := r.URL.Query()
 	name := q.Get("watch")
@@ -38,8 +38,9 @@ func (a *App) noteWatcher(r *http.Request, now time.Time) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	chat := a.settings.Telegram.Chat
-	if chat == 0 || q.Get("chat") != strconv.FormatInt(chat, 10) {
+	chat, key := a.settings.Telegram.Chat, a.secrets.WatchKey
+	byChat := chat != 0 && q.Get("chat") == strconv.FormatInt(chat, 10)
+	if !byChat && (key == "" || q.Get("key") != key) {
 		return nil
 	}
 	last, known := a.secrets.Watchers[name]

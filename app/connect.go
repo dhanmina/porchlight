@@ -102,7 +102,7 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 		return nil, bad(err.Error())
 	}
 	if in.Test {
-		if _, err := check.SendMessage(r.Context(), in.Token, chat, "<b>Test from Porchlight</b>\nIt works. Go back to Porchlight and press Save, and your messages will come here.", false, 0); err != nil {
+		if _, err := check.SendMessage(r.Context(), in.Token, chat, firstTest.HTML(), false, 0); err != nil {
 			return nil, bad(err.Error())
 		}
 		return map[string]string{"bot": bot, "who": who}, nil
@@ -114,7 +114,8 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.secrets.Telegram = in.Token
-	a.telegram, a.pairing = TelegramState{}, pairing{}
+	a.pairing = pairing{}
+	delete(a.ways, model.Telegram)
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
 		return nil, err
 	}

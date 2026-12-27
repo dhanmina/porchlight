@@ -255,32 +255,16 @@ func (a *App) routes() http.Handler {
 	})
 	private("POST /api/telegram", a.connectTelegram)
 	private("POST /api/telegram/code", a.telegramCode)
-	private("POST /api/telegram/test", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		a.mu.Lock()
-		token, chat := a.secrets.Telegram, a.settings.Telegram.Chat
-		a.mu.Unlock()
-		if token == "" {
-			return nil, bad("Connect Telegram first.")
-		}
-		_, err := check.SendMessage(r.Context(), token, chat, "<b>Test from Porchlight</b>\nIt works. When something is wrong, you get a message here.", false, 0)
-		if err != nil {
-			return nil, bad(err.Error())
-		}
-		a.mu.Lock()
-		a.telegram = TelegramState{Last: time.Now().Unix()}
-		a.mu.Unlock()
-		return done, nil
-	})
-	private("DELETE /api/telegram", func(w http.ResponseWriter, r *http.Request) (any, error) {
+	private("POST /api/ways/{way}", a.connectWay)
+	private("POST /api/ways/{way}/test", a.testWay)
+	private("DELETE /api/ways/{way}", a.disconnectWay)
+	private("GET /api/ways/ntfy/name", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
-		a.secrets.Telegram, a.telegram = "", TelegramState{}
-		if err := a.files.SaveSecrets(a.secrets); err != nil {
-			return nil, err
-		}
-		return done, a.change(func(s *model.Settings) error { s.Telegram = model.TelegramLink{}; return nil })
+		return map[string]string{"name": a.secrets.Ntfy.Topic}, nil
 	})
 
+	private("POST /api/update", a.lookNow)
 	private("DELETE /api/watchers/{name}", a.forgetWatcher)
 
 	open("POST /api/report", a.takeReport)

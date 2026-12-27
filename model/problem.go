@@ -1,5 +1,7 @@
 package model
 
+import "strconv"
+
 const BlindID = "porchlight"
 
 // Kinds of problems.
@@ -45,6 +47,50 @@ type Problem struct {
 	SentAt   int64    `json:"sentAt,omitempty"`
 	Told     bool     `json:"told"` // the last word was said
 	Reminded int64    `json:"reminded,omitempty"`
+
+	Others map[string]Sent `json:"others,omitempty"` // the same for Discord, ntfy and email
+	Done   map[string]bool `json:"done,omitempty"`   // who knows that it is over
+}
+
+// Ways to send a message.
+const (
+	Telegram = "telegram"
+	Discord  = "discord"
+	Ntfy     = "ntfy"
+	Email    = "email"
+)
+
+var Ways = []string{Telegram, Discord, Ntfy, Email}
+
+// Sent is what one way said last about a problem.
+type Sent struct {
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	At       int64  `json:"at"`
+	Reminded int64  `json:"reminded,omitempty"`
+}
+
+// SentBy gives what one way said. Telegram has its own fields, because it was here first.
+func (p *Problem) SentBy(way string) Sent {
+	if way != Telegram {
+		return p.Others[way]
+	}
+	if p.Message == 0 {
+		return Sent{}
+	}
+	return Sent{strconv.FormatInt(p.Message, 10), p.Sent, p.SentAt, p.Reminded}
+}
+
+func (p *Problem) SetSent(way string, s Sent) {
+	if way == Telegram {
+		p.Message, _ = strconv.ParseInt(s.ID, 10, 64)
+		p.Sent, p.SentAt, p.Reminded = s.Text, s.At, s.Reminded
+		return
+	}
+	if p.Others == nil {
+		p.Others = map[string]Sent{}
+	}
+	p.Others[way] = s
 }
 
 func (d Drive) Number(what string) *float64 {

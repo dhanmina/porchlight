@@ -15,13 +15,14 @@ import (
 // telegramAPI is different in tests, and for people with their own Telegram server.
 var TelegramAPI = "https://api.telegram.org"
 
-type TelegramError struct {
+// Refused is an answer that says no. Trying the same again does not help, except after a while.
+type Refused struct {
 	Code  int
 	Text  string
-	After int
+	After int // seconds to wait
 }
 
-func (e *TelegramError) Error() string { return e.Text }
+func (e *Refused) Error() string { return e.Text }
 
 // Telegram calls one method of the bot. The token never gets into an error.
 func Telegram(ctx context.Context, token, method string, send, into any) error {
@@ -36,7 +37,7 @@ func Telegram(ctx context.Context, token, method string, send, into any) error {
 		return errors.New("That is not a bot token.")
 	}
 	req.Header.Set("Content-Type", "application/json")
-	res, err := telegramHTTP.Do(req)
+	res, err := messageHTTP.Do(req)
 	if err != nil {
 		// The error has the token in it, so only its meaning goes on.
 		return errors.New("Porchlight cannot reach Telegram right now. " + PlainError(err))
@@ -61,7 +62,7 @@ func Telegram(ctx context.Context, token, method string, send, into any) error {
 		if res.StatusCode == 403 {
 			text = "The bot cannot write to you. Open it in Telegram and press Start."
 		}
-		return &TelegramError{res.StatusCode, text, answer.Parameters.RetryAfter}
+		return &Refused{res.StatusCode, text, answer.Parameters.RetryAfter}
 	}
 	if into == nil {
 		return nil

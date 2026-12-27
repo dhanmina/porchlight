@@ -148,9 +148,9 @@ func TestSmallGraphsFit(t *testing.T) {
 
 func TestDeadBotIsNoticed(t *testing.T) {
 	h := newHouse(t)
-	h.app.checkBot(t.Context())
-	if h.app.telegram.Error != "" || len(h.phone.messages) != 1 && len(h.phone.messages) != 0 {
-		t.Fatal(h.app.telegram)
+	h.app.checkWays(t.Context())
+	if h.app.way("telegram").Error != "" || len(h.phone.messages) != 1 && len(h.phone.messages) != 0 {
+		t.Fatal(h.app.way("telegram"))
 	}
 	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(401)
@@ -158,9 +158,9 @@ func TestDeadBotIsNoticed(t *testing.T) {
 	}))
 	defer dead.Close()
 	check.TelegramAPI = dead.URL
-	h.app.checkBot(t.Context())
-	if !strings.Contains(h.app.telegram.Error, "does not know") {
-		t.Fatal("nobody noticed", h.app.telegram)
+	h.app.checkWays(t.Context())
+	if !strings.Contains(h.app.way("telegram").Error, "does not know") {
+		t.Fatal("nobody noticed", h.app.way("telegram"))
 	}
 	b := openBrowser(t, h.app)
 	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)

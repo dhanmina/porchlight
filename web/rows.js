@@ -51,12 +51,12 @@ export function openers(place, word = 'Close', kind = 'link') {
     button.focus();
   };
   place.addEventListener('keydown', leave);
-  const opener = (name, make) => {
+  const opener = (name, make, whenOpen = word) => {
     const press = async () => {
       if (open?.button === button) return close();
       close();
       button.style.minWidth = button.getBoundingClientRect().width + 'px'; // the others must not move
-      button.textContent = word;
+      button.textContent = whenOpen;
       button.setAttribute('aria-expanded', 'true');
       open = { button, name };
       let what;

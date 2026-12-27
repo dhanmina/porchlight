@@ -116,6 +116,8 @@ function shine() {
     logo.setAttribute('aria-label', 'Porchlight. ' + moodWords(mood));
     logo.title = moodWords(mood);
   }
+  // A small dot on the gear: there is a new version.
+  document.documentElement.dataset.update = app.state?.update?.ready ? 'ready' : '';
   const icon = document.querySelector('link[rel=icon]');
   const file = mood === 'on' ? '/icon.svg' : `/icon-${mood}.svg`;
   if (icon.getAttribute('href') !== file) icon.setAttribute('href', file);

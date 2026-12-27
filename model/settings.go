@@ -152,6 +152,9 @@ type Settings struct {
 	NoBackup   []string         `json:"noBackup"` // these need no backup
 	Overview   Overview         `json:"overview"`
 	NoMessages bool             `json:"noMessages,omitempty"` // the owner only wants the page
+	NoUpdates  bool             `json:"noUpdates,omitempty"`  // do not look for new versions
+	Skip       string           `json:"skip,omitempty"`       // the owner does not want this version
+	ToldUpdate string           `json:"toldUpdate,omitempty"` // the last version we sent a message about
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -162,6 +165,26 @@ type Secrets struct {
 	Telegram string            `json:"telegram"`
 	Reports  map[string]string `json:"reports"`            // thing, key of its script
 	Watchers map[string]int64  `json:"watchers,omitempty"` // devices that watch Porchlight, and when they last did
+	WatchKey string            `json:"watchKey,omitempty"` // shows that a device got its command from here
+
+	// Where messages go is also secret: with it, anyone could write or read them.
+	Discord string    `json:"discord,omitempty"` // number and key of the webhook
+	Ntfy    NtfyLink  `json:"ntfy,omitzero"`
+	Email   EmailLink `json:"email,omitzero"`
+}
+
+type NtfyLink struct {
+	Server string `json:"server"`
+	Topic  string `json:"topic"`
+	Token  string `json:"token,omitempty"` // only for a server that needs one
+}
+
+type EmailLink struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Server   string `json:"server"` // like smtp.gmail.com:465
+	User     string `json:"user"`
+	Password string `json:"password,omitempty"`
 }
 
 func NormalSettings() Settings {
@@ -279,6 +302,12 @@ func (s *Settings) Check() error {
 			t.RunsOn = ""
 		}
 	}
+	if !isVersion.MatchString(s.Skip) {
+		s.Skip = ""
+	}
+	if !isVersion.MatchString(s.ToldUpdate) {
+		s.ToldUpdate = ""
+	}
 	s.Look.Style = oneOf(s.Look.Style, "soft", "line", "solid")
 	if !isColor.MatchString(s.Look.Color) {
 		s.Look.Color = "c1"
@@ -290,6 +319,8 @@ func (s *Settings) Check() error {
 	}
 	return nil
 }
+
+var isVersion = regexp.MustCompile(`^v\d+(\.\d+){0,2}$`)
 
 // A color goes into the page as it is, so nothing else may get in.
 var isColor = regexp.MustCompile(`^(c[1-8]|#[0-9a-f]{6})$`)

@@ -323,18 +323,7 @@ pre {
   margin: 40px 0 12px;
 }
 
-/* The sentence at the top. */
-.hero {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  padding: 52px 0 48px;
-}
-.hero h1 {
-  font-size: 40px;
-  line-height: 1.1;
-}
-/* When all is well: one quiet line. The light is in the top bar, and on a phone beside it. */
+/* One quiet line. The light is in the top bar, and on a phone beside it. */
 .calm {
   display: flex;
   align-items: center;
@@ -354,10 +343,12 @@ pre {
 .calm svg {
   display: none;
 }
-.hero p {
-  margin-top: 6px;
-  font-size: 18px;
-  color: var(--soft);
+.calm.for-phone {
+  padding: 26px 0 0;
+}
+.calm.for-phone h1 {
+  position: absolute;
+  clip-path: inset(50%);
 }
 .trouble {
   display: grid;
@@ -374,6 +365,7 @@ pre {
 }
 .problem h2 {
   margin-bottom: 4px;
+  font-size: 20px;
 }
 .problem .note {
   margin-top: 8px;
@@ -780,6 +772,57 @@ textarea.field {
 .right-text {
   color: var(--good);
   font-weight: 600;
+}
+.way-form {
+  display: grid;
+  gap: 16px;
+  padding: 4px 0 22px;
+}
+.way-form .links {
+  margin: 0;
+}
+.way-form > div:empty,
+.way-form p:empty {
+  display: none;
+}
+.about-way {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.update {
+  padding: 4px 0 20px;
+}
+.update ul {
+  margin: 10px 0 0;
+  padding-left: 20px;
+}
+.update .buttons {
+  margin-top: 14px;
+}
+.update .way-form {
+  gap: 4px;
+  padding: 18px 0 0;
+}
+.way-button {
+  min-width: 92px;
+}
+/* A new version is ready. */
+[data-update='ready'] .news-dot,
+[data-update='ready'] :is(.square, .bottom a)[href='/settings']::after {
+  content: '';
+  display: block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--light);
+}
+[data-update='ready'] :is(.square, .bottom a)[href='/settings'] {
+  position: relative;
+}
+[data-update='ready'] :is(.square, .bottom a)[href='/settings']::after {
+  position: absolute;
+  top: 7px;
+  left: calc(50% + 8px);
 }
 .steps {
   display: grid;
@@ -1508,27 +1551,16 @@ a.event {
   .section {
     margin: 26px 4px 8px;
   }
-  .hero {
-    gap: 14px;
-    padding: 24px 4px 26px;
-  }
-  .calm {
+  .calm,
+  .calm.for-phone {
     padding: 14px 4px 18px;
+  }
+  .calm.for-phone h1 {
+    position: static;
+    clip-path: none;
   }
   .calm svg {
     display: block;
-  }
-  .hero > svg {
-    width: 37px;
-    height: 52px;
-  }
-  .hero h1 {
-    font-size: 26px;
-    line-height: 1.15;
-  }
-  .hero p {
-    margin-top: 3px;
-    font-size: 15px;
   }
   .trouble,
   .offers,

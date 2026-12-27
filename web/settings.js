@@ -5,7 +5,6 @@ import {
   chevron,
   ask,
   bytes,
-  moment,
   hourName,
   pauseButton,
   sure,
@@ -13,11 +12,12 @@ import {
   fromHeat,
   heatUnit,
   isPhone,
-  command,
 } from './ui.js';
 import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
+import { WAYS, broken, connected, messagesPart } from './messages.js';
+import { updatesPart } from './updates.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
@@ -26,17 +26,23 @@ const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
-  ['telegram', 'Telegram', 'plane', 'Where your messages go.'],
+  ['messages', 'Messages', 'plane', 'How Porchlight tells you when something is wrong. You can use more than one.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['look', 'Look', 'look', 'The same on all your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and copies', 'lock', 'Your password, and copies to get everything back.'],
+  ['updates', 'Updates', 'fresh', 'New versions of Porchlight.'],
 ];
 const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
 
 // Nobody sees a page for something they do not have.
 const sectionsOf = (s) =>
-  SECTIONS.filter(([x]) => (x !== 'proxmox' || s.proxmox) && (x !== 'quiet' || s.telegram.connected));
+  SECTIONS.filter(([x]) => (x !== 'proxmox' || s.proxmox) && (x !== 'quiet' || connected(s).length));
+function wayHint(s) {
+  const on = connected(s);
+  if (broken(s).length) return 'Not working';
+  return on.length > 1 ? on.length + ' ways' : on.length ? WAYS[on[0]][0] : 'Not connected';
+}
 const NORMAL = {
   after: 60,
   disk: 85,
@@ -74,6 +80,7 @@ export function settingsPage(app, id) {
   const card = h('div', { class: 'card' });
   const show = () => {
     const sections = sectionsOf(app.state);
+    if (id === 'telegram') id = 'messages'; // its old address
     const now = sections.find(([x]) => x === id);
     const [key, name, , text] = now || sections[0];
     const set = app.state.settings;
@@ -87,11 +94,8 @@ export function settingsPage(app, id) {
     const hints = {
       alerts: 'After ' + wordFor(AFTER, set.alerts.after),
       quiet: set.quiet.on ? hourName(set.quiet.from) + ' to ' + hourName(set.quiet.until) : 'Off',
-      telegram: app.state.telegram.connected
-        ? app.state.telegram.error
-          ? 'Not working'
-          : 'Connected'
-        : 'Not connected',
+      messages: wayHint(app.state),
+      updates: app.state.update.ready ? app.state.update.version : '',
       proxmox: app.state.proxmox ? 'Connected' : 'Not connected',
     };
     const fill = () => {
@@ -101,7 +105,7 @@ export function settingsPage(app, id) {
           'p',
           {},
           text,
-          key === 'look' && app.state.telegram.connected && ' Your messages use the clock and temperature too.',
+          key === 'look' && connected(app.state).length > 0 && ' Your messages use the clock and temperature too.',
         ),
         h('div', {}, PARTS[key](app, save, again, say)),
       );
@@ -124,6 +128,7 @@ export function settingsPage(app, id) {
               { class: 'pick', href: '/settings/' + x, 'aria-current': x === key && !(isPhone() && !now) && 'page' },
               icon(shape),
               h('span', {}, title),
+              x === 'updates' && h('i', { class: 'news-dot', 'aria-hidden': 'true' }),
               h('span', { class: 'hint' }, hints[x] || ''),
               chevron(),
             ),
@@ -353,158 +358,9 @@ const PARTS = {
     ];
   },
 
-  telegram(app, save, again, say) {
-    const t = app.state.telegram;
-    const link = app.state.settings.telegram;
-    const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-    const act = (button, busy, work) => async (e) => {
-      e?.preventDefault();
-      const words = button.textContent;
-      button.disabled = true;
-      button.textContent = busy;
-      wrong.textContent = '';
-      try {
-        await work();
-      } catch (err) {
-        wrong.textContent = err.message;
-        button.disabled = false;
-        button.textContent = words;
-      }
-    };
-    const place = h('div');
-    // Save checks the token without sending a message. Only "Send a test" sends one.
-    const form = () => {
-      const token = h('input', { class: 'field', type: 'password', autocomplete: 'off', required: true });
-      const good = h('p', { class: 'right-text', role: 'status' });
-      const bad = h('p', { class: 'wrong-text', role: 'alert' });
-      const test = h('button', { class: 'button', type: 'button' }, 'Send a test');
-      const button = h('button', { class: 'button main' }, 'Save');
-      const code = h('div', { style: 'min-height: 64px' });
-      ask('POST', 'telegram/code')
-        .then((x) => code.replaceChildren(command(x.code)))
-        .catch((e) => code.replaceChildren(h('p', { class: 'wrong-text' }, e.message)));
-      const run = async (pressed, busy, work) => {
-        if (!token.reportValidity()) return;
-        const words = pressed.textContent;
-        test.disabled = button.disabled = true;
-        pressed.textContent = busy;
-        good.textContent = bad.textContent = '';
-        try {
-          await work();
-        } catch (e) {
-          bad.textContent = e.message + (pressed === button ? ' Nothing was saved.' : '');
-        }
-        test.disabled = button.disabled = false;
-        pressed.textContent = words;
-      };
-      test.addEventListener('click', () =>
-        run(test, 'Sending', async () => {
-          const { who, bot } = await ask('POST', 'telegram', { token: token.value, test: true });
-          good.textContent = `Sent to ${who || 'you'} by @${bot}. If it arrived, press Save.`;
-        }),
-      );
-      const send = (e) => {
-        e.preventDefault();
-        run(button, 'Checking', async () => {
-          await ask('POST', 'telegram', { token: token.value });
-          await app.refresh();
-          again();
-          say('Saved');
-        });
-      };
-      return h(
-        'ol',
-        { class: 'steps', style: 'padding: 12px 0' },
-        h(
-          'li',
-          {},
-          h(
-            'div',
-            {},
-            'In Telegram, open ',
-            h('b', { class: 'strong' }, '@BotFather'),
-            ' and send /newbot. It asks for a name, then gives you a token. A bot you already have works too.',
-          ),
-        ),
-        h(
-          'li',
-          {},
-          h('div', {}, 'Open your bot, press Start, and send it this code. It shows that the chat is yours.'),
-          code,
-        ),
-        h(
-          'li',
-          {},
-          h('div', {}, 'Put the token here.'),
-          h(
-            'form',
-            { class: 'form', style: 'margin-top: 14px', onsubmit: send },
-            h(
-              'label',
-              {},
-              h('span', {}, 'Token'),
-              h('small', {}, 'It stays on your server, in a file that only root can open. It is never shown again.'),
-              token,
-            ),
-            good,
-            bad,
-            h('div', { class: 'buttons' }, button, test),
-          ),
-        ),
-      );
-    };
-    if (t.connected) {
-      const test = h('button', { class: 'button' }, 'Send a test');
-      test.addEventListener(
-        'click',
-        act(test, 'Sending', async () => {
-          await ask('POST', 'telegram/test');
-          test.textContent = 'Sent. Look in Telegram.';
-          await app.refresh();
-          setTimeout(again, 4000);
-        }),
-      );
-      return [
-        choice({
-          name: '@' + link.bot,
-          help: t.error || (t.last ? 'Connected. Last message ' + moment(t.last) : 'Connected'),
-          field: test,
-        }),
-        choice({
-          name: 'Use another bot',
-          help: 'This one keeps working until the new one is saved',
-          field: openers(place, 'Cancel', 'button').opener('Change', form),
-        }),
-        place,
-        choice({
-          name: 'Disconnect Telegram',
-          help: 'No more messages. Porchlight forgets the bot.',
-          field: h(
-            'button',
-            {
-              class: 'button',
-              onclick: async () => {
-                if (
-                  !(await sure(
-                    'Disconnect Telegram?',
-                    'Porchlight cannot tell you anything until you connect a bot again.',
-                    'Disconnect',
-                  ))
-                )
-                  return;
-                await ask('DELETE', 'telegram');
-                await app.refresh();
-                again();
-              },
-            },
-            'Disconnect',
-          ),
-        }),
-        wrong,
-      ];
-    }
-    return form();
-  },
+  messages: messagesPart,
+
+  updates: updatesPart,
 
   proxmox(app, save, again) {
     if (!app.state.proxmox)
@@ -612,7 +468,7 @@ const PARTS = {
       }),
       choice({
         name: 'Time zone',
-        help: app.state.telegram.connected ? 'For quiet hours and messages' : 'For the nightly copy',
+        help: connected(app.state).length ? 'For quiet hours and messages' : 'For the nightly copy',
         field: select(
           'Time zone',
           zones.map((z) => [z, z.replaceAll('_', ' ')]),
@@ -620,7 +476,7 @@ const PARTS = {
           (v, f) => save({ zone: v }, f),
         ),
       }),
-      app.state.telegram.connected && watchRows(app),
+      connected(app.state).length > 0 && watchRows(app),
     ];
   },
 
@@ -721,7 +577,7 @@ const PARTS = {
       wrong,
       choice({
         name: 'This device',
-        help: 'Porchlight ' + app.state.version,
+        help: 'You are signed in here',
         field: h(
           'button',
           {

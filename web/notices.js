@@ -1,5 +1,6 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
 import { ask, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
+import { WAYS, broken, connected } from './messages.js';
 
 // A pause without an end is easy to forget, so it stays on the page.
 export function pauses(app) {
@@ -72,7 +73,7 @@ export function unsaved(app) {
 export function notice(app) {
   const s = app.state;
   if (s.things.length === 1) return null;
-  if (!s.telegram.connected) {
+  if (!connected(s).length) {
     if (s.settings.noMessages) return null;
     return h(
       'div',
@@ -81,12 +82,12 @@ export function notice(app) {
         'span',
         {},
         h('b', { class: 'strong' }, 'Porchlight cannot send you messages yet. '),
-        h('span', { class: 'soft' }, 'Connect Telegram and it will.'),
+        h('span', { class: 'soft' }, 'Choose how, like Telegram, Discord or email.'),
       ),
       h(
         'span',
         { class: 'buttons' },
-        h('a', { class: 'button', href: '/settings/telegram' }, 'Connect Telegram'),
+        h('a', { class: 'button', href: '/settings/messages' }, 'Choose how'),
         h(
           'button',
           {
@@ -101,17 +102,18 @@ export function notice(app) {
       ),
     );
   }
-  if (s.telegram.error) {
+  const bad = broken(s);
+  if (bad.length) {
     return h(
       'div',
       { class: 'card notice' },
       h(
         'span',
         {},
-        h('b', { class: 'strong' }, 'Telegram is not working. '),
-        h('span', { class: 'soft' }, s.telegram.error),
+        h('b', { class: 'strong' }, `${WAYS[bad[0]][0]} is not working. `),
+        h('span', { class: 'soft' }, s.ways[bad[0]].error),
       ),
-      h('a', { class: 'button', href: '/settings/telegram' }, 'Open its settings'),
+      h('a', { class: 'button', href: '/settings/messages' }, 'Open its settings'),
     );
   }
   return null;

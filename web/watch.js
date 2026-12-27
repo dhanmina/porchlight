@@ -1,20 +1,41 @@
 // "If Porchlight itself stops": which devices watch it, and the commands for them.
 import { ask, command, getCommand, h, span } from './ui.js';
 import { openers } from './rows.js';
+import { connected } from './messages.js';
 
-const LINUX =
-  'Run this as root on a Linux device that is always on, like a server, a Raspberry Pi, a NAS or a router. It asks for your bot token.';
+// The script can send with these. It asks for what only the owner has.
+const ASKS = {
+  telegram: 'your bot token',
+  discord: 'the webhook address',
+  ntfy: 'the name from the ntfy app',
+};
+const wayOf = (s) => connected(s).find((w) => ASKS[w]);
+const linux = (s) =>
+  'Run this as root on a Linux device that is always on, like a server, a Raspberry Pi, a NAS or a router. ' +
+  `It asks for ${ASKS[wayOf(s)]}.`;
+
+function installWords(s) {
+  const way = wayOf(s);
+  if (way === 'telegram') return s.settings.telegram.chat;
+  const { server, locked } = s.ways.ntfy;
+  return [way, s.watchKey, way === 'ntfy' && server, way === 'ntfy' && locked && 'token'].filter(Boolean).join(' ');
+}
 
 export function watchRows(app) {
   const el = h('div', { class: 'choice tall' });
   const ages = [];
 
   const install = (text) => () => {
-    const chat = app.state.settings.telegram.chat;
-    if (!chat) return h('p', { class: 'small warn strong' }, 'Connect Telegram first.');
+    if (!wayOf(app.state)) {
+      return h(
+        'p',
+        { class: 'small soft' },
+        'The script cannot send email. Set up Telegram, Discord or ntfy in Messages, and it can use that.',
+      );
+    }
     return [
-      h('p', { class: 'small soft' }, text),
-      getCommand((get) => `${get} ${location.origin}/watch.sh | sh -s install ${chat}`, 'wget'),
+      h('p', { class: 'small soft' }, text()),
+      getCommand((get) => `${get} ${location.origin}/watch.sh | sh -s install ${installWords(app.state)}`, 'wget'),
     ];
   };
   const remove = (w) => () => [
@@ -49,8 +70,14 @@ export function watchRows(app) {
         'div',
         { class: 'links' },
         w.stopped
-          ? link('Set it up again', install(LINUX))
-          : link('Update it', install(`Run this on ${w.name}, as root. Press Enter when it asks for the token.`)),
+          ? link(
+              'Set it up again',
+              install(() => linux(app.state)),
+            )
+          : link(
+              'Update it',
+              install(() => `Run this on ${w.name}, as root. Press Enter when it asks for ${ASKS[wayOf(app.state)]}.`),
+            ),
         link('Remove it', remove(w)),
       ),
       place,
@@ -64,7 +91,14 @@ export function watchRows(app) {
         { class: 'small soft', style: 'display: block' },
         'Nobody tells you yet. Another device that is always on can do it.',
       ),
-      h('div', { class: 'links' }, openers(place).opener('Show me how', install(LINUX))),
+      h(
+        'div',
+        { class: 'links' },
+        openers(place).opener(
+          'Show me how',
+          install(() => linux(app.state)),
+        ),
+      ),
       place,
     ];
   };

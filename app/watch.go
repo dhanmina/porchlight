@@ -30,7 +30,8 @@ type App struct {
 	reports  map[string]Report
 	checked  time.Time
 	copied   string // day of the last nightly copy
-	telegram TelegramState
+	ways     map[string]*WayState
+	update   Update
 	guests   []check.Guest // what Proxmox had the last time
 	backups  Backups
 	ips      map[string][]string // server, its addresses
@@ -78,7 +79,7 @@ func newApp(dir string) (*App, error) {
 		files: files, settings: settings, secrets: secrets, store: history,
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1),
-		ips: map[string][]string{}, names: map[string]string{}, known: known,
+		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
