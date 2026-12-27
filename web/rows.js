@@ -33,6 +33,35 @@ export function saver(send) {
   return { word, save, say };
 }
 
+// Links that each open one command. Pressing another one closes the first,
+// so there are never two commands and nobody runs the wrong one.
+export function oneCommand(place) {
+  let open = '';
+  return (name, make) =>
+    h(
+      'button',
+      {
+        class: 'link',
+        type: 'button',
+        onclick: async () => {
+          open = open === name ? '' : name;
+          place.replaceChildren(...(open ? [await make()].flat().filter(Boolean) : []));
+        },
+      },
+      name,
+    );
+}
+
+// All choice boxes on a page are as wide as the widest one, so their sides line up.
+export function sameWidth(el) {
+  requestAnimationFrame(() => {
+    const boxes = [...el.querySelectorAll('select.field')];
+    if (boxes.length < 2) return;
+    const widest = Math.max(...boxes.map((b) => b.offsetWidth));
+    for (const b of boxes) b.style.width = widest + 'px';
+  });
+}
+
 const words = (name, help) =>
   h('span', { class: 'words' }, h('span', { class: 'strong' }, name), help && h('small', {}, help));
 

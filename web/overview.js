@@ -33,6 +33,7 @@ export function overviewPage(app) {
       const [first, rest] = build(app, again, peek, () => {
         peek = !peek;
         again();
+        if (peek) el.querySelector('.hidden-list')?.scrollIntoView({ block: 'end', behavior: 'smooth' });
       });
       top.replaceChildren(...first);
       lists.replaceChildren(...rest);
@@ -141,10 +142,14 @@ function build(app, again, peek, togglePeek) {
   const all = s.things.filter((t) => !isAway(t));
   const away = s.things.filter(isAway);
   const seen = isLong(s) ? all.filter((t) => fits(s, t)) : all;
-  // The hidden ones come after the others, whatever the order is.
-  const both = (list, mine) => [...sorted(list, seen.filter(mine)), ...(peek ? away.filter(mine) : [])];
-  const servers = both('servers', (t) => t.server);
-  const sites = both('sites', (t) => !t.server);
+  const servers = sorted(
+    'servers',
+    seen.filter((t) => t.server),
+  );
+  const sites = sorted(
+    'sites',
+    seen.filter((t) => !t.server),
+  );
   const off = s.settings.paused[''] > s.now;
   const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
   const only = s.things.length === 1;
@@ -214,6 +219,9 @@ function build(app, again, peek, togglePeek) {
         { class: 'link quiet', type: 'button', 'data-key': 'peek', onclick: togglePeek },
         peek ? 'Hide them again' : `Show ${away.length} hidden`,
       ),
+    // They get their own list, so nothing above moves.
+    away.length > 0 &&
+      peek && [h('h2', { class: 'section' }, 'Hidden'), h('div', { class: 'list hidden-list' }, away.map(hiddenRow))],
   ];
   return [first.flat().filter(Boolean), rest.flat().filter(Boolean)];
 }
@@ -302,8 +310,6 @@ function meter(value, high, hot, tooHot, note) {
   );
 }
 
-const faded = (t) => (t.hidden && t.status !== 'down' ? ' faded' : '');
-
 const chip = (t) => {
   const [word, tone] = STATUS[t.status];
   return h('span', { class: 'status ' + tone }, word);
@@ -327,7 +333,7 @@ function serverRow(s, t) {
     .join(', ');
   return h(
     'a',
-    { class: 'row' + faded(t), href: '/thing/' + t.id },
+    { class: 'row', href: '/thing/' + t.id },
     h(
       'span',
       {},
@@ -343,6 +349,9 @@ function serverRow(s, t) {
   );
 }
 
+const hiddenRow = (t) =>
+  h('a', { class: 'row', href: '/thing/' + t.id }, h('span', { class: 'strong' }, t.name), chip(t), chevron());
+
 // "None in 5 days", or how often it was down. It looks back 30 days, or less when it is new here.
 function problemWords(s, t) {
   if (t.downs === 1) return 'Down once, ' + span(t.downFor);
@@ -354,7 +363,7 @@ function problemWords(s, t) {
 function siteRow(s, t) {
   return h(
     'a',
-    { class: 'row site' + faded(t), href: '/thing/' + t.id },
+    { class: 'row site', href: '/thing/' + t.id },
     h('span', { class: 'strong' }, t.name),
     chip(t),
     h('span', { hidden: t.status !== 'working' && matchMedia('(max-width: 760px)').matches }, ms(t.ms)),

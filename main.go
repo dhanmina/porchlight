@@ -77,6 +77,9 @@ func serve(dir, listen string) error {
 	}
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	if len(app.secrets.Watchers) > 0 {
+		app.files.saveSecrets(app.secrets)
+	}
 	return app.store.close()
 }
 

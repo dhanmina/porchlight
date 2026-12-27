@@ -8,14 +8,14 @@ import {
   hourName,
   pauseButton,
   sure,
-  getCommand,
   toHeat,
   fromHeat,
   heatUnit,
   isPhone,
 } from './ui.js';
 import { sortable } from './drag.js';
-import { saver, choice, select, toggle, number, AFTER, wordFor } from './rows.js';
+import { saver, choice, select, toggle, number, AFTER, wordFor, sameWidth } from './rows.js';
+import { watchRows } from './watch.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
@@ -23,7 +23,7 @@ const SECTIONS = [
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
   ['telegram', 'Telegram', 'plane', 'Where your messages go.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
-  ['look', 'Look', 'look', 'How Porchlight looks on your devices.'],
+  ['look', 'Look', 'look', 'The same on all your devices. Telegram messages use the clock and temperature too.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and copies', 'lock', 'Your password, and copies to get everything back.'],
 ];
@@ -83,12 +83,14 @@ export function settingsPage(app, id) {
         : 'Not connected',
       proxmox: app.state.proxmox ? 'Connected' : 'Not connected',
     };
-    const fill = () =>
+    const fill = () => {
       card.replaceChildren(
         h('div', { class: 'card-top' }, h('h2', {}, name), word),
         h('p', {}, text),
         h('div', {}, PARTS[key](app, save, again, say)),
       );
+      sameWidth(card);
+    };
     fill();
     page.title = name;
     el.replaceChildren(
@@ -331,7 +333,7 @@ const PARTS = {
       test.addEventListener('click', () =>
         run(test, 'Sending', async () => {
           const { who, bot } = await ask('POST', 'telegram', { token: token.value, test: true });
-          good.textContent = `Sent to ${who || 'you'} by @${bot}. Did it arrive?`;
+          good.textContent = `Sent to ${who || 'you'} by @${bot}. If it arrived, press Save.`;
         }),
       );
       const send = (e) => {
@@ -385,9 +387,9 @@ const PARTS = {
         'click',
         act(test, 'Sending', async () => {
           await ask('POST', 'telegram/test');
-          test.textContent = 'Sent';
+          test.textContent = 'Sent. Look in Telegram.';
           await app.refresh();
-          setTimeout(again, 1500);
+          setTimeout(again, 4000);
         }),
       );
       return [
@@ -493,7 +495,7 @@ const PARTS = {
         ['12', '12 hour'],
         ['24', '24 hour'],
       ]),
-      row('heat', 'Temperature in', [
+      row('heat', 'Temperature', [
         ['c', 'Celsius'],
         ['f', 'Fahrenheit'],
       ]),
@@ -502,24 +504,6 @@ const PARTS = {
 
   checks(app, save) {
     const s = app.state.settings;
-    const place = h('div', { style: 'flex: 1 0 100%' });
-    const chat = s.telegram.chat;
-    const showWatch = () =>
-      place.replaceChildren(
-        ...(chat
-          ? [
-              h(
-                'p',
-                { class: 'small soft' },
-                'Run this as root on any other Linux device that is always on: a server, a Raspberry Pi, a NAS or a router. It asks for your bot token. To update it later, run it again.',
-              ),
-              getCommand(
-                (get) => `${get} ${location.origin}/watch.sh > /tmp/watch.sh && sh /tmp/watch.sh install ${chat}`,
-                'wget',
-              ),
-            ]
-          : [h('p', { class: 'small warn strong' }, 'Connect Telegram first.')]),
-      );
     const zones = Intl.supportedValuesOf?.('timeZone') || [s.zone];
     return [
       choice({
@@ -562,18 +546,7 @@ const PARTS = {
           (v, f) => save({ zone: v }, f),
         ),
       }),
-      h(
-        'div',
-        { class: 'choice' },
-        h(
-          'span',
-          { class: 'words' },
-          h('span', { class: 'strong' }, 'If Porchlight itself stops'),
-          h('small', {}, 'Any other device that is always on can tell you'),
-        ),
-        h('button', { class: 'button', onclick: showWatch }, 'Show me how'),
-        place,
-      ),
+      watchRows(app),
     ];
   },
 

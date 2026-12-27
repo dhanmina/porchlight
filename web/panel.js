@@ -1,6 +1,6 @@
 // The settings of one server or website.
 import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat, span } from './ui.js';
-import { AFTER, choice, line, number, saver, select, toggle, wordFor } from './rows.js';
+import { AFTER, choice, line, number, oneCommand, sameWidth, saver, select, toggle, wordFor } from './rows.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
 
@@ -248,6 +248,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     ),
   );
   requestAnimationFrame(grow);
+  sameWidth(panel);
   panel.scrollTop = place;
 }
 
@@ -258,15 +259,12 @@ function scriptRow(app, t) {
   const has = t.hasScript || t.kind === 'script';
   if (!needs && !has) return null; // a container only sees the heat and drives of its host
   const place = h('div');
-  let open = '';
-  // Only one command at a time, so nobody runs the wrong one.
-  const show = (what, text) => async () => {
-    open = open === what ? '' : what;
-    if (!open) return place.replaceChildren();
-    const { key } = await ask('POST', `things/${t.id}/script`);
-    place.replaceChildren(h('p', { class: 'small soft' }, text), scriptCommand(key, what));
-  };
-  const link = (name, what, text) => h('button', { class: 'link', type: 'button', onclick: show(what, text) }, name);
+  const show = oneCommand(place);
+  const link = (name, what, text) =>
+    show(name, async () => {
+      const { key } = await ask('POST', `things/${t.id}/script`);
+      return [h('p', { class: 'small soft' }, text), scriptCommand(key, what)];
+    });
   const add = `Run this on ${t.name}, as root. It sends the numbers every minute.`;
   const gives = isVM
     ? 'how full its disk is'

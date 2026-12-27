@@ -6,6 +6,7 @@ address="PORCHLIGHT_ADDRESS"
 here=/usr/bin/porchlight-watch
 settings=/etc/porchlight-watch.conf
 memory=/tmp/porchlight-watch
+name=$(uname -n | tr -dc 'A-Za-z0-9._-' | cut -c 1-64)
 
 fetch() { if command -v curl >/dev/null; then curl -fsS -m 10 "$1" >/dev/null 2>&1; else wget -q -T 10 -O /dev/null "$1" 2>/dev/null; fi; }
 
@@ -39,13 +40,13 @@ look() {
   bad=0
   told=no
   [ -f "$memory" ] && . "$memory"
-  if fetch "$address/healthz"; then
+  if fetch "$address/healthz?watch=$name&chat=$chat"; then
     [ "$told" = yes ] && say "Porchlight is working again" "It was off for $(long "$bad")." && told=no
     [ "$told" = no ] && bad=0
   else
     bad=$((bad + 1))
     [ "$bad" -ge 3 ] && [ "$told" = no ] &&
-      say "Porchlight is off" "$(uname -n) could not reach it for $(long "$bad"). You get no other messages until it is back." && told=yes
+      say "Porchlight is off" "$name could not reach it for $(long "$bad"). You get no other messages until it is back." && told=yes
   fi
   printf 'bad=%s\ntold=%s\n' "$bad" "$told" >"$memory"
 }
@@ -59,24 +60,30 @@ install() {
   old=
   [ -f "$settings" ] && old=$(. "$settings" && echo "$token")
   if [ -n "$old" ]; then
-    printf 'Bot token (press Enter to keep the one it has): '
+    echo "$name already has your bot token. Just press Enter to keep it."
+    echo "To use another bot, paste its token. You will not see it while you paste."
   else
-    printf 'Bot token (you will not see it): '
+    echo "Paste your bot token, then press Enter. You will not see it while you paste."
   fi
-  stty -echo 2>/dev/null
-  read -r token
-  stty echo 2>/dev/null
+  printf 'Token: '
+  # Many routers have no stty, but their shell can hide it by itself.
+  if stty -echo 2>/dev/null; then
+    read -r token
+    stty echo
+  else
+    read -rs token 2>/dev/null || read -r token
+  fi
   echo
   token=${token:-$old}
   case "$token" in *[!0-9A-Za-z:_-]* | '')
-    echo "That is not a bot token."; exit 1
+    echo "That is not a bot token. It has numbers, then \":\", then letters. Copy it again from BotFather."; exit 1
     ;;
   esac
   fetch "$address/healthz" || {
-    echo "This device cannot reach $address."; exit 1
+    echo "$name cannot reach Porchlight at $address. Nothing was changed."; exit 1
   }
-  say "$(uname -n) now watches Porchlight" "If Porchlight stops, you get a message from here in about 3 minutes." || {
-    echo "Telegram did not accept that token."; exit 1
+  say "$name now watches Porchlight" "If Porchlight stops, you get a message from here in about 3 minutes." || {
+    echo "Telegram did not accept the token, or $name has no internet. Nothing was changed."; exit 1
   }
   (
     umask 077
@@ -91,15 +98,19 @@ install() {
     /etc/init.d/cron enable
     /etc/init.d/cron restart
   } >/dev/null 2>&1
-  echo "Done. It looks every minute."
+  fetch "$address/healthz?watch=$name&chat=$chat"
+  echo "Done. $name now checks Porchlight every minute."
+  echo "Look in Telegram, a message should be there now."
+  echo "To stop it later, run: porchlight-watch remove"
 }
 
 case "$1" in
   install) install "$2" ;;
   remove)
     crontab -l 2>/dev/null | grep -v porchlight-watch | crontab -
+    [ -f "$settings" ] && . "$settings" && fetch "$address/healthz?watch=$name&chat=$chat&gone=1"
     rm -f "$here" "$settings" "$memory"
-    echo "Removed."
+    echo "Removed. $name does not check Porchlight any more."
     ;;
   *) look ;;
 esac

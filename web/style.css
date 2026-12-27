@@ -260,7 +260,7 @@ pre {
 }
 .link.quiet {
   margin-top: 12px;
-  padding: 0 4px;
+  padding: 0;
   color: var(--soft);
   font-size: 15px;
   font-weight: 500;
@@ -1302,8 +1302,14 @@ dialog .buttons {
 .drive-note.bad {
   color: var(--bad);
 }
-a.row.faded > :not(.chevron) {
-  opacity: 0.6;
+.hidden-list {
+  scroll-margin-bottom: 110px;
+}
+.hidden-list .row {
+  grid-template-columns: 34fr 66fr;
+}
+.watcher + .watcher {
+  margin-top: 14px;
 }
 a.event {
   text-decoration: none;
@@ -1614,6 +1620,19 @@ a.event {
   }
   .row .status.fine {
     display: none;
+  }
+  .hidden-list .row {
+    min-height: 56px;
+  }
+  .hidden-list .row .status.fine {
+    display: block;
+  }
+  .link.quiet {
+    padding: 0 4px;
+  }
+  /* Names of time zones are long. The others stay beside their words this way. */
+  select[aria-label='Time zone'] {
+    max-width: 150px;
   }
   .back {
     margin: 0 0 0 -6px;

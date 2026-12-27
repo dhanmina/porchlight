@@ -146,7 +146,7 @@ func (a *App) view() (any, error) {
 		"things": things, "problems": problems, "settings": settings,
 		"telegram": map[string]any{"connected": a.secrets.Telegram != "" && settings.Telegram.Chat != 0, "last": a.telegram.Last, "error": a.telegram.Error},
 		"links":    a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last,
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.size(), "lastCopy": last, "watchers": a.watchers(now),
 	}, nil
 }
 

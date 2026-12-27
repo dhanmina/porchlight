@@ -222,7 +222,7 @@ func (a *App) routes() http.Handler {
 		if token == "" {
 			return nil, bad("Connect Telegram first.")
 		}
-		_, err := sendMessage(r.Context(), token, chat, "<b>Porchlight can reach you here</b>\nThis is only a test.", false, 0)
+		_, err := sendMessage(r.Context(), token, chat, "<b>Test from Porchlight</b>\nIt works. When something is wrong, you get a message here.", false, 0)
 		if err != nil {
 			return nil, bad(err.Error())
 		}
@@ -241,6 +241,8 @@ func (a *App) routes() http.Handler {
 		return done, a.change(func(s *Settings) error { s.Telegram = TelegramLink{}; return nil })
 	})
 
+	private("DELETE /api/watchers/{name}", a.forgetWatcher)
+
 	open("POST /api/report", a.takeReport)
 	mux.HandleFunc("GET /script/{key}", a.script)
 	mux.HandleFunc("GET /watch.sh", func(w http.ResponseWriter, r *http.Request) { giveScript(w, r, watchScript, "") })
@@ -251,6 +253,9 @@ func (a *App) routes() http.Handler {
 		if !checked.IsZero() && time.Since(checked) > often+2*time.Minute {
 			http.Error(w, "the checks stopped", 503)
 			return
+		}
+		if err := a.noteWatcher(r, time.Now()); err != nil {
+			log.Println("Could not save who watches:", err)
 		}
 		io.WriteString(w, "ok\n")
 	})

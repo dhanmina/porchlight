@@ -145,7 +145,8 @@ type Secrets struct {
 	Sessions map[string]int64  `json:"sessions"` // hash of the cookie, last day it works
 	Proxmox  string            `json:"proxmox"`
 	Telegram string            `json:"telegram"`
-	Reports  map[string]string `json:"reports"` // thing, key of its script
+	Reports  map[string]string `json:"reports"`            // thing, key of its script
+	Watchers map[string]int64  `json:"watchers,omitempty"` // devices that watch Porchlight, and when they last did
 }
 
 func normalSettings() Settings {

@@ -90,7 +90,7 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 		return nil, bad(err.Error())
 	}
 	if in.Test {
-		if _, err := sendMessage(r.Context(), in.Token, chat, "<b>Porchlight can reach you here</b>\nThis is only a test. Nothing is saved yet.", false, 0); err != nil {
+		if _, err := sendMessage(r.Context(), in.Token, chat, "<b>Test from Porchlight</b>\nIt works. Go back to Porchlight and press Save, and your messages will come here.", false, 0); err != nil {
 			return nil, bad(err.Error())
 		}
 		return map[string]string{"bot": bot, "who": who}, nil
