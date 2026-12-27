@@ -171,10 +171,10 @@ export function draw(svg, data) {
           d: path(l.values, x, y),
           fill: 'none',
           stroke: l.color,
-          'stroke-width': plain || filled ? 2 : 2.5,
+          'stroke-width': l.quiet ? 1.5 : plain || filled ? 2 : 2.5,
           'stroke-linejoin': 'round',
           'stroke-linecap': 'round',
-          opacity: faded(l) ? 0.15 : 1,
+          opacity: faded(l) ? 0.15 : l.quiet ? 0.4 : 1,
         }),
       );
     }
@@ -203,7 +203,8 @@ export function draw(svg, data) {
       );
     }
     // The moment you look at is a dot on each line. No data, no dot.
-    const here = at === undefined || at === null ? [] : lines.filter((l) => (l.values[at] ?? null) !== null);
+    const here =
+      at === undefined || at === null ? [] : lines.filter((l) => !l.quiet && (l.values[at] ?? null) !== null);
     if (here.length && !plain) {
       parts.push(s('path', { d: `M${x(at)} ${top}V${floor}`, stroke: 'var(--edge)', 'stroke-dasharray': '2 5' }));
     }

@@ -267,10 +267,10 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
   const kinds = ['cpu', 'memory', 'disk', 'heat', 'time'].filter(
     (what) => data.graphs[what] || (what === 'heat' && hot.length),
   );
-  // One graph at a time where there is no space for all of them.
-  const tiles = view.narrow && kinds.length > 1;
+  // One graph at a time. The buttons have the other numbers, so nothing is hidden.
+  const tiles = kinds.length > 1;
   const one = kinds.includes(view.one) ? view.one : kinds[0];
-  const height = kinds.length === 1 ? 260 : tiles ? 200 : 150;
+  const height = view.narrow && tiles ? 200 : 260;
   const draw = (what) => {
     if (what !== 'heat' || !hot.length) {
       return graphCard({
@@ -336,7 +336,7 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
     cards.length
       ? h(
           'div',
-          { class: 'card rows' + (tiles ? ' one' : cards.length > 1 ? ' pairs' : '') },
+          { class: 'card rows' + (tiles ? ' one' : '') },
           tiles &&
             h(
               'div',

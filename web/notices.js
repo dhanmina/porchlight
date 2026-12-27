@@ -69,9 +69,11 @@ export function unsaved(app) {
   );
 }
 
-export function notice(s) {
+export function notice(app) {
+  const s = app.state;
   if (s.things.length === 1) return null;
   if (!s.telegram.connected) {
+    if (s.settings.noMessages) return null;
     return h(
       'div',
       { class: 'card notice' },
@@ -81,7 +83,22 @@ export function notice(s) {
         h('b', { class: 'strong' }, 'Porchlight cannot send you messages yet. '),
         h('span', { class: 'soft' }, 'Connect Telegram and it will.'),
       ),
-      h('a', { class: 'button', href: '/settings/telegram' }, 'Connect Telegram'),
+      h(
+        'span',
+        { class: 'buttons' },
+        h('a', { class: 'button', href: '/settings/telegram' }, 'Connect Telegram'),
+        h(
+          'button',
+          {
+            class: 'button',
+            onclick: async () => {
+              await ask('PATCH', 'settings', { noMessages: true });
+              await app.refresh();
+            },
+          },
+          'I do not need messages',
+        ),
+      ),
     );
   }
   if (s.telegram.error) {

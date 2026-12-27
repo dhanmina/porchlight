@@ -1,243 +1,103 @@
-import { h, s, ask, WHAT, big, say, toHeat, fromHeat, heatUnit, lighter } from './ui.js';
+// The graphs of everything. It opens with one answer: who is the highest now. All the other
+// lines are quiet, until you press a name.
+import { WHAT, ask, big, h, kept, keepHere, s, say } from './ui.js';
 import { draw, timeAt, secondsAt, missing } from './chart.js';
+import { makerPage, linesOf, nameOf, COLORS, MOST } from './maker.js';
 
-const MOST = 8;
-const COLORS = Array.from({ length: MOST }, (_, i) => `var(--c${i + 1})`);
+const KINDS = ['memory', 'cpu', 'disk', 'heat', 'time'];
+const TITLES = {
+  memory: 'Memory',
+  cpu: 'CPU',
+  disk: 'Disk',
+  heat: 'Temp',
+  time: innerWidth < 760 ? 'Answers' : 'Answer time',
+};
 const RANGES = ['hour', 'day', 'week', 'month'];
-const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
+const TOP = {
+  memory: 'uses the most',
+  cpu: 'works the hardest',
+  disk: 'is the fullest',
+  heat: 'is the hottest',
+  time: 'is the slowest',
+};
 
-export function graphsPage(app) {
+export function graphsPage(app, id) {
+  return id ? makerPage(app, id) : browsePage(app);
+}
+
+function browsePage(app) {
   const el = h('div');
-  // A host also has its drives, each with its own line. "pve:1234" is a drive of pve.
-  const things = (what) =>
-    app.state.things
-      .filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)))
-      .flatMap((t) => [
-        what === 'heat' ? { ...t, name: t.name + ' CPU' } : t,
-        ...(t.drives || [])
-          .filter((d) => !d.gone && d[what] != null)
-          .map((d) => ({ id: t.id + ':' + d.id, name: t.name + ': ' + d.name, status: t.status })),
-      ]);
-  const kinds = Object.keys(WHAT).filter((w) => things(w).length);
-  const fresh = (what) => ({
-    what,
-    range: 'day',
-    things: things(what)
-      .slice(0, 2)
-      .map((t) => t.id),
-    warn: false,
-    side: 'above',
-    limit: START[what],
-  });
-  const nameOf = (id, kind = g.what) => {
-    const [thing, drive] = id.split(':');
-    const t = app.state.things.find((x) => x.id === thing);
-    if (!t || !drive) return t ? t.name + (kind === 'heat' ? ' CPU' : '') : 'Removed';
-    return t.name + ': ' + (t.drives?.find((d) => d.id === drive)?.name ?? 'a drive');
-  };
-  let g = fresh(kinds[0]);
-  let data = null;
-  let at = null; // null is the newest moment
-  let only = null; // the line that stands out
-  let turn = 0;
-  let slots = [];
-
-  const what = h(
-    'select',
-    {
-      class: 'field',
-      'aria-label': 'What to show',
-      onchange: () => {
-        const old = g;
-        g = { ...fresh(what.value), id: g.id, range: g.range };
-        if (old.things.every((id) => things(g.what).some((t) => t.id === id))) g.things = old.things;
-        show();
-      },
-    },
-    kinds.map((w) => h('option', { value: w }, WHAT[w])),
-  );
-  const range = h(
-    'select',
-    {
-      class: 'field',
-      'aria-label': 'How far back',
-      onchange: () => {
-        g.range = range.value;
-        at = null;
-        show();
-      },
-    },
-    RANGES.map((r) => h('option', {}, r)),
-  );
-  const chips = h('div', { class: 'chips' });
-  const full = h('p', { class: 'small soft', role: 'status', style: 'margin-top: 8px' });
-  const chart = s('svg', { class: 'chart big-chart' });
-  const slider = h('input', {
-    type: 'range',
-    class: 'slider',
-    min: 0,
-    'aria-label': 'Move to any moment',
-    oninput: () => {
-      at = Number(slider.value) === Number(slider.max) ? null : Number(slider.value);
-      paint();
-    },
-  });
-  const readout = h('p', { class: 'readout' });
-  let tallest = 0;
-  const warn = h('input', {
-    type: 'checkbox',
-    class: 'tick',
-    onchange: () => {
-      g.warn = warn.checked;
-      paint();
-    },
-  });
-  const side = h(
-    'select',
-    {
-      class: 'field',
-      'aria-label': 'Above or below',
-      onchange: () => {
-        g.side = side.value;
-        paint();
-      },
-    },
-    h('option', {}, 'above'),
-    h('option', {}, 'below'),
-  );
-  const limit = h('input', {
-    type: 'number',
-    class: 'field',
-    min: 1,
-    'aria-label': 'The number',
-    inputmode: 'numeric',
-    oninput: () => {
-      const v = Number(limit.value);
-      g.limit = g.what === 'heat' ? fromHeat(v) : v;
-      paint();
-    },
-  });
-  const unit = h('span');
-  const guess = h('span', { class: 'soft' });
-  const keepButton = h('button', { class: 'button main', onclick: () => keep(false) });
-  const another = h(
-    'button',
-    {
-      class: 'button',
-      onclick: () => {
-        g = { ...g, id: undefined };
-        show();
-      },
-    },
-    'Make another',
-  );
-  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const kept = h('div', { class: 'kept' });
-  const keptTitle = h('h2', { class: 'section' }, 'Graphs you keep');
-
-  el.append(
-    h('h1', { class: 'head' }, 'Make a graph'),
-    h(
-      'div',
-      { class: 'card' },
+  const kinds = KINDS.filter((what) => linesOf(app.state, what).length);
+  if (!kinds.length) {
+    el.append(
+      h('h1', { class: 'head' }, 'Graphs'),
       h(
         'div',
-        { class: 'sentence' },
-        h('span', {}, 'Show'),
-        what,
-        h('span', {}, 'for the last'),
-        range,
-        h('span', {}, 'of'),
+        { class: 'card notice' },
+        h('span', { class: 'soft' }, 'Add a server or a website, and its graphs show here.'),
+        h('a', { class: 'button main', href: '/add' }, 'Add something'),
       ),
-      chips,
-      full,
-      chart,
-      slider,
-      readout,
-      h(
-        'div',
-        { class: 'alarm' },
-        h(
-          'div',
-          { class: 'alarm-line' },
-          h('label', {}, warn, 'Tell me when it goes'),
-          side,
-          h('span', { class: 'unit' }, limit, unit),
-        ),
-        h('div', { class: 'alarm-end' }, guess, h('span', { class: 'buttons' }, another, keepButton)),
-        wrong,
-      ),
-    ),
-    keptTitle,
-    kept,
-  );
-
-  // Each line keeps its color while you add and remove others.
-  const color = (id) => {
-    slots = slots.map((x) => (g.things.includes(x) ? x : null));
-    if (!slots.includes(id)) {
-      const free = slots.indexOf(null);
-      if (free < 0) slots.push(id);
-      else slots[free] = id;
-    }
-    return COLORS[slots.indexOf(id)];
-  };
-
-  const { props: standOut, isHeld } = lighter((id) => {
-    only = id;
-    paint();
-  });
-
-  async function show() {
-    tallest = 0;
-    what.value = g.what;
-    range.value = g.range;
-    warn.checked = g.warn;
-    side.value = g.side;
-    limit.value = Math.round(g.what === 'heat' ? toHeat(g.limit) : g.limit);
-    unit.textContent = g.what === 'time' ? 'ms' : g.what === 'heat' ? heatUnit() : '%';
-    keepButton.textContent = g.id ? 'Save this graph' : 'Keep this graph';
-    another.hidden = !g.id;
-    wrong.textContent = '';
-    g.things.forEach(color);
-    const isFull = g.things.length === MOST;
-    // What is off has nothing to draw, so it goes to the end.
-    const list = things(g.what).sort((x, y) => (x.status === 'off') - (y.status === 'off'));
-    full.textContent = isFull && list.length > MOST ? MOST + ' lines is the most. Turn one off first.' : '';
-    chips.replaceChildren(
-      ...list.map((t) => {
-        const on = g.things.includes(t.id);
-        return h(
-          'button',
-          {
-            class: 'chip',
-            'aria-pressed': String(on),
-            disabled: !on && isFull,
-            style: on ? '--mine: ' + color(t.id) : '',
-            ...(on && standOut(t.id)),
-            onclick: () => {
-              if (isHeld()) return;
-              only = null;
-              if (on && g.things.length === 1) return;
-              g.things = on ? g.things.filter((x) => x !== t.id) : [...g.things, t.id];
-              show();
-            },
-          },
-          h('i'),
-          t.name,
-          t.status === 'off' && h('span', { class: 'off' }, 'off'),
-        );
-      }),
     );
-    await load();
+    return { el, title: 'Graphs' };
   }
+  let what = kept('graph', kinds, kinds[0]);
+  let range = kept('range', RANGES, 'day');
+  let chosen = ''; // the name you pressed
+  let data = null;
+  let at = null; // null is now
+  let turn = 0;
+
+  const tabs = h('div', { class: 'ranges', role: 'group', 'aria-label': 'What to show' });
+  const spans = h('div', { class: 'ranges', role: 'group', 'aria-label': 'How far back' });
+  const headline = h('p', { class: 'answer', role: 'status' });
+  const when = h('span', { class: 'soft when' });
+  const chart = s('svg', { class: 'chart browse-chart', tabindex: '0' });
+  const list = h('div', { class: 'names' });
+  const more = h('p', { class: 'small soft' });
+  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
+  const own = h('div');
+
+  const choose = () => {
+    const button = (name, on, press) =>
+      h('button', { type: 'button', 'aria-pressed': String(on), 'data-key': 'g-' + name, onclick: press }, name);
+    tabs.hidden = kinds.length < 2;
+    tabs.replaceChildren(
+      ...kinds.map((k) =>
+        button(TITLES[k], k === what, () => {
+          what = k;
+          chosen = '';
+          keepHere('graph', k);
+          choose();
+          load();
+        }),
+      ),
+    );
+    spans.replaceChildren(
+      ...RANGES.map((r) =>
+        button(big(r), r === range, () => {
+          range = r;
+          keepHere('range', r);
+          choose();
+          load();
+        }),
+      ),
+    );
+  };
+
+  // Eight lines are the most anyone can read, so only the highest ones.
+  const highest = () =>
+    linesOf(app.state, what)
+      .toSorted((a, b) => (b.now ?? -1) - (a.now ?? -1))
+      .slice(0, MOST);
 
   async function load() {
     const mine = ++turn;
+    const things = highest();
     try {
-      const next = await ask('GET', `history?what=${g.what}&range=${g.range}&things=${g.things.join(',')}`);
+      const next = await ask('GET', `history?what=${what}&range=${range}&things=${things.map((t) => t.id).join(',')}`);
       if (mine !== turn) return;
-      data = next;
+      data = { ...next, what, range, things: things.filter((t) => next.lines[t.id]) };
+      at = null;
       wrong.textContent = '';
     } catch (e) {
       if (mine === turn) wrong.textContent = e.message;
@@ -246,186 +106,160 @@ export function graphsPage(app) {
     paint();
   }
 
-  const valueOf = (l, i, count) => {
-    if (l.values[i] !== null) return say(g.what, l.values[i]);
-    const thing = app.state.things.find((t) => t.id === l.id.split(':')[0]);
-    if (thing?.status === 'off') return 'off';
-    return missing(secondsAt(i, count, data.end, data.step), thing?.added ?? 0, data.downs[l.id], data.gaps, data.step);
-  };
-
   function paint() {
-    if (!data) return;
-    const ids = g.things.filter((id) => data.lines[id]);
-    if (!ids.length) return;
-    const count = data.lines[ids[0]].length;
-    const spot = at === null || at >= count ? count - 1 : at;
-    const lines = ids.map((id) => ({ id, name: nameOf(id), color: color(id), values: data.lines[id] }));
+    if (!data?.things.length) return;
+    const { things, lines, end, step } = data;
+    const count = lines[things[0].id].length;
+    const first = things[0].id;
+    const focus = things.some((t) => t.id === chosen) ? chosen : first;
+    const words = (t) => {
+      if (at === null) return t.now == null ? 'off' : say(data.what, t.now);
+      const v = lines[t.id][at];
+      const added = app.state.things.find((x) => x.id === t.id.split(':')[0])?.added ?? 0;
+      return v === null
+        ? missing(secondsAt(at, count, end, step), added, data.downs[t.id], data.gaps, step)
+        : say(data.what, v);
+    };
+    const it = things.find((t) => t.id === focus);
+    const top = focus === first && at === null && things.length > 1 && it.now != null;
+    headline.replaceChildren(
+      h('b', {}, it.name),
+      ' ' + (top ? TOP[data.what] + ', ' : ''),
+      h('b', { class: 'number' }, words(it)),
+    );
+    when.textContent = at === null ? 'Now' : timeAt(at, count, end, step);
+    const quietFirst = things.toSorted((a, b) => (a.id === focus) - (b.id === focus));
     draw(chart, {
-      lines,
-      what: g.what,
-      end: data.end,
-      step: data.step,
-      height: innerWidth < 760 ? 220 : 280,
-      limit: g.warn ? g.limit : 0,
-      at: spot,
-      only,
-      downs: ids.flatMap((id) => data.downs[id].map((d) => ({ ...d, name: nameOf(id) }))),
-      label: `${big(WHAT[g.what])} of ${lines.map((l) => l.name).join(', ')} for the last ${g.range}`,
+      lines: quietFirst.map((t) => ({
+        id: t.id,
+        values: lines[t.id],
+        quiet: t.id !== focus,
+        color: t.id === focus ? 'var(--c1)' : 'var(--bar)',
+      })),
+      what: data.what,
+      end,
+      step,
+      height: innerWidth < 760 ? 210 : 330,
+      at,
+      downs: data.downs[focus].map((d) => ({ ...d, name: it.name })),
+      label: `${big(WHAT[data.what])} for the last ${data.range}. ${headline.textContent}`,
     });
-    const edges = chart.edges || { left: 48, right: 8 };
-    slider.max = count - 1;
-    slider.value = spot;
-    slider.style.width = `calc(100% - ${edges.left + edges.right - 16}px)`;
-    slider.style.marginLeft = edges.left - 8 + 'px';
-    slider.setAttribute('aria-valuetext', timeAt(spot, count, data.end, data.step));
-    // When nothing has a number, the reason is said once.
-    const said = lines.map((l) => valueOf(l, spot, count));
-    const none = lines.every((l) => l.values[spot] === null) && new Set(said).size === 1;
-    readout.replaceChildren(
-      h('b', { class: 'strong' }, timeAt(spot, count, data.end, data.step) + ': '),
-      h('span', { class: 'soft' }, none ? said[0] : lines.map((l, i) => l.name + ' ' + said[i]).join(', ')),
-    );
-    // It may grow, but not jump up and down while you move.
-    readout.style.minHeight = '';
-    tallest = Math.max(tallest, readout.offsetHeight);
-    readout.style.minHeight = tallest + 'px';
-    guess.textContent = guessWords(lines);
-  }
-
-  // How often would this alert have come? It helps to pick a good number.
-  function guessWords(lines) {
-    if (!g.warn) return 'No alert for this graph.';
-    if (!(g.limit > 0)) return 'Type a number first.';
-    const hit = (v) => v !== null && v !== undefined && (g.side === 'above' ? v > g.limit : v < g.limit);
-    const times = lines.reduce((sum, l) => sum + l.values.filter((v, i) => hit(v) && !hit(l.values[i - 1])).length, 0);
-    return (
-      `In the last ${g.range}, you would have had ` +
-      (times === 0 ? 'no messages.' : times === 1 ? '1 message.' : times + ' messages.') +
-      (times > 5 ? ' That may be too many.' : '')
-    );
-  }
-
-  async function saveAll(graphs) {
-    try {
-      await ask('PATCH', 'settings', { graphs });
-      await app.refresh();
-      wrong.textContent = '';
-      showKept();
-      return true;
-    } catch (e) {
-      wrong.textContent = e.message;
-      return false;
-    }
-  }
-  async function keep() {
-    if (g.warn && !(g.limit > 0)) {
-      limit.focus();
-      return;
-    }
-    const all = app.state.settings.graphs;
-    const id = g.id || crypto.getRandomValues(new Uint32Array(1))[0].toString(16);
-    const mine = { ...g, id };
-    if (await saveAll(g.id ? all.map((x) => (x.id === id ? mine : x)) : [mine, ...all])) {
-      g = mine;
-      const old = keepButton.textContent;
-      keepButton.textContent = 'Saved';
-      setTimeout(() => {
-        keepButton.textContent = g.id ? 'Save this graph' : old;
-      }, 1500);
-      another.hidden = false;
-    }
-  }
-
-  function showKept() {
-    const all = app.state.settings.graphs;
-    keptTitle.hidden = !all.length;
-    kept.replaceChildren(
-      ...all.map((k) => {
-        const small = s('svg', { class: 'chart gap' });
-        ask('GET', `history?what=${k.what}&range=${k.range}&things=${k.things.join(',')}`)
-          .then((d) => {
-            const lines = k.things
-              .filter((id) => d.lines[id])
-              .map((id, i) => ({ values: d.lines[id], color: COLORS[i] }));
-            if (lines.length)
-              draw(small, {
-                lines,
-                what: k.what,
-                end: d.end,
-                step: d.step,
-                height: 70,
-                plain: true,
-                label: '',
-              });
-          })
-          .catch(() => {});
+    list.replaceChildren(
+      h(
+        'div',
+        { class: 'name-row soft small' },
+        h('span', {}, ''),
+        h('span', {}, 'Highest'),
+        h('span', {}, at === null ? 'Now' : 'Then'),
+      ),
+      ...things.map((t) => {
+        const seen = lines[t.id].filter((v) => v !== null);
         return h(
-          'div',
-          { class: 'card' },
-          h('div', { class: 'strong' }, `${big(WHAT[k.what])}, last ${k.range}`),
-          h('div', { class: 'small soft' }, k.things.map((id) => nameOf(id, k.what)).join(', ')),
-          small,
-          k.warn && h('div', { class: 'small soft gap' }, `Tells you when it goes ${k.side} ${say(k.what, k.limit)}`),
-          h(
-            'div',
-            { class: 'buttons' },
-            h(
-              'button',
-              {
-                class: 'button',
-                onclick: () => {
-                  g = structuredClone(k);
-                  at = null;
-                  slots = [];
-                  show();
-                  scrollTo({ top: 0, behavior: 'smooth' });
-                },
-              },
-              'Open',
-            ),
-            h(
-              'button',
-              {
-                class: 'button',
-                style: 'background: none; color: var(--bad)',
-                onclick: () => {
-                  if (g.id === k.id) {
-                    g = { ...g, id: undefined };
-                    show();
-                  }
-                  saveAll(app.state.settings.graphs.filter((x) => x.id !== k.id));
-                },
-              },
-              'Remove',
-            ),
-          ),
+          'button',
+          {
+            class: 'name-row',
+            type: 'button',
+            'aria-pressed': String(t.id === focus),
+            'data-key': 'n-' + t.id,
+            onclick: () => {
+              chosen = t.id;
+              paint();
+            },
+          },
+          h('span', {}, t.name),
+          h('span', { class: 'soft' }, seen.length ? say(data.what, Math.max(...seen)) : '–'),
+          h('b', {}, words(t)),
         );
       }),
     );
+    const all = linesOf(app.state, data.what).length;
+    more.textContent = all > MOST ? `These ${MOST} are the highest of ${all}. Every one has its own page too.` : '';
   }
 
-  chart.addEventListener('pointermove', (e) => {
-    if (e.pointerType === 'mouse' && chart.at) {
-      at = chart.at(e.clientX - chart.getBoundingClientRect().left);
-      paint();
-    }
+  function showOwn() {
+    const graphs = app.state.settings.graphs;
+    own.replaceChildren(
+      ...(graphs.length
+        ? [
+            h('h2', { class: 'section' }, 'Your graphs'),
+            h(
+              'div',
+              { class: 'kept' },
+              graphs.map((g) => small(app, g)),
+            ),
+          ]
+        : []),
+    );
+  }
+
+  const point = (e) => {
+    if (!chart.at) return;
+    at = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    paint();
+  };
+  const back = () => {
+    at = null;
+    paint();
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointerleave', back);
+  chart.addEventListener('blur', back);
+  chart.addEventListener('keydown', (e) => {
+    const go = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!go || !data) return;
+    e.preventDefault();
+    const last = data.lines[data.things[0].id].length - 1;
+    at = Math.max(0, Math.min(last, (at ?? last) + go));
+    paint();
   });
-  chart.addEventListener('pointerdown', (e) => {
-    if (chart.at) {
-      at = chart.at(e.clientX - chart.getBoundingClientRect().left);
-      paint();
-    }
-  });
+
+  el.append(
+    h(
+      'div',
+      { class: 'graphs-head' },
+      h('h1', { class: 'head' }, 'Graphs'),
+      h('a', { class: 'button', href: '/graphs/new' }, 'Make your own'),
+    ),
+    h('div', { class: 'graphs-bar' }, tabs, spans),
+    h(
+      'div',
+      { class: 'card browse' },
+      h('div', { class: 'browse-graph' }, h('div', { class: 'answer-line' }, headline, when), chart, wrong),
+      h('div', {}, list, more),
+    ),
+    own,
+  );
+  choose();
   requestAnimationFrame(() => {
-    show();
-    showKept();
+    load();
+    showOwn();
   });
   let checked = app.state.checked;
-  // A new check came, so the graph moves too.
-  const moveOn = () => {
-    if (app.state.checked === checked || only) return;
+  const fresh = () => {
+    if (app.state.checked === checked || at !== null) return;
     checked = app.state.checked;
     load();
   };
-  return { el, title: 'Graphs', fresh: moveOn };
+  return { el, title: 'Graphs', fresh };
+}
+
+// One of your graphs, small. Press it to open it.
+function small(app, g) {
+  const chart = s('svg', { class: 'chart gap', height: 70 });
+  ask('GET', `history?what=${g.what}&range=${g.range}&things=${g.things.join(',')}`)
+    .then((d) => {
+      const lines = g.things.filter((id) => d.lines[id]).map((id, i) => ({ values: d.lines[id], color: COLORS[i] }));
+      if (lines.length)
+        draw(chart, { lines, what: g.what, end: d.end, step: d.step, height: 70, plain: true, label: '' });
+    })
+    .catch(() => {});
+  return h(
+    'a',
+    { class: 'card', href: '/graphs/' + g.id },
+    h('div', { class: 'strong' }, `${big(WHAT[g.what])}, last ${g.range}`),
+    h('div', { class: 'small soft' }, g.things.map((id) => nameOf(app.state, id, g.what)).join(', ')),
+    chart,
+    g.warn && h('div', { class: 'small soft gap' }, `Sends a message ${g.side} ${say(g.what, g.limit)}`),
+  );
 }

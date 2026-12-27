@@ -2,10 +2,15 @@ import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from '
 
 const WAYS = [
   ['app', 'apps', 'An app or website', 'Jellyfin, Home Assistant, example.com. Porchlight finds what is there.'],
+  [
+    'server',
+    'server',
+    'A Linux server',
+    'Its CPU, memory, disk and heat. A Raspberry Pi, a VPS, or any computer with Linux.',
+  ],
   ['proxmox', 'boxes', 'Containers and VMs from Proxmox', 'All of them at once, with CPU, memory and disk.'],
-  ['server', 'server', 'Another Linux server', 'A Raspberry Pi, a VPS, a VM, or any computer with Linux.'],
   ['ping', 'device', 'A device', 'A router, camera, printer, Windows computer or NAS.'],
-  ['dns', 'names', 'Pi-hole or another DNS server', 'Checks that it finds names, not only that it is on.'],
+  ['dns', 'names', 'A DNS server', 'Like Pi-hole, AdGuard Home or your own. Checks that it finds names.'],
   ['port', 'port', 'A port', 'A database, SSH, a game server. Only checks if it is open.'],
 ];
 

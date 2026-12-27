@@ -115,7 +115,10 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	if err := a.files.saveSecrets(a.secrets); err != nil {
 		return nil, err
 	}
-	return done, a.change(func(s *Settings) error { s.Telegram = TelegramLink{Bot: bot, Chat: chat}; return nil })
+	return done, a.change(func(s *Settings) error {
+		s.Telegram, s.NoMessages = TelegramLink{Bot: bot, Chat: chat}, false
+		return nil
+	})
 }
 
 // scriptFor makes the key that one server uses to send its numbers.

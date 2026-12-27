@@ -88,7 +88,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     {
       class: 'field',
       rows: 1,
-      placeholder: 'Like: restart it in Proxmox',
+      placeholder: 'Like: restart it, then open its page',
       maxlength: 1000,
       oninput: () => grow(),
       onchange: () => save({ fix: fix.value }, fix),

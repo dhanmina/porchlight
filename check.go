@@ -254,7 +254,7 @@ func plainError(err error) string {
 	var cert *tls.CertificateVerificationError
 	switch {
 	case errors.Is(err, errBlocked):
-		return "Your DNS server blocks that name, like Pi-hole does."
+		return "Your DNS server blocks that name."
 	case noSuchName(err):
 		return "That name does not exist. Check the spelling."
 	case errors.As(err, &dns):

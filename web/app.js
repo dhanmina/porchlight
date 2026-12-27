@@ -55,7 +55,7 @@ function show() {
     first === 'thing'
       ? thingPage(app, id, more)
       : first === 'graphs'
-        ? graphsPage(app)
+        ? graphsPage(app, id)
         : first === 'add'
           ? addPage(app, id)
           : first === 'settings'

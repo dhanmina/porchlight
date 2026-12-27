@@ -917,6 +917,12 @@ textarea.field {
   font-size: 18px;
   min-height: 26px;
 }
+.alarm .choice {
+  padding: 6px 0;
+}
+.alarm-line + p {
+  margin-top: 8px;
+}
 .alarm {
   margin-top: 22px;
   padding-top: 20px;
@@ -1315,18 +1321,6 @@ a.event {
   text-decoration: none;
 }
 
-/* All graphs of a server at once, two beside each other. */
-.pairs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0 40px;
-}
-.pairs .graph {
-  min-width: 0;
-}
-.pairs .graph:nth-child(-n + 2) {
-  border-top: 0;
-}
 /* The drives and what happened, also beside each other. */
 .halves {
   display: grid;
@@ -1340,7 +1334,7 @@ a.event {
   grid-template-columns: minmax(0, 1fr) 100px 48px 18px;
   gap: 8px 12px;
 }
-/* No space for that: buttons with the numbers, and one graph. */
+/* Buttons with the numbers, and one graph. */
 .tiles {
   display: flex;
   gap: 4px;
@@ -1794,4 +1788,114 @@ input::-webkit-contacts-auto-fill-button {
 }
 .command.short .button {
   margin: 6px;
+}
+
+/* The graphs of everything: one graph, and the names beside it. */
+.graphs-head,
+.graphs-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.graphs-bar {
+  margin-bottom: 4px;
+}
+.graphs-head {
+  margin: 36px 0 20px;
+}
+.graphs-head .head {
+  margin: 0;
+}
+.back + .head {
+  margin-top: 16px;
+}
+.when,
+.answer .number {
+  white-space: nowrap;
+}
+.browse {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 310px;
+  gap: 32px;
+}
+.answer-line {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+}
+.answer {
+  font-size: 20px;
+  line-height: 1.3;
+}
+.answer .number {
+  color: var(--c1);
+}
+.name-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 66px 66px;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--ink);
+  font-size: 15px;
+  text-align: left;
+}
+.name-row > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.name-row > :not(:first-child) {
+  text-align: right;
+  white-space: nowrap;
+}
+.name-row[aria-pressed='true'] {
+  background: var(--press);
+  color: var(--c1);
+  font-weight: 600;
+}
+.name-row b {
+  font-weight: 600;
+}
+a.card {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+@media (max-width: 760px) {
+  .browse {
+    display: block;
+  }
+  .browse .names {
+    margin: 12px -10px 0;
+  }
+  .graphs-head {
+    margin: 20px 0 14px 4px;
+  }
+  .graphs-bar .ranges {
+    display: flex;
+    width: 100%;
+    margin-bottom: 0;
+  }
+  .graphs-bar {
+    margin-bottom: 12px;
+  }
+  .graphs-bar .ranges button {
+    flex: 1;
+    min-width: 0;
+    padding: 0 2px;
+    font-size: 14px;
+  }
+  .name-row {
+    min-height: 44px;
+  }
 }

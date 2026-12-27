@@ -9,7 +9,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **One problem, one message.** When a server goes down, you hear about the server, not about every app on it. The same Telegram message changes when it is back.
 - **A clue.** The message says what was unusual just before, like "memory was at 97%".
 - **Your own note.** Write how to fix it once, and it comes with the message.
-- **Graphs you make by finishing a sentence.** "Show memory for the last day of..." Any graph can warn you, with your own number.
+- **Graphs that start with the answer.** "pve uses the most, 58%", and the other lines stay quiet. You can also make your own, and it can warn you with your own number.
 - **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
 - **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
@@ -17,7 +17,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
 - **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
-![Making a graph, and one server opened on a phone](docs/graphs.png)
+![The graphs of every server, and one server opened on a phone](docs/graphs.png)
 
 It can watch Proxmox containers and VMs, any Linux server, websites, ports, devices that answer a ping, and DNS servers like Pi-hole.
 
@@ -42,7 +42,7 @@ Keep it inside your home network or behind a VPN. For the outside, put it behind
 Everything is on the page, with the commands to copy:
 
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
-- **Another Linux server:** Add, then "Another Linux server". A small script sends its numbers every minute.
+- **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
 - **Telegram:** Settings, then Telegram. You need your own bot, which is free.
 - **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
 

@@ -173,7 +173,7 @@ function build(app, again, peek, togglePeek) {
         s.problems.map((p) => problemCard(app, p, p !== headline(s))),
       ),
     pauses(app),
-    notice(s),
+    notice(app),
     freshGuests(app),
     unsaved(app),
     links(app),

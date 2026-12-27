@@ -123,21 +123,22 @@ type TelegramLink struct {
 
 // Settings is everything in settings.json. It never holds a password or token.
 type Settings struct {
-	Things   []Thing          `json:"things"`
-	Alerts   Alerts           `json:"alerts"`
-	Quiet    QuietHours       `json:"quiet"`
-	Look     Look             `json:"look"`
-	Often    int              `json:"often"` // seconds between checks
-	Keep     int              `json:"keep"`  // days of history, 0 is forever
-	Zone     string           `json:"zone"`
-	Graphs   []Graph          `json:"graphs"`
-	Proxmox  ProxmoxLink      `json:"proxmox"`
-	Telegram TelegramLink     `json:"telegram"`
-	Paused   map[string]int64 `json:"paused"`   // thing, or "" for everything: no messages until then
-	Seen     []string         `json:"seen"`     // what Proxmox had when the owner last looked
-	NoLink   []string         `json:"noLink"`   // do not ask again what these run on
-	NoBackup []string         `json:"noBackup"` // these need no backup
-	Overview Overview         `json:"overview"`
+	Things     []Thing          `json:"things"`
+	Alerts     Alerts           `json:"alerts"`
+	Quiet      QuietHours       `json:"quiet"`
+	Look       Look             `json:"look"`
+	Often      int              `json:"often"` // seconds between checks
+	Keep       int              `json:"keep"`  // days of history, 0 is forever
+	Zone       string           `json:"zone"`
+	Graphs     []Graph          `json:"graphs"`
+	Proxmox    ProxmoxLink      `json:"proxmox"`
+	Telegram   TelegramLink     `json:"telegram"`
+	Paused     map[string]int64 `json:"paused"`   // thing, or "" for everything: no messages until then
+	Seen       []string         `json:"seen"`     // what Proxmox had when the owner last looked
+	NoLink     []string         `json:"noLink"`   // do not ask again what these run on
+	NoBackup   []string         `json:"noBackup"` // these need no backup
+	Overview   Overview         `json:"overview"`
+	NoMessages bool             `json:"noMessages,omitempty"` // the owner only wants the page
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.

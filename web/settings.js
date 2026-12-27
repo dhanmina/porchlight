@@ -24,10 +24,15 @@ const SECTIONS = [
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
   ['telegram', 'Telegram', 'plane', 'Where your messages go.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
-  ['look', 'Look', 'look', 'The same on all your devices. Telegram messages use the clock and temperature too.'],
+  ['look', 'Look', 'look', 'The same on all your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and copies', 'lock', 'Your password, and copies to get everything back.'],
 ];
+const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
+
+// Nobody sees a page for something they do not have.
+const sectionsOf = (s) =>
+  SECTIONS.filter(([x]) => (x !== 'proxmox' || s.proxmox) && (x !== 'quiet' || s.telegram.connected));
 const NORMAL = {
   after: 60,
   disk: 85,
@@ -64,8 +69,9 @@ export function settingsPage(app, id) {
   const page = { el };
   const card = h('div', { class: 'card' });
   const show = () => {
-    const now = SECTIONS.find(([x]) => x === id);
-    const [key, name, , text] = now || SECTIONS[0];
+    const sections = sectionsOf(app.state);
+    const now = sections.find(([x]) => x === id);
+    const [key, name, , text] = now || sections[0];
     const set = app.state.settings;
     const { word, save, say } = saver(async (change) => {
       await ask('PATCH', 'settings', change);
@@ -87,7 +93,12 @@ export function settingsPage(app, id) {
     const fill = () => {
       card.replaceChildren(
         h('div', { class: 'card-top' }, h('h2', {}, name), word),
-        h('p', {}, text),
+        h(
+          'p',
+          {},
+          text,
+          key === 'look' && app.state.telegram.connected && ' Your messages use the clock and temperature too.',
+        ),
         h('div', {}, PARTS[key](app, save, again, say)),
       );
       sameWidth(card);
@@ -103,7 +114,7 @@ export function settingsPage(app, id) {
         h(
           'nav',
           { class: 'menu' },
-          SECTIONS.map(([x, title, shape]) =>
+          sections.map(([x, title, shape]) =>
             h(
               'a',
               { class: 'pick', href: '/settings/' + x, 'aria-current': x === key && !(isPhone() && !now) && 'page' },
@@ -156,28 +167,35 @@ const PARTS = {
         (v) => Math.round(toHeat(v)) + ' ' + heatUnit(),
         number(name, Math.round(toHeat(a[key])), heatUnit(), (v, f) => change(key)(Math.round(fromHeat(v)), f), 300),
       );
+    const things = app.state.things;
+    const servers = things.some((t) => t.server);
+    const drives = things.flatMap((t) => t.drives || []).filter((d) => d.heat != null);
+    const hot = hasHeat(app.state);
+    const sites = things.some((t) => t.kind === 'website');
     return [
       list('after', 'Tell me after it is down for', AFTER),
-      amount('disk', 'Disk is above'),
-      amount('memory', 'Memory is above', 'For longer than 10 minutes'),
-      degrees('heat', 'CPU is hotter than'),
-      degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
-      degrees('heatHdd', 'A hard drive is hotter than'),
-      list('cpuFor', 'CPU stays above 90%', CPU),
-      one(
-        'slow',
-        'A website is slower than usual',
-        'Three times slower than in the last week',
-        () => 'on',
-        toggle('A website is slower than usual', a.slow, change('slow')),
-      ),
-      one(
-        'cert',
-        'A certificate stops working soon',
-        'Two weeks before',
-        () => 'on',
-        toggle('A certificate stops working soon', a.cert, change('cert')),
-      ),
+      servers && amount('disk', 'Disk is above'),
+      servers && amount('memory', 'Memory is above', 'For longer than 10 minutes'),
+      hot && degrees('heat', 'CPU is hotter than'),
+      drives.some((d) => d.kind !== 'hdd') && degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
+      drives.some((d) => d.kind === 'hdd') && degrees('heatHdd', 'A hard drive is hotter than'),
+      servers && list('cpuFor', 'CPU stays above 90%', CPU),
+      sites &&
+        one(
+          'slow',
+          'A website is slower than usual',
+          'Three times slower than in the last week',
+          () => 'on',
+          toggle('A website is slower than usual', a.slow, change('slow')),
+        ),
+      sites &&
+        one(
+          'cert',
+          'A certificate stops working soon',
+          'Two weeks before',
+          () => 'on',
+          toggle('A certificate stops working soon', a.cert, change('cert')),
+        ),
       app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
       list('remind', 'Remind me if it is still down', REMIND),
     ];
@@ -284,8 +302,7 @@ const PARTS = {
       h(
         'div',
         {},
-        app.state.things.some((t) => t.host) &&
-          part('heat', 'Temperature', 'Beside CPU and Disk, for servers that have it'),
+        hasHeat(app.state) && part('heat', 'Temperature', 'Beside CPU and Disk, for servers that have it'),
         part('lately', 'Lately', 'The last five things that happened'),
       ),
     ];
@@ -505,10 +522,11 @@ const PARTS = {
         ['12', '12 hour'],
         ['24', '24 hour'],
       ]),
-      row('heat', 'Temperature', [
-        ['c', 'Celsius'],
-        ['f', 'Fahrenheit'],
-      ]),
+      hasHeat(app.state) &&
+        row('heat', 'Temperature', [
+          ['c', 'Celsius'],
+          ['f', 'Fahrenheit'],
+        ]),
     ];
   },
 
@@ -548,7 +566,7 @@ const PARTS = {
       }),
       choice({
         name: 'Time zone',
-        help: 'For quiet hours and messages',
+        help: app.state.telegram.connected ? 'For quiet hours and messages' : 'For the nightly copy',
         field: select(
           'Time zone',
           zones.map((z) => [z, z.replaceAll('_', ' ')]),
@@ -556,7 +574,7 @@ const PARTS = {
           (v, f) => save({ zone: v }, f),
         ),
       }),
-      watchRows(app),
+      app.state.telegram.connected && watchRows(app),
     ];
   },
 
