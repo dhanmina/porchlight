@@ -16,7 +16,7 @@ import {
   command,
 } from './ui.js';
 import { sortable } from './drag.js';
-import { saver, choice, select, toggle, number, AFTER, wordFor, sameWidth } from './rows.js';
+import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
@@ -473,7 +473,7 @@ const PARTS = {
         choice({
           name: 'Use another bot',
           help: 'This one keeps working until the new one is saved',
-          field: h('button', { class: 'button', onclick: () => place.replaceChildren(form()) }, 'Change'),
+          field: openers(place, 'Cancel', 'button').opener('Change', form),
         }),
         place,
         choice({
@@ -654,7 +654,8 @@ const PARTS = {
       }
     });
     const change = h('div');
-    const openForm = () => {
+    const { opener, close } = openers(change, 'Cancel', 'button');
+    const form = () => {
       const old = h('input', { class: 'field', type: 'password', autocomplete: 'current-password', required: true });
       const next = h('input', {
         class: 'field',
@@ -664,41 +665,38 @@ const PARTS = {
         minlength: 8,
       });
       const bad = h('p', { class: 'wrong-text', role: 'alert' });
-      change.replaceChildren(
-        h(
-          'form',
-          {
-            class: 'form',
-            style: 'padding: 6px 0 18px',
-            onsubmit: async (e) => {
-              e.preventDefault();
-              try {
-                await ask('POST', 'password', { old: old.value, new: next.value });
-                change.replaceChildren(
-                  h(
-                    'p',
-                    { class: 'right-text', style: 'padding-bottom: 15px' },
-                    'Changed. Other devices have to sign in again.',
-                  ),
-                );
-              } catch (err) {
-                bad.textContent = err.message;
-              }
-            },
+      return h(
+        'form',
+        {
+          class: 'form',
+          style: 'padding: 6px 0 18px',
+          onsubmit: async (e) => {
+            e.preventDefault();
+            try {
+              await ask('POST', 'password', { old: old.value, new: next.value });
+              close(
+                h(
+                  'p',
+                  { class: 'right-text', style: 'padding-bottom: 15px' },
+                  'Changed. Other devices have to sign in again.',
+                ),
+              );
+            } catch (err) {
+              bad.textContent = err.message;
+            }
           },
-          h('label', {}, h('span', {}, 'Old password'), old),
-          h('label', {}, h('span', {}, 'New password'), next),
-          bad,
-          h('div', {}, h('button', { class: 'button main' }, 'Change password')),
-        ),
+        },
+        h('label', {}, h('span', {}, 'Old password'), old),
+        h('label', {}, h('span', {}, 'New password'), next),
+        bad,
+        h('div', {}, h('button', { class: 'button main' }, 'Change password')),
       );
-      old.focus();
     };
     return [
       choice({
         name: 'Password',
         help: 'To sign in to Porchlight',
-        field: h('button', { class: 'button', onclick: openForm }, 'Change'),
+        field: opener('Change', form),
       }),
       change,
       choice({

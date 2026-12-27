@@ -1,6 +1,6 @@
 // The settings of one server or website.
 import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat, span } from './ui.js';
-import { AFTER, choice, line, number, oneCommand, sameWidth, saver, select, toggle, wordFor } from './rows.js';
+import { AFTER, choice, line, number, openers, sameWidth, saver, select, toggle, wordFor } from './rows.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
 
@@ -259,7 +259,7 @@ function scriptRow(app, t) {
   const has = t.hasScript || t.kind === 'script';
   if (!needs && !has) return null; // a container only sees the heat and drives of its host
   const place = h('div');
-  const show = oneCommand(place);
+  const { opener: show } = openers(place);
   const link = (name, what, text) =>
     show(name, async () => {
       const { key } = await ask('POST', `things/${t.id}/script`);

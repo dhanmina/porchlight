@@ -334,6 +334,26 @@ pre {
   font-size: 40px;
   line-height: 1.1;
 }
+/* When all is well: one quiet line. The light is in the top bar, and on a phone beside it. */
+.calm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 0 22px;
+}
+.calm h1 {
+  font-size: 16px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--soft);
+}
+.calm h1.warn {
+  color: var(--warn);
+}
+.calm svg {
+  display: none;
+}
 .hero p {
   margin-top: 6px;
   font-size: 18px;
@@ -1492,6 +1512,12 @@ a.event {
     gap: 14px;
     padding: 24px 4px 26px;
   }
+  .calm {
+    padding: 14px 4px 18px;
+  }
+  .calm svg {
+    display: block;
+  }
   .hero > svg {
     width: 37px;
     height: 52px;
@@ -1574,6 +1600,10 @@ a.event {
   }
   .link.quiet {
     padding: 0 4px;
+  }
+  /* A box stays beside its words, also on a small phone. */
+  .choice > .words {
+    min-width: 100px;
   }
   /* Names of time zones are long. The others stay beside their words this way. */
   select[aria-label='Time zone'] {
@@ -1853,10 +1883,10 @@ input::-webkit-contacts-auto-fill-button {
   position: static;
   max-height: none;
 }
-.names {
+.compare .names {
   margin: 14px -10px 0;
 }
-.names .link {
+.compare .names .link {
   padding: 0 10px;
 }
 .name-row {

@@ -1,7 +1,7 @@
 import { h, mark, ask, command } from './ui.js';
 
 // Nobody may choose the password here, so it says where to do it.
-function closedPage(why) {
+function closedPage() {
   return h(
     'main',
     { class: 'login' },
@@ -10,9 +10,7 @@ function closedPage(why) {
     h(
       'p',
       { class: 'soft' },
-      why === 'late'
-        ? 'Nobody chose one in the first hour, so this page is closed. That way, no stranger can take your Porchlight.'
-        : 'The file with the passwords is gone. Your servers and history are still here, so not everybody may choose a new one.',
+      'The file with the passwords is gone. Your servers and history are still here, so not everybody may choose a new one.',
     ),
     h('p', { class: 'soft gap' }, 'With Docker, run this on the server. Then open this page again.'),
     command('docker exec -it porchlight /porchlight password'),
@@ -20,7 +18,7 @@ function closedPage(why) {
 }
 
 export function loginPage({ new: isNew, closed }, done) {
-  if (closed) return closedPage(closed);
+  if (closed) return closedPage();
   const field = h('input', {
     class: 'field',
     type: 'password',

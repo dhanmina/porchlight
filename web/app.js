@@ -1,5 +1,5 @@
 // Starts the page, keeps it fresh, and shows the right part for each address.
-import { h, icon, mark, ask, setLook } from './ui.js';
+import { h, icon, mark, moodOf, moodWords, ask, setLook } from './ui.js';
 import { loginPage } from './login.js';
 import { overviewPage } from './overview.js';
 import { thingPage } from './thing.js';
@@ -69,7 +69,7 @@ function show() {
       h(
         'header',
         { class: 'top' },
-        h('a', { class: 'logo', href: '/', 'aria-label': 'Porchlight' }, mark(26), 'orchlight'),
+        h('a', { class: 'logo', href: '/' }, mark(26), 'orchlight'),
         h(
           'nav',
           { class: 'tabs' },
@@ -103,6 +103,22 @@ function show() {
     ),
   );
   document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
+  shine();
+}
+
+// The p in the top bar and the icon of the tab show the status on every page.
+function shine() {
+  const mood = moodOf(app);
+  const logo = root.querySelector('.logo');
+  if (logo && logo.dataset.mood !== mood) {
+    logo.dataset.mood = mood;
+    logo.querySelector('svg').replaceWith(mark(26, mood));
+    logo.setAttribute('aria-label', 'Porchlight. ' + moodWords(mood));
+    logo.title = moodWords(mood);
+  }
+  const icon = document.querySelector('link[rel=icon]');
+  const file = mood === 'on' ? '/icon.svg' : `/icon-${mood}.svg`;
+  if (icon.getAttribute('href') !== file) icon.setAttribute('href', file);
 }
 const mark2 = () => {
   document.title = page.title ? page.title + ' · Porchlight' : 'Porchlight';
@@ -144,7 +160,10 @@ async function refresh() {
     if (mine !== newest) return;
     app.lost = e.message;
   }
-  if (app.state) page?.fresh?.();
+  if (app.state) {
+    page?.fresh?.();
+    shine();
+  }
   clearTimeout(timer);
   timer = setTimeout(refresh, document.hidden ? 60000 : 5000);
 }

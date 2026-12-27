@@ -1,0 +1,159 @@
+package model
+
+import (
+	"fmt"
+	"html"
+	"strings"
+	"time"
+)
+
+// Title is the first line of the message, and the sentence on the main page.
+func (p *Problem) Title(look Look) string {
+	is := " is "
+	if len(p.Drives) > 1 {
+		is = " are "
+	}
+	if p.End != 0 {
+		switch {
+		case p.Removed:
+			return p.Name + is + "not watched any more"
+		case p.Paused:
+			return p.Name + is + "paused"
+		case p.Allowed:
+			return p.Name + is + "okay to be off"
+		case p.Kind == IsDown:
+			return p.Name + is + "working again"
+		case p.Kind == IsGone:
+			return p.Name + is + "back"
+		case p.Kind == IsBackup:
+			return "The backups are fine again"
+		case p.Kind == IsSpace:
+			return "The disk of Porchlight has space again"
+		case p.Kind == IsBlind:
+			return "Porchlight can see your network again"
+		case p.Kind == IsSlow:
+			return p.Name + is + "as fast as usual again"
+		case p.Kind == IsCert:
+			return p.Name + " has a good certificate again"
+		}
+		return p.Name + is + "fine again"
+	}
+	value := fmt.Sprintf("%.0f%%", p.Value)
+	if p.Kind == IsBackup {
+		if len(p.Members) == 1 {
+			return p.Members[0] + " has no fresh backup"
+		}
+		return Count(len(p.Members), "server") + " have no fresh backup"
+	}
+	switch p.Kind {
+	case IsDown:
+		return p.Name + is + "down"
+	case IsBlind:
+		return "Porchlight cannot reach your network"
+	case IsSpace:
+		return "The disk of Porchlight is almost full"
+	case IsDisk:
+		return p.Name + is + "almost full (" + value + ")"
+	case IsMemory:
+		return p.Name + is + "low on memory (" + value + " used)"
+	case IsGone:
+		return p.Name + is + "gone"
+	case IsHeat:
+		return p.Name + is + "hot (" + HeatWords(p.Value, look) + ")"
+	case IsCPU:
+		return p.Name + is + "very busy"
+	case IsSlow:
+		return p.Name + is + "slower than usual"
+	case IsCert:
+		return p.Name + "'s certificate stops working in " + Count(int(p.Value), "day")
+	case IsGraph:
+		what := map[string]string{"cpu": "CPU", "memory": "memory", "disk": "disk", "heat": "temperature", "time": "answer time"}[p.Why]
+		side := "above"
+		if p.Side == "below" {
+			side = "below"
+		}
+		return fmt.Sprintf("%s: %s is %s %s", p.Name, what, side, ValueWords(p.Why, p.Limit, look))
+	}
+	return p.Name
+}
+
+// Lines are the details under the title.
+func (p *Problem) Lines(s Settings) []string {
+	var out []string
+	zone := s.Location()
+	start := time.Unix(p.Start, 0).In(zone)
+	if p.Paused {
+		return []string{"You are working on it, so there are no messages until the pause is over."}
+	}
+	if p.Allowed {
+		return []string{"You will not hear about it when it is off."}
+	}
+	if p.Kind == IsBackup {
+		if p.End != 0 {
+			return nil
+		}
+		return p.Details
+	}
+	if p.End != 0 {
+		end := time.Unix(p.End, 0).In(zone)
+		if p.Kind == IsDown {
+			out = append(out, fmt.Sprintf("It was down for %s, from %s to %s.", SpanWords(end.Sub(start)), clockWords(start, s.Look), clockWords(end, s.Look)))
+		} else if p.Kind != IsCert {
+			out = append(out, fmt.Sprintf("It took %s, from %s to %s.", SpanWords(end.Sub(start)), clockWords(start, s.Look), clockWords(end, s.Look)))
+		}
+	} else if p.Kind != IsCert {
+		out = append(out, "Since "+clockWords(start, s.Look)+".")
+	}
+	if p.End == 0 && p.Kind == IsDown && p.Why != "" {
+		out = append(out, p.Why)
+	}
+	if len(p.Drives) > 1 && p.End == 0 {
+		out = append(out, p.Details...)
+	}
+	if p.Kind == IsGone && p.End == 0 {
+		what := "this drive"
+		if len(p.Drives) > 1 {
+			what = "them"
+		}
+		out = append(out, "The server does not see "+what+" any more. Check the cables and the health.")
+	}
+	if p.Kind == IsSpace && p.End == 0 {
+		out = append(out, "Without space it cannot remember anything new. Delete something there, or keep a shorter history.")
+	}
+	if p.Kind == IsSlow && p.End == 0 {
+		out = append(out, fmt.Sprintf("It answers in %s, normally %s.", msWords(p.Value), msWords(p.Limit)))
+	}
+	if len(p.Members) > 0 {
+		out = append(out, "Stopped with it: "+strings.Join(p.Members, ", ")+".")
+	}
+	if p.Clue != "" {
+		out = append(out, p.Clue)
+	}
+	return out
+}
+
+// MessageText is one problem as a Telegram message.
+func (p *Problem) MessageText(s Settings) string {
+	lines := []string{"<b>" + html.EscapeString(p.Title(s.Look)) + "</b>"}
+	for _, line := range p.Lines(s) {
+		lines = append(lines, html.EscapeString(line))
+	}
+	if p.Fix != "" && p.End == 0 {
+		lines = append(lines, "", "<i>Your note:</i> "+html.EscapeString(p.Fix))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// PastTitle is the title of a problem that is over.
+func (p *Problem) PastTitle(look Look) string {
+	open := *p
+	open.End = 0
+	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ").Replace(open.Title(look))
+	switch p.Kind {
+	case IsBlind:
+		text = "Porchlight could not reach your network"
+	case IsCert, IsBackup, IsDisk, IsHeat, IsMemory:
+		return text
+	}
+	return text + " for " + SpanWords(time.Duration(p.End-p.Start)*time.Second)
+}

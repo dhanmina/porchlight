@@ -33,28 +33,56 @@ export function saver(send) {
   return { word, save, say };
 }
 
-// Links that each open one command. Pressing another one closes the first,
-// so there are never two commands and nobody runs the wrong one.
-export function oneCommand(place) {
-  let open = '';
-  return (name, make) =>
-    h(
+// Buttons that open something in one place. The open one becomes "Close", so there is always a
+// way back. Pressing another one closes the first, so there are never two commands.
+export function openers(place, word = 'Close', kind = 'link') {
+  let open = null;
+  const close = (instead) => {
+    place.replaceChildren(...(instead ? [instead] : []));
+    if (!open) return;
+    open.button.textContent = open.name;
+    open.button.setAttribute('aria-expanded', 'false');
+    open = null;
+  };
+  const leave = (e) => {
+    if (e.key !== 'Escape' || !open) return;
+    const { button } = open;
+    close();
+    button.focus();
+  };
+  place.addEventListener('keydown', leave);
+  const opener = (name, make) => {
+    const press = async () => {
+      if (open?.button === button) return close();
+      close();
+      button.style.minWidth = button.getBoundingClientRect().width + 'px'; // the others must not move
+      button.textContent = word;
+      button.setAttribute('aria-expanded', 'true');
+      open = { button, name };
+      let what;
+      try {
+        what = await make();
+      } catch (e) {
+        what = h('p', { class: 'wrong-text', role: 'alert' }, e.message);
+      }
+      if (open?.button !== button) return;
+      place.replaceChildren(...[what].flat().filter(Boolean));
+      place.querySelector(':scope > form input')?.focus();
+    };
+    const button = h(
       'button',
-      {
-        class: 'link',
-        type: 'button',
-        onclick: async () => {
-          open = open === name ? '' : name;
-          place.replaceChildren(...(open ? [await make()].flat().filter(Boolean) : []));
-        },
-      },
+      { class: kind, type: 'button', 'aria-expanded': 'false', onclick: press, onkeydown: leave },
       name,
     );
+    return button;
+  };
+  return { opener, close };
 }
 
 // All choice boxes on a page are as wide as the widest one, so their sides line up.
 export function sameWidth(el) {
-  requestAnimationFrame(() => {
+  // Before the font is here, every box is measured too wide.
+  document.fonts.ready.then(() => {
     const boxes = [...el.querySelectorAll('select.field')];
     if (boxes.length < 2) return;
     const widest = Math.max(...boxes.map((b) => b.offsetWidth));

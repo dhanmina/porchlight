@@ -1,0 +1,112 @@
+package check
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// telegramAPI is different in tests, and for people with their own Telegram server.
+var TelegramAPI = "https://api.telegram.org"
+
+type TelegramError struct {
+	Code  int
+	Text  string
+	After int
+}
+
+func (e *TelegramError) Error() string { return e.Text }
+
+// Telegram calls one method of the bot. The token never gets into an error.
+func Telegram(ctx context.Context, token, method string, send, into any) error {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	body, err := json.Marshal(send)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, "POST", TelegramAPI+"/bot"+token+"/"+method, bytes.NewReader(body))
+	if err != nil {
+		return errors.New("That is not a bot token.")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	res, err := telegramHTTP.Do(req)
+	if err != nil {
+		// The error has the token in it, so only its meaning goes on.
+		return errors.New("Porchlight cannot reach Telegram right now. " + PlainError(err))
+	}
+	defer res.Body.Close()
+	var answer struct {
+		OK          bool
+		Description string
+		Result      json.RawMessage
+		Parameters  struct {
+			RetryAfter int `json:"retry_after"`
+		}
+	}
+	if err := json.NewDecoder(res.Body).Decode(&answer); err != nil {
+		return errors.New("Telegram gave a strange answer.")
+	}
+	if !answer.OK {
+		text := "Telegram says: " + answer.Description
+		if res.StatusCode == 401 || res.StatusCode == 404 {
+			text = "Telegram does not know that token."
+		}
+		if res.StatusCode == 403 {
+			text = "The bot cannot write to you. Open it in Telegram and press Start."
+		}
+		return &TelegramError{res.StatusCode, text, answer.Parameters.RetryAfter}
+	}
+	if into == nil {
+		return nil
+	}
+	return json.Unmarshal(answer.Result, into)
+}
+
+func SendMessage(ctx context.Context, token string, chat int64, text string, silent bool, reply int64) (int64, error) {
+	var sent struct {
+		ID int64 `json:"message_id"`
+	}
+	message := map[string]any{"chat_id": chat, "text": text, "parse_mode": "HTML", "disable_notification": silent, "link_preview_options": map[string]bool{"is_disabled": true}}
+	if reply != 0 {
+		message["reply_parameters"] = map[string]any{"message_id": reply, "allow_sending_without_reply": true}
+	}
+	err := Telegram(ctx, token, "sendMessage", message, &sent)
+	return sent.ID, err
+}
+
+// FindChat looks for the chat where someone sent the code to the bot.
+func FindChat(ctx context.Context, token, code string) (bot, who string, chat int64, err error) {
+	var me struct{ Username string }
+	if err := Telegram(ctx, token, "getMe", struct{}{}, &me); err != nil {
+		return "", "", 0, err
+	}
+	var updates []struct {
+		Message *struct {
+			Text string
+			Chat struct {
+				ID        int64
+				Title     string
+				FirstName string `json:"first_name"`
+			}
+		}
+	}
+	if err := Telegram(ctx, token, "getUpdates", map[string]any{"offset": -100, "limit": 100, "allowed_updates": []string{"message"}}, &updates); err != nil {
+		return me.Username, "", 0, err
+	}
+	for _, u := range updates {
+		if u.Message != nil && code != "" && strings.Contains(strings.ReplaceAll(u.Message.Text, " ", ""), code) {
+			chat, who = u.Message.Chat.ID, cmp.Or(u.Message.Chat.Title, u.Message.Chat.FirstName)
+		}
+	}
+	if chat == 0 {
+		return me.Username, "", 0, fmt.Errorf("Send the code %s to @%s in Telegram, then try again.", code, me.Username)
+	}
+	return me.Username, who, chat, nil
+}

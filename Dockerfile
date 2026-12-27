@@ -1,6 +1,7 @@
 FROM golang:1.25-alpine AS build
 RUN apk add --no-cache gcc musl-dev git
 WORKDIR /src
+ARG VERSION
 COPY . .
 RUN ./build.sh && mkdir /data
 

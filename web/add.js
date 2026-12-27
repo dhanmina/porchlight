@@ -1,4 +1,5 @@
 import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from './ui.js';
+import { openers } from './rows.js';
 
 const WAYS = [
   ['app', 'apps', 'An app or website', 'Jellyfin, Home Assistant, example.com. Porchlight finds what is there.'],
@@ -211,7 +212,11 @@ function single(app, kind) {
 }
 
 // pickList is a list with ticks and one button for all of them.
-function pickList(items, button) {
+function pickList(all, button) {
+  // What is new comes first. The rest waits behind a button.
+  const items = all.toSorted((a, b) => !!a.have - !!b.have);
+  const have = items.filter((x) => x.have && !x.minor).length;
+  const hide = have > 0 && items.some((x) => !x.have && !x.minor);
   const boxes = items.map((x) =>
     h('input', {
       type: 'checkbox',
@@ -227,10 +232,12 @@ function pickList(items, button) {
     button.textContent = n ? 'Add ' + n : items.every((x) => x.have || x.minor) ? 'Nothing new here' : 'Nothing chosen';
   };
   count();
-  const rows = (minor) =>
+  const known = h('div');
+  const rows = (minor, old = null) =>
     items.map(
       (x, i) =>
         !!x.minor === minor &&
+        (old === null || !!x.have === old) &&
         h(
           'label',
           { class: 'found' },
@@ -242,7 +249,13 @@ function pickList(items, button) {
     el: h(
       'div',
       {},
-      items.some((x) => !x.minor) && h('div', { class: 'card rows' }, rows(false)),
+      items.some((x) => !x.minor) && h('div', { class: 'card rows' }, hide ? rows(false, false) : rows(false)),
+      hide && [
+        openers(known).opener(`Show ${have} you already watch`, () =>
+          h('div', { class: 'card rows' }, rows(false, true)),
+        ),
+        known,
+      ],
       items.some((x) => x.minor) && [
         h('p', { class: 'small soft', style: 'margin: 20px 4px 8px' }, 'Also open, but you probably do not need these'),
         h('div', { class: 'card rows' }, rows(true)),
@@ -352,20 +365,22 @@ function findApps(app) {
     );
     // When we know the server, there is no question. Only a way to change it.
     const known = app.state.things.find((t) => t.id === server);
-    const place = h(
-      'div',
-      {},
-      known
-        ? h(
+    const other = h('div', { class: 'form' });
+    const place = known
+      ? h(
+          'div',
+          { class: 'form' },
+          h(
             'p',
             {},
             'These are on ',
             h('b', { class: 'strong' }, known.name),
             '. If it goes down, you get one message. ',
-            h('button', { class: 'link', type: 'button', onclick: () => place.replaceChildren(question) }, 'Change'),
-          )
-        : question,
-    );
+            openers(other).opener('Change', () => question),
+          ),
+          other,
+        )
+      : question;
     result.replaceChildren(
       h('h2', { class: 'section' }, 'Found on ' + name),
       ...(already
@@ -392,8 +407,10 @@ function findApps(app) {
         onclick: (e) => {
           if (button.disabled) return;
           address.value = '';
-          for (const c of chips) c.setAttribute('aria-pressed', String(c === e.currentTarget));
-          look(t.at[0], t.name);
+          const again = e.currentTarget.getAttribute('aria-pressed') === 'true';
+          for (const c of chips) c.setAttribute('aria-pressed', String(c === e.currentTarget && !again));
+          if (again) result.replaceChildren();
+          else look(t.at[0], t.name);
         },
       },
       t.name,

@@ -1,7 +1,6 @@
 services:
   porchlight:
-    image: porchlight
-    build: .
+    image: ghcr.io/dhanmina/porchlight
     container_name: porchlight
     restart: unless-stopped
     ports:

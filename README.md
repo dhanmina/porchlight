@@ -25,17 +25,44 @@ It can watch Proxmox containers and VMs, any Linux server, websites, ports, devi
 
 ## Install
 
-You need Docker.
+You need Docker, on a normal computer or on a 64-bit Raspberry Pi. Run this on it:
 
 ```
-git clone https://github.com/dhanmina/porchlight.git
-cd porchlight
-docker compose up -d --build
+docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchlight:/data ghcr.io/dhanmina/porchlight
 ```
 
-Open `http://your-server:8060` and choose a password. Do it right away, because the first person to open it chooses. After an hour without a password, the page is closed, and only a command on the server can set one.
+Open `http://your-server:8060` and choose a password. That's all.
 
-Keep it inside your home network or behind a VPN. For the outside, put it behind something that adds https. With http, someone on the same network can read your password while you sign in.
+To update it later, run these, and then the first command again. Your settings and history stay:
+
+```
+docker pull ghcr.io/dhanmina/porchlight
+docker stop porchlight && docker rm porchlight
+```
+
+### With Docker Compose
+
+```
+mkdir porchlight && cd porchlight
+curl -O https://raw.githubusercontent.com/dhanmina/porchlight/main/compose.yml
+docker compose up -d
+```
+
+To update it later, run this in the same folder:
+
+```
+docker compose pull && docker compose up -d
+```
+
+### On the internet
+
+Porchlight is made for a home network or a VPN. On a server that everybody can reach, choose the password before the last command, so nobody else can be first:
+
+```
+docker compose run --rm porchlight password
+```
+
+Put it behind something that adds https too. With http, someone on the same network can read your password while you sign in.
 
 ## Connect things
 
@@ -48,7 +75,7 @@ Everything is on the page, with the commands to copy:
 
 ## Your data
 
-Everything is in the `data` folder: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Telegram token and the Proxmox key. Only root can open them. The token and the key are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
+Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Telegram token and the Proxmox key. Only root can open them. The token and the key are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
 
 Forgot the password?
 
@@ -63,12 +90,16 @@ It works while Porchlight runs, and signs out every device.
 Porchlight is Go and plain JavaScript, with SQLite as its only package. You need Go 1.25 and a C compiler.
 
 ```
-go test .
+go test ./...
 sh build.sh
 ./porchlight
 ```
 
-`watch.go` decides what is down, `problem.go` decides what is one problem, `message.go` says it in words, and `telegram.go` keeps the messages right. `safety.go` has the locks: passwords, tries and connections. `store.go` writes the history and `history.go` reads it.
+- `app` decides what is wrong and tells you about it. It also answers the page.
+- `check` asks: websites, ports, DNS servers, devices, Proxmox and Telegram.
+- `store` remembers the numbers and the problems.
+- `model` has the things, the settings and the words.
+- `web` is the page, and `scripts` runs on your other devices.
 
 ## License
 

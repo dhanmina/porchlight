@@ -1,4 +1,20 @@
-import { STATUS, ask, chevron, clock, day, h, heat, icon, mark, moment, ms, pauseButton, percent, span } from './ui.js';
+import {
+  STATUS,
+  ask,
+  chevron,
+  clock,
+  day,
+  h,
+  heat,
+  icon,
+  mark,
+  moment,
+  moodOf,
+  ms,
+  pauseButton,
+  percent,
+  span,
+} from './ui.js';
 import { heading, pointed, sorted, titles } from './sort.js';
 import { freshGuests, links, notice, pauses, press, unsaved } from './notices.js';
 
@@ -64,16 +80,18 @@ function underTitle(app) {
   if (old > s.settings.often + 60) return [`Last checked ${span(old)} ago`, true];
   const p = headline(s);
   const paused = s.things.filter((t) => t.status === 'paused');
-  if (!p && paused.length && !s.settings.paused[''] && !s.problems.length) {
-    return [
-      `Checked just now. ${paused.length === 1 ? paused[0].name + ' is' : paused.length + ' are'} paused.`,
-      false,
-    ];
+  if (isCalm(app)) {
+    const resting = paused.length === 1 ? paused[0].name + ' is' : paused.length + ' are';
+    return ['Everything is working, checked just now.' + (paused.length ? ` ${resting} paused.` : ''), false];
   }
   if (!p) return [s.problems.length ? '' : 'Checked just now', false];
   if (p.kind === 'cert' || p.kind === 'backup') return ['', false];
   return [`For ${span(now - p.start)}. ${p.why && p.kind === 'down' ? p.why : ''}`.trim(), false];
 }
+
+// When all is well, one quiet line is enough.
+const isCalm = (app) =>
+  !app.lost && !app.state.problems.length && app.state.checked > 0 && !(app.state.settings.paused[''] > app.state.now);
 
 // headline is the one problem that the title talks about.
 function headline(s) {
@@ -151,7 +169,6 @@ function build(app, again, peek, togglePeek) {
     seen.filter((t) => !t.server),
   );
   const off = s.settings.paused[''] > s.now;
-  const down = s.problems.filter((p) => p.kind === 'down' || p.kind === 'blind');
   const only = s.things.length === 1;
   let title = 'Everything is working';
   if (app.lost) title = 'Porchlight does not answer';
@@ -160,12 +177,14 @@ function build(app, again, peek, togglePeek) {
   else if (off) title = 'Everything is paused';
   else if (s.checked <= 0) title = 'Checking everything for the first time';
   const first = [
-    h(
-      'div',
-      { class: 'hero' },
-      mark(68, app.lost ? 'wait' : down.length ? 'off' : 'on'),
-      h('div', {}, h('h1', {}, title), h('p', { class: 'checked' })),
-    ),
+    isCalm(app)
+      ? h('div', { class: 'calm' }, mark(24, moodOf(app)), h('h1', { class: 'checked' }))
+      : h(
+          'div',
+          { class: 'hero' },
+          mark(68, moodOf(app)),
+          h('div', {}, h('h1', {}, title), h('p', { class: 'checked' })),
+        ),
     s.problems.length > 0 &&
       h(
         'div',

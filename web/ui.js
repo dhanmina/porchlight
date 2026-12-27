@@ -87,6 +87,16 @@ export function mark(height, mood = 'on') {
   return el;
 }
 
+// How it is right now, for the light in the p.
+export const moodOf = (app) =>
+  app.lost || !(app.state?.checked > 0)
+    ? 'wait'
+    : app.state.problems.some((p) => p.kind === 'down' || p.kind === 'blind')
+      ? 'off'
+      : 'on';
+const MOODS = { on: 'Everything is up', off: 'Something is down', wait: 'Porchlight does not know yet' };
+export const moodWords = (mood) => MOODS[mood];
+
 export class Refused extends Error {}
 export async function ask(method, path, body) {
   let res;

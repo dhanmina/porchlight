@@ -1,6 +1,6 @@
 // "If Porchlight itself stops": which devices watch it, and the commands for them.
 import { ask, command, getCommand, h, span } from './ui.js';
-import { oneCommand } from './rows.js';
+import { openers } from './rows.js';
 
 const LINUX =
   'Run this as root on a Linux device that is always on, like a server, a Raspberry Pi, a NAS or a router. It asks for your bot token.';
@@ -38,7 +38,7 @@ export function watchRows(app) {
 
   const one = (w) => {
     const place = h('div');
-    const link = oneCommand(place);
+    const { opener: link } = openers(place);
     const words = h('small', { class: 'small soft', style: 'display: block' });
     ages.push([w.name, words]);
     return h(
@@ -64,7 +64,7 @@ export function watchRows(app) {
         { class: 'small soft', style: 'display: block' },
         'Nobody tells you yet. Another device that is always on can do it.',
       ),
-      h('div', { class: 'links' }, oneCommand(place)('Show me how', install(LINUX))),
+      h('div', { class: 'links' }, openers(place).opener('Show me how', install(LINUX))),
       place,
     ];
   };
