@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"log"
+	"maps"
 	"math/rand/v2"
 	"net/http"
 	"strings"
@@ -15,10 +16,17 @@ import (
 // Update is what we know about new versions.
 type Update struct {
 	check.Release
-	Checked int64  // when it last worked
-	Error   string // why the last look did not work
-	tried   time.Time
+	Checked int64     // when it last worked
+	Error   string    // why the last look did not work
+	tried   time.Time // to send the message about it
+	asked   time.Time // GitHub, also when it did not answer
 }
+
+const (
+	lookAge  = time.Minute      // what the page shows is never older when somebody opens it
+	pressAge = 10 * time.Second // the page looked a moment ago
+	lookTime = 5 * time.Second  // then what we know already is good enough
+)
 
 // updates looks for a new version once a day, but not in the first minute.
 // The extra time is different everywhere, so not every Porchlight asks at once.
@@ -39,7 +47,10 @@ func (a *App) updates(ctx context.Context) {
 
 func (a *App) lookForUpdate(ctx context.Context) error {
 	a.mu.Lock()
-	off := a.settings.NoUpdates
+	off := a.settings.NoUpdates || a.secrets.Updating != nil || a.replacing
+	if !off {
+		a.update.asked = time.Now()
+	}
 	a.mu.Unlock()
 	if off || !check.IsNewer(Version, "v0") { // a build by hand has no version to compare
 		return nil
@@ -54,9 +65,34 @@ func (a *App) lookForUpdate(ctx context.Context) error {
 		a.update.Error = err.Error()
 		return err
 	}
-	a.update = Update{Release: found, Checked: time.Now().Unix()}
+	if found.Version != a.update.Version {
+		a.update.tried = time.Time{} // nobody heard about this one
+	}
+	a.update.Release, a.update.Checked, a.update.Error = found, time.Now().Unix(), ""
 	nudge(a.tell)
 	return nil
+}
+
+// lookIfOld looks again when the last look is older than this. Two devices that ask at the same
+// time wait for one look. What we know already stays when GitHub does not answer.
+func (a *App) lookIfOld(ctx context.Context, age time.Duration) {
+	a.looking.Lock()
+	defer a.looking.Unlock()
+	a.mu.Lock()
+	fresh := time.Since(a.update.asked) < age
+	a.mu.Unlock()
+	if fresh {
+		return
+	}
+	ctx, stop := context.WithTimeout(ctx, lookTime)
+	defer stop()
+	a.lookForUpdate(ctx)
+}
+
+// lookAgain is for a page that somebody opens, so it always offers the newest version.
+func (a *App) lookAgain(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.lookIfOld(r.Context(), lookAge)
+	return done, nil
 }
 
 // ready tells if there is a version that the owner should know about. The caller holds the lock.
@@ -100,7 +136,8 @@ func newsLines(news []string) []string {
 	return lines
 }
 
-// tellUpdate sends one quiet message for each new version, never a second one.
+// tellUpdate sends one quiet message about an update. When another version comes before the
+// owner updated, the same message changes. An email cannot change, so the first one stays.
 func (a *App) tellUpdate(ctx context.Context) {
 	a.mu.Lock()
 	version, news := a.update.Version, a.update.News
@@ -110,13 +147,17 @@ func (a *App) tellUpdate(ctx context.Context) {
 	if tell {
 		a.update.tried = time.Now()
 	}
+	old := map[string]string{}
+	if note := a.secrets.UpdateNote; note != nil && check.IsNewer(note.Version, Version) {
+		old = maps.Clone(note.Sent)
+	}
 	a.mu.Unlock()
 	if !tell {
 		return
 	}
 	m := model.Message{Title: "Porchlight " + version + " is ready", Lines: append([]string{"You have " + Version + "."}, newsLines(news)...)}
 	m.Lines = append(m.Lines, "To update, open Porchlight and press \"Update ready\".")
-	sent := a.tellAll(ctx, m)
+	sent := a.tellAll(ctx, m, old)
 	if len(sent) == 0 {
 		return
 	}

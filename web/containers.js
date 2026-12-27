@@ -327,13 +327,14 @@ export function containerRows(s, broken) {
   const list = containersOf(s).filter((t) => !t.hidden || isBroken(t));
   if (!list.length) return [];
   const bad = list.some(isBroken);
-  const none = list.every((t) => t.status === 'away');
+  const words = countWords(list);
+  const sure = list.some((t) => !['away', 'unknown', 'new'].includes(t.status));
   return [
     h(
       'a',
       { class: 'row site', href: '/containers' },
       h('span', { class: 'strong whole' }, 'Containers'),
-      h('span', { class: 'status ' + (bad ? 'warn' : none ? 'soft' : 'good') }, countWords(list)),
+      h('span', { class: 'status ' + (bad ? 'warn' : sure ? 'good' : 'soft') }, words),
       h('span', { hidden: true }),
       h('span', { class: 'wide' }),
       chevron(),

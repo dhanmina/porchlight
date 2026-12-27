@@ -53,6 +53,8 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 		v.Status = "off"
 	case a.isAway(t, now), st.Unknown && waits:
 		v.Status = "away"
+	case st.Unknown && a.asksDocker(t.ID, now):
+		v.Status = "new"
 	case st.Unknown:
 		v.Status = "unknown"
 	case !st.Known:

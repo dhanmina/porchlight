@@ -262,10 +262,25 @@ func (a *App) addContainers(results map[string]check.Result, now time.Time) {
 		if !ok || r.OK || r.Unknown {
 			continue
 		}
-		if parent, ok := a.waitsFor(t.ID, now); ok {
+		if a.docker.At.IsZero() && a.asksDocker(t.ID, now) {
+			results[t.ID] = check.Result{Unknown: true, Why: "Waiting for Docker."}
+		} else if parent, ok := a.waitsFor(t.ID, now); ok {
 			results[t.ID] = check.Result{Unknown: true, Why: "It waits for " + parent.Name + ", which is not on this server yet."}
 		}
 	}
+}
+
+// asksDocker is for the first moment after a restore, when Docker did not say yet if the
+// container of an app is here at all.
+func (a *App) asksDocker(id string, now time.Time) bool {
+	if young := now.Sub(started); !a.docker.At.IsZero() || young < 0 || young > peekLasts {
+		return false
+	}
+	missing := func(id string) bool {
+		t, _ := a.settings.Thing(id)
+		return t.Kind == model.KindContainer && slices.Contains(a.settings.Docker.Missing, t.Address)
+	}
+	return missing(id) || slices.ContainsFunc(a.settings.Parents(id), missing)
 }
 
 // waitsFor finds the container that has to come first.

@@ -65,7 +65,9 @@ func (a *App) makeUpdaterKey() error {
 	return a.files.SaveSecrets(a.secrets)
 }
 
+// updateNow takes the newest version, also when the page shows an older one.
 func (a *App) updateNow(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.lookIfOld(r.Context(), pressAge)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	state, busy := a.helperState(time.Now())
@@ -103,15 +105,25 @@ func (a *App) willUpdateItself(now time.Time) bool {
 }
 
 func (a *App) updateAtNight(now time.Time) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain })
-	if a.secrets.Updating != nil || wrong || !a.willUpdateItself(now) || now.In(a.settings.Location()).Hour() != a.settings.AutoHour {
+	if !a.isTheNight(now) {
 		return
 	}
+	a.lookIfOld(context.Background(), lookAge)
+	if !a.isTheNight(now) { // the newest one failed before, or something broke
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	if err := a.orderUpdate(true, now); err != nil {
 		log.Println("Could not start the update:", err)
 	}
+}
+
+func (a *App) isTheNight(now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain })
+	return a.secrets.Updating == nil && !a.replacing && !wrong && a.willUpdateItself(now) && now.In(a.settings.Location()).Hour() == a.settings.AutoHour
 }
 
 // updaterTalks answers the helper with one line. It says how an update went, or it
@@ -221,7 +233,7 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 	} else if !job.Auto || a.secrets.UpdateNote != nil {
 		return nil // the owner pressed the button and sees it, or the first message changes
 	}
-	return func() { a.tellAll(context.Background(), m) }
+	return func() { a.tellAll(context.Background(), m, nil) }
 }
 
 // updateNotice is what the settings icon says: "ready", "updated", "failed" or nothing. The

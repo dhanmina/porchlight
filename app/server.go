@@ -276,6 +276,7 @@ func (a *App) routes() http.Handler {
 	})
 
 	private("POST /api/update", a.lookNow)
+	private("POST /api/update/look", a.lookAgain)
 	private("POST /api/update/now", a.updateNow)
 	private("POST /api/update/seen", a.updateSeen)
 	mux.HandleFunc("POST /updater", a.updaterTalks)

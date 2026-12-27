@@ -32,6 +32,7 @@ type App struct {
 	copied   string // day of the last nightly copy
 	ways     map[string]*WayState
 	update   Update
+	looking  sync.Mutex    // one look for a new version at a time
 	guests   []check.Guest // what Proxmox had the last time
 	backups  Backups
 	ips      map[string][]string     // server, its addresses

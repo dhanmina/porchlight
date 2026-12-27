@@ -29,7 +29,9 @@ addEventListener('signed-out', () => {
   if (app.state) start();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && app.state) refresh();
+  if (document.hidden || !app.state) return;
+  refresh();
+  page?.back?.();
 });
 
 function show() {

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -454,7 +455,9 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 
 // tellAll sends one quiet message with every way, and gives where it went. It is fine when
 // one of them got it.
-func (a *App) tellAll(ctx context.Context, m model.Message) map[string]string {
+// tellAll sends one quiet message with every way, and gives where it went. A message in old
+// changes, and only when that does not work there is a new one.
+func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]string) map[string]string {
 	a.mu.Lock()
 	ways := a.connected()
 	var senders []sendFunc
@@ -464,12 +467,21 @@ func (a *App) tellAll(ctx context.Context, m model.Message) map[string]string {
 	a.mu.Unlock()
 	sent := map[string]string{}
 	for i, send := range senders {
-		id, err := send(ctx, m, "", "porchlight-update", true)
+		first := old[ways[i]]
+		if first != "" && ways[i] == model.Email {
+			sent[ways[i]] = first
+			continue
+		}
+		id, err := send(ctx, m, first, "porchlight-update", true)
+		var refused *check.Refused
+		if first != "" && errors.As(err, &refused) && refused.Code != 429 { // somebody deleted it
+			id, err = send(ctx, m, "", "porchlight-update", true)
+		}
 		if err != nil {
 			log.Println(strings.TrimSpace(ways[i] + ": " + err.Error()))
 			continue
 		}
-		sent[ways[i]] = id
+		sent[ways[i]] = cmp.Or(id, first)
 	}
 	return sent
 }

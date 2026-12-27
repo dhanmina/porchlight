@@ -2,6 +2,10 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.14.3
+- Get the newest version in one press: Porchlight looks again when you open Updates.
+- Get one message about an update: It changes when another version comes before you update.
+
 ## v1.14.2
 - Undo a restore: Porchlight keeps what you had for 7 days, in Settings, Password and backup.
 - Move to a new server in your own time: Containers that are not there yet keep their history.

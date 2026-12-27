@@ -18,7 +18,7 @@ import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
-import { moveSteps, updateMood, updatesPart } from './updates.js';
+import { lookAgain, moveSteps, updateMood, updatesPart } from './updates.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
@@ -82,6 +82,7 @@ export function settingsPage(app, id) {
   const el = h('div');
   const page = { el, name: 'Settings' };
   const card = h('div', { class: 'card' });
+  let open = '';
   const show = () => {
     const sections = sectionsOf(app.state);
     if (id === 'telegram') id = 'messages'; // its old address
@@ -116,6 +117,8 @@ export function settingsPage(app, id) {
       sameWidth(card);
     };
     fill();
+    open = key;
+    if (key === 'updates' && now) lookAgain(app, () => open === key && fill());
     // Now the owner knows how the update went.
     if (key === 'updates' && ['updated', 'failed'].includes(app.state.update.notice)) {
       ask('POST', 'update/seen').then(app.refresh, () => {});
@@ -159,6 +162,7 @@ export function settingsPage(app, id) {
     mood = updateMood(app);
     if (!moveSteps(app)) show();
   };
+  page.back = () => id === 'updates' && lookAgain(app);
   page.moved = (path) => {
     if (!path.startsWith('/settings')) return false;
     id = path.split('/')[2];

@@ -1,16 +1,22 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
 	"github.com/dhanmina/porchlight/model"
 )
+
+// No test asks the real GitHub.
+func init() { check.Registry, check.NewsPage = "http://127.0.0.1:1", "http://127.0.0.1:1" }
 
 // helper talks like the one in swap/helper.go.
 func helper(t *testing.T, b *browser, key, say string) (int, string) {
@@ -36,6 +42,7 @@ func asVersion(t *testing.T, version string) {
 
 func newVersion(h *house) {
 	h.app.update.Release = check.Release{Version: "v1.11", News: []string{"Jobs"}}
+	h.app.update.asked = time.Now() // so it does not ask the real GitHub
 }
 
 func TestUpdateFromThePage(t *testing.T) {
@@ -244,5 +251,140 @@ func TestTheVersionThatRunsCounts(t *testing.T) {
 	a.secrets.Updating = &model.Updating{Version: "v1.12", From: "v1.11"}
 	if a.endUpdate("v1.12", false, "Docker did not say anything.", time.Now()) != nil || !a.secrets.LastUpdate.OK {
 		t.Fatal("v1.12 runs, so the update worked:", a.secrets.LastUpdate)
+	}
+}
+
+// github is a pretend one, where new versions come out.
+type github struct {
+	tags  []string
+	looks int
+	slow  time.Duration
+	mu    sync.Mutex
+}
+
+func startGitHub(t *testing.T, tags ...string) *github {
+	g := &github{tags: tags}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		time.Sleep(g.slow)
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/token"):
+			g.looks++
+			io.WriteString(w, `{"token":"x"}`)
+		case strings.HasSuffix(r.URL.Path, "/tags/list"):
+			json.NewEncoder(w).Encode(map[string]any{"tags": g.tags})
+		default:
+			io.WriteString(w, "## "+g.tags[len(g.tags)-1]+"\n- News\n")
+		}
+	}))
+	wasR, wasN := check.Registry, check.NewsPage
+	check.Registry, check.NewsPage = server.URL, server.URL
+	t.Cleanup(func() { server.Close(); check.Registry, check.NewsPage = wasR, wasN })
+	return g
+}
+
+// ago makes the last look older.
+func ago(a *App, long time.Duration) { a.update.asked = time.Now().Add(-long) }
+
+func TestAlwaysTheNewestVersion(t *testing.T) {
+	asVersion(t, "v1.10")
+	g := startGitHub(t, "v1.10", "v1.11")
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "a blue mango tree"}, 200)
+	h.app.makeUpdaterKey()
+	helper(t, b, h.app.secrets.UpdateKey, "hello")
+
+	// Two devices open the page at once, and once more: one look.
+	var group sync.WaitGroup
+	for range 2 {
+		group.Go(func() { h.app.lookIfOld(t.Context(), lookAge) })
+	}
+	group.Wait()
+	b.call("POST", "/api/update/look", nil, 200)
+	if h.app.update.Version != "v1.11" || g.looks != 1 {
+		t.Fatal(h.app.update.Version, g.looks)
+	}
+	// Another version comes, and somebody comes back a minute later.
+	g.tags = append(g.tags, "v1.12")
+	ago(h.app, 2*time.Minute)
+	b.call("POST", "/api/update/look", nil, 200)
+	if h.app.update.Version != "v1.12" {
+		t.Fatal(h.app.update.Version)
+	}
+	// One more comes while the page still shows the old one.
+	g.tags = append(g.tags, "v1.13")
+	ago(h.app, 30*time.Second)
+	b.call("POST", "/api/update/now", nil, 200)
+	if job := h.app.secrets.Updating; job == nil || job.Version != "v1.13" {
+		t.Fatalf("%+v", job)
+	}
+	looks := g.looks
+	ago(h.app, time.Hour)
+	b.call("POST", "/api/update/look", nil, 200)
+	if g.looks != looks {
+		t.Fatal("it looks in the middle of an update")
+	}
+	h.app.secrets.Updating = nil
+
+	// GitHub does not answer: what we know stays, and the button works.
+	h.app.update.Release = check.Release{Version: "v1.12"}
+	check.Registry = "http://127.0.0.1:1"
+	ago(h.app, time.Hour)
+	b.call("POST", "/api/update/look", nil, 200)
+	ago(h.app, time.Hour)
+	b.call("POST", "/api/update/now", nil, 200)
+	if job := h.app.secrets.Updating; job == nil || job.Version != "v1.12" {
+		t.Fatalf("%+v", job)
+	}
+	h.app.secrets.Updating, h.app.settings.NoUpdates = nil, true
+	ago(h.app, time.Hour)
+	before := h.app.update.asked
+	b.call("POST", "/api/update/look", nil, 200)
+	if h.app.update.asked != before {
+		t.Fatal("the owner turned it off")
+	}
+	openBrowser(t, h.app).call("POST", "/api/update/look", nil, 401)
+}
+
+func TestTheNightTakesTheNewest(t *testing.T) {
+	asVersion(t, "v1.10")
+	startGitHub(t, "v1.10", "v1.11", "v1.12")
+	h := newHouse(t)
+	h.app.settings.AutoUpdate, h.app.settings.AutoHour = true, 3
+	h.app.update.Release = check.Release{Version: "v1.11"}
+	three := time.Now()
+	h.app.settings.AutoHour = three.In(h.app.settings.Location()).Hour()
+	h.app.secrets.UpdateKey, h.app.secrets.Helper = "x", three.Unix()
+	// The newest one did not work yesterday, so it is not tried again.
+	h.app.secrets.LastUpdate = &model.UpdateResult{Version: "v1.12"}
+	ago(h.app, time.Hour)
+	h.app.updateAtNight(three)
+	if h.app.secrets.Updating != nil {
+		t.Fatalf("%+v", h.app.secrets.Updating)
+	}
+	h.app.secrets.LastUpdate = nil
+	h.app.update.Release = check.Release{Version: "v1.11"}
+	ago(h.app, time.Hour)
+	h.app.updateAtNight(three)
+	if job := h.app.secrets.Updating; job == nil || job.Version != "v1.12" {
+		t.Fatalf("%+v", job)
+	}
+}
+
+func TestOneMessageForTwoVersions(t *testing.T) {
+	asVersion(t, "v1.10")
+	g := startGitHub(t, "v1.10", "v1.11")
+	h := newHouse(t)
+	look := func() { h.app.lookForUpdate(t.Context()); h.app.tellUpdate(t.Context()) }
+	look()
+	h.want(1, "v1.11 is ready")
+	g.tags = append(g.tags, "v1.12")
+	look()
+	look()
+	h.want(1, "v1.12 is ready")
+	if note := h.app.secrets.UpdateNote; note == nil || note.Version != "v1.12" || len(note.Sent) != 1 {
+		t.Fatalf("%+v", note)
 	}
 }

@@ -162,6 +162,8 @@ export function updatesPart(app, save, again) {
   const show = h('button', { class: 'button', type: 'button', onclick: () => patch({ skip: '' }) }, 'Show it');
   const look = press('Check now', 'Checking', () => ask('POST', 'update').catch(() => {}), false);
 
+  const checked = () => choice({ name: 'Last checked', help: moment(u.checked), field: look });
+
   const night = () => [
     choice({
       name: 'Update by itself',
@@ -190,16 +192,19 @@ export function updatesPart(app, save, again) {
         h('h3', {}, (u.last.auto ? 'Porchlight updated itself to ' : 'Updated to ') + version),
         u.last.news?.length > 0 && newsList(u.last.news),
       ),
-    u.ready
-      ? news()
-      : [
-          choice({
-            name: 'Porchlight ' + version,
-            help: words(),
-            field: !settings.noUpdates && u.can && (skipped ? show : look),
-          }),
-          wrong,
-        ],
+    looking
+      ? choice({ name: 'Porchlight ' + version, help: 'Looking for the newest version' })
+      : u.ready
+        ? [news(), checked()]
+        : [
+            choice({
+              name: 'Porchlight ' + version,
+              help: words(),
+              field: !settings.noUpdates && u.can && (skipped ? show : look),
+            }),
+            skipped && !settings.noUpdates && checked(),
+            wrong,
+          ],
     !settings.noUpdates && u.can && on && night(),
     choice({
       name: 'Look for new versions',
@@ -209,8 +214,28 @@ export function updatesPart(app, save, again) {
   ];
 }
 
+// When somebody opens the page or comes back to it, Porchlight looks for the newest version.
+// The first time the page waits for it, so the button does not move under your finger.
+let asked = 0;
+let looking = false;
+export async function lookAgain(app, again) {
+  const { update: u, settings } = app.state;
+  if (u.busy || !u.can || settings.noUpdates || Date.now() - asked < 60_000) return;
+  if (Date.now() / 1000 - u.checked < 60) return; // it did not get old yet
+  asked = Date.now();
+  if (again) {
+    looking = true;
+    again();
+  }
+  await ask('POST', 'update/look').catch(() => {});
+  await app.refresh();
+  if (!again) return;
+  looking = false;
+  again();
+}
+
 // When this changes, the page is drawn again, also while you only look at it.
 export const updateMood = (app) => {
   const u = app.state.update;
-  return JSON.stringify([u.busy, u.busy && [stepOf(app), isSlow(app)], u.helper, u.ready, u.last?.at]);
+  return JSON.stringify([u.busy, u.busy && [stepOf(app), isSlow(app)], u.helper, u.ready, u.version, u.last?.at]);
 };
