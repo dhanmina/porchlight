@@ -18,7 +18,7 @@ import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
-import { updatesPart } from './updates.js';
+import { updateMood, updatesPart } from './updates.js';
 import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
@@ -145,6 +145,18 @@ export function settingsPage(app, id) {
     );
   };
   show();
+  // An update can start and end while you look at it.
+  let mood = updateMood(app.state);
+  let helper = app.state.update.helper;
+  page.fresh = () => {
+    if (id !== 'updates' || updateMood(app.state) === mood) return;
+    // Open steps stay open, until the helper that they are for is there.
+    const { helper: now, busy } = app.state.update;
+    if (card.querySelector('.way-form') && now === helper && !busy) return;
+    helper = now;
+    mood = updateMood(app.state);
+    show();
+  };
   page.moved = (path) => {
     if (!path.startsWith('/settings')) return false;
     id = path.split('/')[2];

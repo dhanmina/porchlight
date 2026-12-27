@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"syscall"
 	"time"
 	_ "time/tzdata"
@@ -14,6 +16,7 @@ import (
 	"github.com/dhanmina/porchlight/app"
 	"github.com/dhanmina/porchlight/check"
 	"github.com/dhanmina/porchlight/model"
+	"github.com/dhanmina/porchlight/swap"
 )
 
 func main() {
@@ -37,6 +40,8 @@ func main() {
 		err = app.NewPassword(model.Files{Dir: *dir})
 	case "health":
 		err = health(*listen)
+	case "swap":
+		err = swapVersions(flag.Arg(1))
 	case "version":
 		fmt.Println(app.Version)
 	default:
@@ -45,6 +50,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+}
+
+// swapVersions runs in the image of a new version, for the helper on the server.
+func swapVersions(id string) error {
+	s := swap.Swapper{Socket: "/var/run/docker.sock", Data: "/data", Version: app.Version}
+	var err error
+	if id == "recover" {
+		err = s.Recover(context.Background())
+	} else {
+		err = s.Swap(context.Background(), id)
+	}
+	if err != nil {
+		// The helper reads one line.
+		fmt.Println(strings.Join(strings.Fields(err.Error()), " "))
+		os.Exit(1)
+	}
+	fmt.Println("done")
+	return nil
 }
 
 func env(name, normal string) string {

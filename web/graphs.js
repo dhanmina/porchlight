@@ -1,5 +1,5 @@
 // The graphs of everything. Each server or website has its own row, and what changed comes first.
-import { STATUS, WHAT, big, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
+import { focusKey, STATUS, WHAT, big, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
 import { draw, follow, missing, secondsAt, sides, timeAt } from './chart.js';
 import { changeOf } from './changes.js';
 import { paintOf } from './colors.js';
@@ -126,7 +126,7 @@ function browsePage(app) {
       0,
       true,
     );
-    const focus = document.activeElement?.dataset.key;
+    const focus = focusKey();
     const left = rows.length - shown;
     list.replaceChildren(
       ...(rows.length === 1

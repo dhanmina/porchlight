@@ -42,7 +42,7 @@ function times(start, end, room) {
   first.setHours(0, 0, 0, 0);
   const out = [];
   if (every && seconds < 172800) {
-    for (let t = first / 1000; t < end; t += every) {
+    for (let t = first.getTime() / 1000; t < end; t += every) {
       if (t >= start) out.push([t, every < 3600 ? clock(t) : hourName(new Date(t * 1000).getHours())]);
     }
     return out;
@@ -50,7 +50,8 @@ function times(start, end, room) {
   const days = [1, 2, 5, 7, 14].find((d) => fits(d * 86400, room < 420 ? 56 : 80)) || 30;
   const last = new Date(end * 1000);
   last.setHours(0, 0, 0, 0);
-  for (; last / 1000 >= start; last.setDate(last.getDate() - days)) out.unshift([last / 1000, day(last / 1000)]);
+  const lastDay = () => last.getTime() / 1000;
+  for (; lastDay() >= start; last.setDate(last.getDate() - days)) out.unshift([lastDay(), day(lastDay())]);
   return out;
 }
 

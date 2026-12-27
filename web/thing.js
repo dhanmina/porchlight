@@ -112,7 +112,8 @@ export function thingPage(app, id, more) {
       keepHere('range', next);
       load(true);
     };
-    const field = graphs.contains(document.activeElement) && document.activeElement;
+    const active = document.activeElement;
+    const field = active instanceof HTMLElement && graphs.contains(active) && active;
     if (field && field.matches('input') && !fresh) return; // do not draw over what you type
     const place = scrollY;
     const label = field && field.dataset.key;

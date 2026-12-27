@@ -38,7 +38,7 @@ export function sorted(list, things) {
   const next = things.toSorted((a, b) => {
     let x = value(a),
       y = value(b);
-    if (x === null || y === null) return (x === null) - (y === null); // no number goes last
+    if (x === null || y === null) return Number(x === null) - Number(y === null); // no number goes last
     if (typeof x === 'string') return x.localeCompare(y, undefined, { numeric: true }) * (back ? -1 : 1);
     [x, y] = [Math.round(x), Math.round(y)];
     return (x - y) * (up === back ? -1 : 1);
@@ -75,7 +75,11 @@ export function titles(list, again) {
               const byKey = e.detail === 0;
               if (by !== key) sortBy(list, key, false, again);
               else sortBy(list, back ? '' : key, !back, again);
-              if (byKey) document.querySelector(`.${list} [data-sort=${key}]`)?.focus({ preventScroll: true });
+              if (byKey) {
+                /** @type {HTMLElement} */
+                const title = document.querySelector(`.${list} [data-sort=${key}]`);
+                title?.focus({ preventScroll: true });
+              }
             },
           },
           name,

@@ -34,7 +34,7 @@ function show() {
   // A server that you opened from Graphs still belongs to Graphs.
   const tab = tabNow();
   // Moving inside one page keeps what is typed and where you scrolled.
-  if (page?.moved?.(path)) return mark2(path);
+  if (page?.moved?.(path)) return mark2();
   page?.leave?.();
   page =
     first === 'thing'
@@ -94,6 +94,7 @@ function show() {
 // The p in the top bar and the icon of the tab show the status on every page.
 function shine() {
   const mood = moodOf(app);
+  /** @type {HTMLElement} */
   const logo = root.querySelector('.logo');
   if (logo && logo.dataset.mood !== mood) {
     logo.dataset.mood = mood;
@@ -112,7 +113,7 @@ const mark2 = () => {
 };
 
 // After an update the page loads itself again, but never while you are typing.
-const myVersion = document.querySelector('meta[name=version]').content;
+const myVersion = document.querySelector('meta[name=version]').getAttribute('content');
 function isOld(version) {
   if (
     version === myVersion ||

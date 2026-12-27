@@ -41,3 +41,17 @@ func TestLookColorIsOnlyAColor(t *testing.T) {
 		t.Errorf("color %q, style %q", s.Look.Color, s.Look.Style)
 	}
 }
+
+func TestSpaceOnTheOverview(t *testing.T) {
+	s := NormalSettings()
+	for range MostPinned {
+		s.Graphs = append(s.Graphs, Graph{Things: []string{"a"}, Pin: true})
+	}
+	if err := s.Check(); err != nil {
+		t.Fatal(err)
+	}
+	s.Graphs = append(s.Graphs, Graph{Things: []string{"a"}, Pin: true})
+	if s.Check() == nil {
+		t.Fatal("one graph too many")
+	}
+}

@@ -15,6 +15,7 @@ const field = (props) => h('input', { class: 'field', required: true, autocomple
 const label = (name, help, input) => h('label', {}, h('span', {}, name), help && h('small', {}, help), input);
 
 // The end of every form: Save, Send a test and Cancel. values() gives what was typed.
+/** @param {{values: () => object, path: string, sent: (answer: any) => string, saved: () => any, onError?: (e: any) => void}} form */
 function finish({ values, path, sent, saved, onError }) {
   const good = h('p', { class: 'right-text', role: 'status' });
   const bad = h('p', { class: 'wrong-text', role: 'alert' });

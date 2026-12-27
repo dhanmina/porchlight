@@ -93,6 +93,7 @@ export function sameWidth(el) {
 const words = (name, help) =>
   h('span', { class: 'words' }, h('span', { class: 'strong' }, name), help && h('small', {}, help));
 
+/** @param {{name: any, help?: any, field?: any, note?: any, back?: any, reset?: any}} row */
 export function choice({ name, help, field, note, back, reset }) {
   return h(
     'div',
@@ -112,6 +113,7 @@ export function choice({ name, help, field, note, back, reset }) {
 export const tall = ({ name, help, field }) => h('label', { class: 'choice tall' }, words(name, help), field);
 
 // One line: the name on the left and a wide box on the right.
+/** @param {{name: any, help?: any, field: any}} row */
 export const line = ({ name, help, field }) => h('label', { class: 'choice line' }, words(name, help), field);
 
 export function select(label, options, value, change) {

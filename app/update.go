@@ -64,7 +64,9 @@ func (a *App) ready() bool {
 }
 
 func (a *App) updateView() map[string]any {
+	helper, busy := a.helperState(time.Now())
 	return map[string]any{
+		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "last": a.secrets.LastUpdate,
 		"ready": a.ready(), "version": a.update.Version, "news": a.update.News, "checked": a.update.Checked, "error": a.update.Error,
 		"can": check.IsNewer(Version, "v0"),
 	}
@@ -77,11 +79,23 @@ func (a *App) lookNow(w http.ResponseWriter, r *http.Request) (any, error) {
 	return done, nil
 }
 
+func newsLines(news []string) []string {
+	if len(news) == 0 {
+		return nil
+	}
+	lines := []string{"New:"}
+	for _, line := range news {
+		lines = append(lines, "• "+line)
+	}
+	return lines
+}
+
 // tellUpdate sends one quiet message for each new version, never a second one.
 func (a *App) tellUpdate(ctx context.Context) {
 	a.mu.Lock()
 	version, news := a.update.Version, a.update.News
 	tell := a.ready() && a.settings.ToldUpdate != version && len(a.connected()) > 0 && a.settings.Paused[""] < time.Now().Unix() &&
+		!a.willUpdateItself(time.Now()) &&
 		time.Since(a.update.tried) > time.Hour
 	if tell {
 		a.update.tried = time.Now()
@@ -90,13 +104,7 @@ func (a *App) tellUpdate(ctx context.Context) {
 	if !tell {
 		return
 	}
-	m := model.Message{Title: "Porchlight " + version + " is ready", Lines: []string{"You have " + Version + "."}}
-	if len(news) > 0 {
-		m.Lines = append(m.Lines, "New:")
-		for _, line := range news {
-			m.Lines = append(m.Lines, "• "+line)
-		}
-	}
+	m := model.Message{Title: "Porchlight " + version + " is ready", Lines: append([]string{"You have " + Version + "."}, newsLines(news)...)}
 	m.Lines = append(m.Lines, "To update, open Settings, then Updates.")
 	if !a.tellAll(ctx, m) {
 		return

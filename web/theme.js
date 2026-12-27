@@ -7,7 +7,7 @@ function showTheme(choice) {
   } catch {}
   const isDark = choice === 'dark' || (choice !== 'light' && dark.matches);
   document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-  document.querySelector('meta[name=theme-color]').content = isDark ? '#111514' : '#f5f7f6';
+  document.querySelector('meta[name=theme-color]').setAttribute('content', isDark ? '#111514' : '#f5f7f6');
 }
 dark.addEventListener('change', () => showTheme());
 showTheme();

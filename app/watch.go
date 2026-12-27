@@ -37,9 +37,11 @@ type App struct {
 	ips      map[string][]string // server, its addresses
 	names    map[string]string   // name of a host, its address
 
-	hurry chan struct{} // check again now
-	tell  chan struct{} // messages may be waiting
-	learn chan struct{} // Proxmox may know something new
+	hurry   chan struct{} // check again now
+	tell    chan struct{} // messages may be waiting
+	closing chan struct{} // Porchlight stops
+	order   chan struct{} // the helper has something to do
+	learn   chan struct{} // Proxmox may know something new
 }
 
 // State is what we know about one thing right now.
@@ -78,7 +80,7 @@ func newApp(dir string) (*App, error) {
 	a := &App{
 		files: files, settings: settings, secrets: secrets, store: history,
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
-		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1),
+		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
 	}
 	if err := a.takeNewPassword(); err != nil {

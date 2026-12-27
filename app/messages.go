@@ -91,6 +91,8 @@ func (a *App) messenger(ctx context.Context) {
 		}
 		a.sendAll(ctx, time.Now())
 		a.tellUpdate(ctx)
+		a.updateAtNight(time.Now())
+		a.lostUpdate(ctx, time.Now())
 		select {
 		case <-ctx.Done():
 			return

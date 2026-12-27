@@ -16,6 +16,7 @@ import {
   span,
 } from './ui.js';
 import { lastView } from './nav.js';
+import { pinsPart } from './pins.js';
 import { heading, pointed, sorted, titles } from './sort.js';
 import { freshGuests, links, notice, pauses, press, unsaved } from './notices.js';
 
@@ -24,7 +25,8 @@ export function overviewPage(app) {
   const top = h('div');
   const lists = h('div');
   const bar = h('div');
-  el.append(top, bar, lists);
+  const pins = pinsPart(app);
+  el.append(top, pins.el, bar, lists);
   let last = '';
   let peek = Boolean(lastView().peek); // show the hidden ones for now
   const again = () => {
@@ -56,6 +58,7 @@ export function overviewPage(app) {
       lists.replaceChildren(...rest);
       filterBar(app, bar, again);
     }
+    pins.paint();
     subtitle();
   };
   const subtitle = () => {
@@ -79,6 +82,8 @@ export function overviewPage(app) {
 // and only a phone shows it, beside the light.
 function topLine(app) {
   const s = app.state;
+  // While it updates, it is no surprise that nobody answers.
+  if (s.update.busy) return { text: `Updating to ${s.update.busy}. This takes about a minute.` };
   if (app.lost) return { text: app.lost, late: true };
   if (s.checked <= 0) return { text: 'Checking everything for the first time. This takes a few seconds.' };
   const old = nowOf(s) - s.checked;

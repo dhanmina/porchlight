@@ -91,7 +91,8 @@ export function startMoving(theApp, draw) {
   });
   addEventListener('pagehide', remember);
   document.addEventListener('click', (e) => {
-    const link = e.target.closest('a[href^="/"]');
+    /** @type {HTMLAnchorElement} */
+    const link = /** @type {Element} */ (e.target).closest('a[href^="/"]');
     if (!link || link.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
     e.preventDefault();
     if (link.dataset.back) return back(link.dataset.back);

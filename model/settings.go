@@ -112,6 +112,7 @@ type Graph struct {
 	Warn   bool     `json:"warn"`
 	Side   string   `json:"side"`
 	Limit  float64  `json:"limit"`
+	Pin    bool     `json:"pin,omitempty"` // also on the Overview
 
 	// How it looks. Empty means the normal way.
 	Name   string            `json:"name,omitempty"`
@@ -155,6 +156,8 @@ type Settings struct {
 	NoUpdates  bool             `json:"noUpdates,omitempty"`  // do not look for new versions
 	Skip       string           `json:"skip,omitempty"`       // the owner does not want this version
 	ToldUpdate string           `json:"toldUpdate,omitempty"` // the last version we sent a message about
+	AutoUpdate bool             `json:"autoUpdate,omitempty"` // at night, without asking
+	AutoHour   int              `json:"autoHour"`             // hour of the day for that
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -167,10 +170,34 @@ type Secrets struct {
 	Watchers map[string]int64  `json:"watchers,omitempty"` // devices that watch Porchlight, and when they last did
 	WatchKey string            `json:"watchKey,omitempty"` // shows that a device got its command from here
 
+	UpdateKey  string        `json:"updateKey,omitempty"`  // of the helper that updates Porchlight
+	Helper     int64         `json:"helper,omitempty"`     // when it last asked
+	HelperName string        `json:"helperName,omitempty"` // the server it is on
+	Updating   *Updating     `json:"updating,omitempty"`   // what it does now
+	LastUpdate *UpdateResult `json:"lastUpdate,omitempty"`
+
 	// Where messages go is also secret: with it, anyone could write or read them.
 	Discord string    `json:"discord,omitempty"` // number and key of the webhook
 	Ntfy    NtfyLink  `json:"ntfy,omitzero"`
 	Email   EmailLink `json:"email,omitzero"`
+}
+
+// Updating is an update that the helper is busy with. It is on the disk, because the new
+// version has to know about it.
+type Updating struct {
+	Version string   `json:"version"`
+	From    string   `json:"from"`
+	News    []string `json:"news,omitempty"`
+	Auto    bool     `json:"auto,omitempty"`
+	At      int64    `json:"at"`
+}
+
+type UpdateResult struct {
+	Version string `json:"version"`
+	From    string `json:"from"`
+	OK      bool   `json:"ok"`
+	Why     string `json:"why,omitempty"`
+	At      int64  `json:"at"`
 }
 
 type NtfyLink struct {
@@ -199,6 +226,7 @@ func NormalSettings() Settings {
 		Graphs:   []Graph{},
 		Paused:   map[string]int64{},
 		Overview: Overview{Heat: true, Lately: true},
+		AutoHour: 3,
 	}
 }
 
@@ -278,6 +306,9 @@ func (s *Settings) Check() error {
 	if s.Quiet.From < 0 || s.Quiet.From > 23 || s.Quiet.Until < 0 || s.Quiet.Until > 23 {
 		return errors.New("Quiet hours need an hour from 0 to 23.")
 	}
+	if s.AutoHour < 0 || s.AutoHour > 23 {
+		return errors.New("Updates need an hour from 0 to 23.")
+	}
 	if _, err := time.LoadLocation(s.Zone); err != nil {
 		return errors.New("That time zone is not known.")
 	}
@@ -312,15 +343,25 @@ func (s *Settings) Check() error {
 	if !isColor.MatchString(s.Look.Color) {
 		s.Look.Color = "c1"
 	}
+	pinned := 0
 	for i := range s.Graphs {
 		if err := s.Graphs[i].Check(); err != nil {
 			return err
 		}
+		if s.Graphs[i].Pin {
+			pinned++
+		}
+	}
+	if pinned > MostPinned {
+		return fmt.Errorf("The Overview has space for %d graphs. Take one away first.", MostPinned)
 	}
 	return nil
 }
 
 var isVersion = regexp.MustCompile(`^v\d+(\.\d+){0,2}$`)
+
+// MostPinned graphs on the Overview still leave the servers in sight.
+const MostPinned = 4
 
 // A color goes into the page as it is, so nothing else may get in.
 var isColor = regexp.MustCompile(`^(c[1-8]|#[0-9a-f]{6})$`)

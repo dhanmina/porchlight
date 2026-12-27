@@ -210,7 +210,7 @@ function single(app, kind) {
 // pickList is a list with ticks and one button for all of them.
 function pickList(all, button) {
   // What is new comes first. The rest waits behind a button.
-  const items = all.toSorted((a, b) => !!a.have - !!b.have);
+  const items = all.toSorted((a, b) => Number(!!a.have) - Number(!!b.have));
   const have = items.filter((x) => x.have && !x.minor).length;
   const hide = have > 0 && items.some((x) => !x.have && !x.minor);
   const boxes = items.map((x) =>

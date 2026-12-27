@@ -121,10 +121,13 @@ export async function ask(method, path, body) {
 
 // Words. Porchlight talks like a person, never "99.97%".
 let look = { clock: 'auto', heat: 'c', style: 'soft', color: 'c1' };
+// The name of what has the focus, so it can get it back after drawing.
+export const focusKey = () => (document.activeElement instanceof HTMLElement ? document.activeElement.dataset.key : '');
 export const lookNow = () => look;
 export const setLook = (next) => {
   look = next;
 };
+/** @returns {Intl.DateTimeFormatOptions} */
 const hours = () => (look.clock === '12' ? { hour12: true } : look.clock === '24' ? { hourCycle: 'h23' } : {});
 export const clock = (t) =>
   new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', ...hours() });
@@ -353,7 +356,7 @@ export function pauseButton(thing, until, changed) {
   popup.append(
     h('button', { onclick: () => set(now + 3600) }, '1 hour'),
     h('button', { onclick: () => set(now + 4 * 3600) }, '4 hours'),
-    h('button', { onclick: () => set(morning / 1000) }, 'Until ' + hourName(8)),
+    h('button', { onclick: () => set(morning.getTime() / 1000) }, 'Until ' + hourName(8)),
     h('button', { onclick: () => set(-1) }, 'Until I turn it on'),
   );
   const show = (yes) => {

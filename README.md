@@ -10,13 +10,13 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **A clue.** The message says what was unusual just before, like "memory was at 97%".
 - **Messages your way.** Telegram, Discord, ntfy or email, and more than one if you want.
 - **Your own note.** Write how to fix it once, and it comes with the message.
-- **Graphs that say what changed.** "Fell from 38% to 17% at 3:50 AM" comes first, and the others are "As usual". Compare up to 3 in one graph, choose the colors, and get a message with your own number.
+- **Graphs that say what changed.** "Fell from 38% to 17% at 3:50 AM" comes first, and the others are "As usual". Compare up to 3 in one graph, choose the colors, get a message with your own number, and put your favorites on the Overview.
 - **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
 - **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
 - **Every drive has its own row.** How full it is, how hot it is, and a message when it is gone.
 - **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
-- **It tells you about updates.** A small dot and one quiet message when a new version is ready. You can turn it off.
+- **It can update itself.** With one button, or at night. When a new version does not work, the old one comes back with everything in it.
 - **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
 ![The graphs of every server, and one server opened on a phone](docs/graphs-soft-lines.png)
@@ -35,7 +35,13 @@ docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchli
 
 Open `http://your-server:8060` and choose a password. That's all.
 
-To update it later, look in Settings, then Updates, or run these, and then the first command again. Your settings and history stay:
+### Update it
+
+Open Settings, then Updates, and press "Set up". It gives you one command for the server. After that, updating is one button, or it happens at night by itself.
+
+That command adds a small helper beside Porchlight, because Porchlight itself has no access to your Docker. The helper can only do one thing: put a newer official version of Porchlight in place of the old one. `porchlight-update remove` takes it away.
+
+You can also do it by hand. Run these, and then the first command again. Your settings and history stay:
 
 ```
 docker pull ghcr.io/dhanmina/porchlight
@@ -102,6 +108,9 @@ sh build.sh
 - `store` remembers the numbers and the problems.
 - `model` has the things, the settings and the words.
 - `web` is the page, and `scripts` runs on your other devices.
+- `swap` puts a new version in the place of the old one, and back when it does not work.
+
+The page has no build step. `sh tools/check.sh` looks for typing mistakes in it with TypeScript.
 
 ## License
 

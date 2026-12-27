@@ -1,11 +1,11 @@
 // A graph of your own: up to 3 lines, with its settings behind the gear at the top right.
-import { WHAT, ask, big, fromHeat, h, heatUnit, icon, isPhone, lookNow, s, say, toHeat } from './ui.js';
+import { focusKey, WHAT, ask, big, fromHeat, h, heatUnit, icon, isPhone, lookNow, s, say, toHeat } from './ui.js';
 import { backLink, lastView } from './nav.js';
 import { connected } from './messages.js';
 import { choice, line, saver, select, toggle } from './rows.js';
 import { draw, follow, missing, secondsAt, timeAt } from './chart.js';
 import { colorHint, nextColor, paintOf, picker } from './colors.js';
-import { MOST, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
+import { MOST, MOST_PINNED, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
 const THICK = { thin: 1.5, thick: 4 };
@@ -253,7 +253,7 @@ export function comparePage(app, id) {
     draw(chart, {
       lines: lines
         .map((l) => (l.id === only ? { ...l, width: l.width + 1, fill: l.fill === 'line' ? 'soft' : l.fill } : l))
-        .sort((a, b) => (a.id === only) - (b.id === only)),
+        .sort((a, b) => Number(a.id === only) - Number(b.id === only)),
       what: g.what,
       end: data.end,
       step: data.step,
@@ -348,8 +348,9 @@ export function comparePage(app, id) {
       undo = null;
     } else {
       undo = g;
-      const { what, things, warn, side, limit } = g;
-      g = { what, things, warn, side, limit, id: g.id, range: 'day' };
+      // How it looks goes back, what it does stays.
+      const { what, things, warn, side, limit, pin } = g;
+      g = { what, things, warn, side, limit, pin, id: g.id, range: 'day' };
       giveColors();
     }
     range = g.range;
@@ -421,7 +422,7 @@ export function comparePage(app, id) {
   }
 
   function showPanel() {
-    const focus = document.activeElement?.dataset.key;
+    const focus = focusKey();
     body.classList.toggle('open', open);
     gear.setAttribute('aria-expanded', String(open));
     panel.hidden = !open;
@@ -429,7 +430,7 @@ export function comparePage(app, id) {
     const lines = linesOf(state(), g.what);
     const free = lines
       .filter((l) => !g.things.includes(l.id))
-      .sort((a, b) => (a.status === 'off') - (b.status === 'off'));
+      .sort((a, b) => Number(a.status === 'off') - Number(b.status === 'off'));
     const single = g.things.length === 1;
     const moreOpen = panel.querySelector('details')?.open ?? false;
     const canMark = g.warn || alertLine() > 0;
@@ -501,6 +502,7 @@ export function comparePage(app, id) {
               },
             ),
           }),
+          pin(),
           message(),
         ),
         h(
@@ -562,6 +564,28 @@ export function comparePage(app, id) {
       ].filter(Boolean),
     );
     if (focus) panel.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  // The Overview has space for a few, above the servers.
+  function pin() {
+    const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
+    if (!g.pin && others >= MOST_PINNED) {
+      return choice({
+        name: 'Show on the Overview',
+        help: `There are ${MOST_PINNED} graphs already. Take one away first.`,
+        field: null,
+      });
+    }
+    const words = () => `Above your servers. ${others + (g.pin ? 1 : 0)} of ${MOST_PINNED} are there.`;
+    const row = choice({
+      name: 'Show on the Overview',
+      help: words(),
+      field: toggle('Show on the Overview', Boolean(g.pin), (on) => {
+        set({ pin: on });
+        row.querySelector('small').textContent = words();
+      }),
+    });
+    return row;
   }
 
   // A message with your own number. It needs a way to send it.

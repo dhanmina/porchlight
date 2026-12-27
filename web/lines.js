@@ -2,6 +2,7 @@
 import { WHAT, ask, big } from './ui.js';
 
 export const RANGES = ['hour', 'day', 'week', 'month'];
+export const MOST_PINNED = 4; // graphs on the Overview
 export const MOST = 3; // more lines in one graph lie on top of each other
 
 // With one server that has drives, everybody knows where they are.

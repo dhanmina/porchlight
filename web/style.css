@@ -985,6 +985,31 @@ textarea.field {
   padding-top: 12px;
 }
 
+/* Your graphs on the Overview, two beside each other when there is space. */
+.pins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.pins[hidden] {
+  display: none;
+}
+.pin {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+.pin-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  min-height: 1.4em;
+}
+
 /* Settings and Add. */
 .sides {
   display: grid;
