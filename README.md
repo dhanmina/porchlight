@@ -2,7 +2,7 @@
 
 It watches your servers and websites, and tells you what is wrong in plain words.
 
-![The overview when one server is down, on a computer and on a phone](docs/overview.png)
+![The overview when one server is down, on a computer and on a phone](docs/overview-status-icon.png)
 
 I used two apps for this: one said what was down, the other said why. Porchlight is both in one, for our home.
 
@@ -17,7 +17,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
 - **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
 
-![The graphs of every server, and one server opened on a phone](docs/graphs.png)
+![The graphs of every server, and one server opened on a phone](docs/graphs-soft-lines.png)
 
 It can watch Proxmox containers and VMs, any Linux server, websites, ports, devices that answer a ping, and DNS servers like Pi-hole.
 
