@@ -150,10 +150,10 @@ export function settingsPage(app, id) {
   };
   show();
   // An update can start and end while you look at it.
-  let mood = updateMood(app.state);
+  let mood = updateMood(app);
   page.fresh = () => {
-    if (id !== 'updates' || updateMood(app.state) === mood) return;
-    mood = updateMood(app.state);
+    if (id !== 'updates' || updateMood(app) === mood) return;
+    mood = updateMood(app);
     show();
   };
   page.moved = (path) => {

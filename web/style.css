@@ -244,7 +244,7 @@ pre {
 .button[aria-current],
 .square[aria-current],
 .square[aria-expanded='true'],
-.square[aria-pressed='true'] {
+.pin-button[aria-pressed='true'] {
   background: var(--ink);
   color: var(--ground);
 }
@@ -793,6 +793,53 @@ textarea.field {
 }
 .news span {
   display: block;
+}
+.progress {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+}
+.progress li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--soft);
+}
+.progress i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+}
+.progress .done i {
+  border-color: var(--good);
+  background: var(--good);
+  color: var(--card);
+}
+.progress .now {
+  color: var(--ink);
+  font-weight: 600;
+}
+.progress .now i {
+  border-color: var(--light);
+  border-right-color: transparent;
+  animation: turn 1s linear infinite;
+}
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .progress .now i {
+    border-color: var(--light);
+    animation: none;
+  }
 }
 .update .buttons {
   margin-top: 14px;
@@ -1949,8 +1996,31 @@ input::-webkit-contacts-auto-fill-button {
 .compare-top + .wrong-text {
   margin: -4px 0 12px;
 }
-.pin-button[aria-pressed='true']:hover {
+.compare-top .pin-button[aria-pressed='true']:hover {
   background: var(--ink);
+}
+.pin-button {
+  position: relative;
+  flex: none;
+  white-space: nowrap;
+}
+/* Safari shows its own tips late or not at all. */
+@media (hover: hover) {
+  .pin-button:hover::after,
+  .pin-button:focus-visible::after {
+    content: attr(data-tip);
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 3;
+    padding: 6px 10px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--ground);
+    font-size: 14px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
 }
 .compare-top h1 {
   font-size: 24px;
@@ -2148,18 +2218,6 @@ a.card {
   .compare-top h1 {
     font-size: 22px;
   }
-  /* There is no space beside the title, so it shows for a moment under the pin. */
-  .compare-top .right-text:not(:empty) {
-    position: absolute;
-    top: calc(100% + 6px);
-    right: 0;
-    z-index: 2;
-    padding: 7px 12px;
-    border-radius: 8px;
-    background: var(--ink);
-    color: var(--ground);
-    white-space: nowrap;
-  }
   .compare-bar .ranges {
     flex: 1;
     display: flex;
@@ -2189,5 +2247,51 @@ a.card {
   }
   .name-row {
     min-height: 44px;
+  }
+}
+
+/* A small message that goes away by itself. */
+.toasts {
+  position: fixed;
+  z-index: 6;
+  left: 16px;
+  right: 16px;
+  bottom: 28px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 500;
+  pointer-events: auto;
+  animation: rise 0.18s ease-out;
+}
+.toast .link {
+  min-height: 48px;
+  color: inherit;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (max-width: 760px) {
+  .toasts {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
   }
 }

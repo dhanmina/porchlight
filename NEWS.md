@@ -2,6 +2,11 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.11.2
+- See what an update is doing: The page shows each step, and says when it is done.
+- One message for one update: "Is ready" in Telegram, Discord or ntfy changes to "is updated", without a new message.
+- The pin of a graph says what it does: "Pin" puts the graph on your Overview, and "Pinned" shows that it is there.
+
 ## v1.11.1
 - Pin a graph with one press: The pin beside its settings icon puts it on the Overview, and takes it off again.
 - Your own numbers have no yellow warning: Small text says what the normal number is. Type that one to go back to it.

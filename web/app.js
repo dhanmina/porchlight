@@ -6,7 +6,8 @@ import { thingPage } from './thing.js';
 import { graphsPage } from './graphs.js';
 import { addPage } from './add.js';
 import { settingsPage } from './settings.js';
-import { reopen, startMoving, tabNow } from './nav.js';
+import { toast } from './toast.js';
+import { go, reopen, startMoving, tabNow } from './nav.js';
 
 const root = document.getElementById('app');
 export const app = { state: null, refresh, page: () => page };
@@ -164,6 +165,11 @@ async function refresh() {
     if (mine !== newest) return;
     next.got = Date.now();
     if (isOld(next.version)) return;
+    const { busy, last } = next.update;
+    // The Updates page says it already.
+    if (app.state?.update.busy && !busy && last?.ok && location.pathname !== '/settings/updates') {
+      toast('Updated to ' + last.version, ["What's new", () => go('/settings/updates')]);
+    }
     app.state = next;
     app.lost = '';
     setLook(next.settings.look);
@@ -177,7 +183,9 @@ async function refresh() {
     shine();
   }
   clearTimeout(timer);
-  timer = setTimeout(refresh, document.hidden ? 60000 : 5000);
+  // During an update every second counts.
+  const soon = app.state?.update?.busy ? 1000 : 5000;
+  timer = setTimeout(refresh, document.hidden ? 60000 : soon);
 }
 
 async function start() {

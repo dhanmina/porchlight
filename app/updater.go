@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/subtle"
 	"fmt"
@@ -38,6 +39,21 @@ func (a *App) helperState(now time.Time) (state string, busy string) {
 		return "gone", busy
 	}
 	return "on", busy
+}
+
+// updateStep is what the page shows during an update. The caller holds the lock. While we are
+// off, the page knows by itself that the new version starts.
+func (a *App) updateStep() string {
+	job := a.secrets.Updating
+	switch {
+	case job == nil:
+		return ""
+	case job.Version == Version:
+		return "check"
+	case job.Step == "copy" && started.Unix() > job.At:
+		return "back" // the new one did not work, and we are the old one again
+	}
+	return cmp.Or(job.Step, "download")
 }
 
 // makeUpdaterKey makes the key that only the helper can read, inside our container.
@@ -119,6 +135,10 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	case "bye":
 		a.secrets.Helper, a.secrets.UpdateKey, a.secrets.HelperName = 0, model.NewID(16), ""
 		nudge(a.order) // its last question may still be open
+	case "step":
+		if job := a.secrets.Updating; job != nil && (rest == "download" || rest == "copy") {
+			job.Step = rest
+		}
 	case "ok", "failed":
 		version, why, _ := strings.Cut(rest, " ")
 		tell = a.endUpdate(version, word == "ok", why, now)
@@ -190,8 +210,8 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 			a.update.Release = check.Release{Version: version, News: job.News}
 		}
 		m = model.Message{Title: "The update to " + version + " did not work", Lines: []string{Version + " is running again, and nothing was lost.", why}}
-	} else if !job.Auto {
-		return nil // the owner pressed the button and sees it
+	} else if !job.Auto || a.secrets.UpdateNote != nil {
+		return nil // the owner pressed the button and sees it, or the first message changes
 	}
 	return func() { a.tellAll(context.Background(), m) }
 }

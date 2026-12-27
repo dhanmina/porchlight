@@ -67,10 +67,17 @@ func (a *App) ready() bool {
 func (a *App) updateView() map[string]any {
 	helper, busy := a.helperState(time.Now())
 	return map[string]any{
-		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "notice": a.updateNotice(time.Now()), "last": a.secrets.LastUpdate,
+		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "step": a.updateStep(), "since": a.updateSince(), "notice": a.updateNotice(time.Now()), "last": a.secrets.LastUpdate,
 		"ready": a.ready(), "version": a.update.Version, "news": a.update.News, "checked": a.update.Checked, "error": a.update.Error,
 		"can": check.IsNewer(Version, "v0"),
 	}
+}
+
+func (a *App) updateSince() int64 {
+	if job := a.secrets.Updating; job != nil {
+		return job.At
+	}
+	return 0
 }
 
 func (a *App) lookNow(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -108,14 +115,53 @@ func (a *App) tellUpdate(ctx context.Context) {
 		return
 	}
 	m := model.Message{Title: "Porchlight " + version + " is ready", Lines: append([]string{"You have " + Version + "."}, newsLines(news)...)}
-	m.Lines = append(m.Lines, "To update, open Settings, then Updates.")
-	if !a.tellAll(ctx, m) {
+	m.Lines = append(m.Lines, "To update, open Porchlight and press \"Update ready\".")
+	sent := a.tellAll(ctx, m)
+	if len(sent) == 0 {
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	a.secrets.UpdateNote = &model.UpdateNote{Version: version, From: Version, News: news, At: time.Now().Unix(), Sent: sent}
+	if err := a.files.SaveSecrets(a.secrets); err != nil {
+		log.Println("Could not save where the message about the update is:", err)
+	}
 	if err := a.change(func(s *model.Settings) error { s.ToldUpdate = version; return nil }); err != nil {
 		log.Println("Could not save that the message about the update went out:", err)
 		a.settings.ToldUpdate = version
+	}
+}
+
+// finishNote changes "is ready" into "is updated", without a sound and without a new message.
+// It does not matter how the new version came.
+func (a *App) finishNote(ctx context.Context, now time.Time) {
+	a.mu.Lock()
+	note := a.secrets.UpdateNote
+	if note == nil || a.secrets.Updating != nil || check.IsNewer(note.Version, Version) {
+		a.mu.Unlock()
+		return
+	}
+	senders := map[string]sendFunc{}
+	for name := range note.Sent {
+		if name != model.Email && a.hasWay(name) { // an email cannot change
+			senders[name] = a.sender(name)
+		}
+	}
+	a.mu.Unlock()
+	m := model.Message{Title: "Porchlight is updated to " + Version, Lines: append([]string{"It was " + note.From + "."}, newsLines(note.News)...)}
+	left := map[string]string{}
+	for name, send := range senders {
+		if _, err := send(ctx, m, note.Sent[name], "porchlight-update", true); err != nil {
+			left[name] = note.Sent[name]
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	// Without internet it tries again, but not for ever.
+	if note.Sent = left; len(left) == 0 || now.Unix()-note.At > 30*24*3600 {
+		a.secrets.UpdateNote = nil
+	}
+	if err := a.files.SaveSecrets(a.secrets); err != nil {
+		log.Println("Could not save that the message about the update changed:", err)
 	}
 }

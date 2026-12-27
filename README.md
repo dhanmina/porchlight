@@ -2,7 +2,7 @@
 
 It watches your servers and websites, and tells you what is wrong in plain words.
 
-![The overview when one server is down, on a computer and on a phone](docs/overview-one-box.png)
+![The overview when one server is down, with two graphs above the servers, on a computer and on a phone](docs/overview-with-graphs.png)
 
 I used two apps for this: one said what was down, the other said why. Porchlight is both in one, for our home.
 
@@ -39,7 +39,7 @@ If port 8060 is already used, it takes the next free one and tells you. You can 
 
 ### Update it
 
-Press "Update now" in Settings, then Updates. Or let it update itself at night. When a new version does not work, the old one comes back with everything in it.
+When there is a new version, the settings icon says "Update ready". Press it, then "Update now", and the page shows each step. Or let it update itself at night. When a new version does not work, the old one comes back with everything in it.
 
 No button there? Then Porchlight was installed without its helper. Run the install command once. It keeps your settings and history.
 
@@ -65,7 +65,7 @@ The button for updates is in it too.
 
 ### On the internet
 
-Porchlight is made for a home network or a VPN. On a server that everybody can reach, choose the password before the last command, so nobody else can be first:
+Porchlight is made for a home network or a VPN. On a server that everybody can reach, use Docker Compose, and choose the password before the last command, so nobody else can be first:
 
 ```
 docker compose run --rm porchlight password

@@ -175,6 +175,7 @@ type Secrets struct {
 	HelperName string        `json:"helperName,omitempty"` // the server it is on
 	Updating   *Updating     `json:"updating,omitempty"`   // what it does now
 	LastUpdate *UpdateResult `json:"lastUpdate,omitempty"`
+	UpdateNote *UpdateNote   `json:"updateNote,omitempty"`
 
 	// Where messages go is also secret: with it, anyone could write or read them.
 	Discord string    `json:"discord,omitempty"` // number and key of the webhook
@@ -190,6 +191,16 @@ type Updating struct {
 	News    []string `json:"news,omitempty"`
 	Auto    bool     `json:"auto,omitempty"`
 	At      int64    `json:"at"`
+	Step    string   `json:"step,omitempty"` // what the helper does now: download or copy
+}
+
+// UpdateNote is the message about a new version, so it can change when the update is done.
+type UpdateNote struct {
+	Version string            `json:"version"`
+	From    string            `json:"from"`
+	News    []string          `json:"news,omitempty"`
+	At      int64             `json:"at"`
+	Sent    map[string]string `json:"sent"` // the message of each way
 }
 
 type UpdateResult struct {

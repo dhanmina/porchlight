@@ -5,6 +5,7 @@ import { connected } from './messages.js';
 import { choice, line, saver, select, toggle } from './rows.js';
 import { draw, follow, missing, secondsAt, timeAt } from './chart.js';
 import { colorHint, nextColor, paintOf, picker } from './colors.js';
+import { toast } from './toast.js';
 import { MOST, MOST_PINNED, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
@@ -177,46 +178,44 @@ export function comparePage(app, id) {
     icon('gear'),
   );
   // One press puts a saved graph on the Overview, above the servers.
-  const said = h('span', { class: 'small right-text', role: 'status' });
   const full = h('p', { class: 'small wrong-text', role: 'alert' });
-  let saidTimer = 0;
-  const tell = (short, long = '') => {
-    clearTimeout(saidTimer);
-    said.textContent = short;
-    full.textContent = long;
-    saidTimer = setTimeout(() => tell(''), long ? 6000 : 2000);
-  };
   const showPin = () => {
-    const words = g.pin ? 'Take it off the Overview' : 'Show on the Overview';
+    const words = g.pin ? 'Take it off your Overview' : 'Show it on your Overview';
     pin.setAttribute('aria-pressed', String(Boolean(g.pin)));
     pin.setAttribute('aria-label', words);
-    pin.title = words;
+    pin.dataset.tip = words;
+    pin.lastChild.textContent = g.pin ? 'Pinned' : 'Pin';
+  };
+  const setPin = async (on) => {
+    const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
+    full.textContent = '';
+    if (on && others >= MOST_PINNED) {
+      full.textContent = `The Overview has space for ${MOST_PINNED} graphs. Take one away first.`;
+      return;
+    }
+    const was = g.pin;
+    g = { ...g, pin: on };
+    if (undo) undo.pin = on;
+    showPin();
+    if (await store()) {
+      if (on) toast('Now on your Overview', ['Show it', () => app.go('/', { main: true })]);
+      else toast('Taken off your Overview', ['Undo', () => setPin(true)]);
+      return;
+    }
+    g = { ...g, pin: was };
+    showPin();
+    full.textContent = word.textContent;
   };
   const pin = h(
     'button',
     {
-      class: 'square pin-button',
+      class: 'button with-icon pin-button',
       type: 'button',
       hidden: !old,
-      onclick: async () => {
-        const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
-        if (!g.pin && others >= MOST_PINNED) {
-          tell('', `The Overview has space for ${MOST_PINNED} graphs. Take one away first.`);
-          return;
-        }
-        g = { ...g, pin: !g.pin };
-        if (undo) undo.pin = g.pin;
-        showPin();
-        if (await store()) {
-          tell(g.pin ? 'On the Overview' : '');
-        } else {
-          g = { ...g, pin: !g.pin };
-          showPin();
-          tell('', word.textContent);
-        }
-      },
+      onclick: () => setPin(!g.pin),
     },
-    icon('pin'),
+    icon('pin', 20),
+    h('span'),
   );
   showPin();
   const panel = h('div', { class: 'card panel' });
@@ -226,7 +225,7 @@ export function comparePage(app, id) {
     h(
       'div',
       { class: 'card' },
-      h('div', { class: 'compare-top' }, title, h('span', { class: 'buttons' }, said, pin, gear)),
+      h('div', { class: 'compare-top' }, title, h('span', { class: 'buttons' }, pin, gear)),
       full,
       h('div', { class: 'compare-bar' }, spans, when),
       chart,

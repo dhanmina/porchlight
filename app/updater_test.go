@@ -74,8 +74,23 @@ func TestUpdateFromThePage(t *testing.T) {
 		t.Fatal("the helper heard nothing")
 	}
 
+	step := func(want string) {
+		t.Helper()
+		h.app.mu.Lock()
+		defer h.app.mu.Unlock()
+		if got := h.app.updateStep(); got != want {
+			t.Fatalf("step %q, want %q", got, want)
+		}
+	}
+	step("download")
+	helper(t, b, key, "step copy")
+	step("copy")
+
 	// The new version did not work, so this is the old one again.
+	h.app.secrets.Updating.At -= 60 // it started before us
+	h.app.files.SaveSecrets(h.app.secrets)
 	h.start()
+	step("back")
 	b = openBrowser(t, h.app)
 	helper(t, b, key, "failed v1.11 It stopped.")
 	h.app.mu.Lock()
@@ -91,6 +106,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	Version = "v1.11"
 	h.start()
 	b = openBrowser(t, h.app)
+	step("check")
 	go helper(t, b, key, "")
 	time.Sleep(100 * time.Millisecond)
 	h.app.mu.Lock()
@@ -154,6 +170,27 @@ func TestUpdateAtNight(t *testing.T) {
 		t.Fatal("still waiting")
 	}
 	h.want(1, "The update to v1.12 did not work", "v1.10 is running again")
+}
+
+func TestOneMessageForAnUpdate(t *testing.T) {
+	asVersion(t, "v1.10")
+	h := newHouse(t)
+	newVersion(h)
+	h.app.tellUpdate(t.Context())
+	h.want(1, "Porchlight v1.11 is ready", "You have v1.10.", "• Jobs", "press")
+	h.app.finishNote(t.Context(), h.now)
+	h.want(1, "is ready") // nothing happened yet
+
+	Version = "v1.11"
+	h.start()
+	h.phone.offline.Store(true)
+	h.app.finishNote(t.Context(), h.now)
+	h.phone.offline.Store(false)
+	h.app.finishNote(t.Context(), h.now)
+	h.want(1, "Porchlight is updated to v1.11", "It was v1.10.", "• Jobs")
+	if h.app.secrets.UpdateNote != nil {
+		t.Fatal("it would change the message again and again")
+	}
 }
 
 func TestUpdateNotice(t *testing.T) {

@@ -1,5 +1,5 @@
 // Settings, Updates: which version this is, and how to get a new one.
-import { ask, h, hourName, moment } from './ui.js';
+import { ask, h, icon, hourName, moment } from './ui.js';
 import { choice, select, toggle } from './rows.js';
 
 const HOURS = Array.from({ length: 24 }, (_, n) => n);
@@ -33,21 +33,49 @@ const newsList = (news) =>
     }),
   );
 
-const busy = (u) =>
-  h(
+const STEPS = [
+  ['download', 'Downloading the new version'],
+  ['copy', 'Saving a copy of your data'],
+  ['start', 'Starting the new version'],
+  ['check', 'Checking that it works'],
+];
+// While Porchlight is off, the new version starts.
+const stepOf = (app) => (app.lost && app.state.update.step !== 'back' ? 'start' : app.state.update.step);
+const isSlow = (app) => Date.now() / 1000 - app.state.update.since > 90;
+
+function busy(app) {
+  const next = app.state.update.busy;
+  const step = stepOf(app);
+  const at = STEPS.findIndex(([x]) => x === step);
+  const words = {
+    back: `It did not work. ${app.state.version} is coming back, and nothing is lost.`,
+    start: 'Porchlight is off for a moment. This page goes on by itself.',
+  };
+  const slow = step === 'download' ? 'The download is slow. It goes on by itself.' : 'It takes longer than usual.';
+  return h(
     'div',
     { class: 'update', role: 'status' },
-    h('h3', {}, 'Updating to ' + u.busy),
-    h(
-      'p',
-      { class: 'soft' },
-      'This takes about a minute. Nothing is checked until it is back, and this page opens again by itself.',
-    ),
+    h('h3', {}, 'Updating to ' + next),
+    step !== 'back' &&
+      h(
+        'ol',
+        { class: 'progress' },
+        STEPS.map(([, name], n) =>
+          h(
+            'li',
+            { class: n < at ? 'done' : n === at ? 'now' : '', 'aria-current': n === at && 'step' },
+            h('i', { 'aria-hidden': 'true' }, n < at && icon('check', 16)),
+            name,
+          ),
+        ),
+      ),
+    h('p', { class: 'small soft' }, words[step] || (isSlow(app) ? slow : 'Usually less than a minute')),
   );
+}
 
 export function updatesPart(app, save, again) {
   const { update: u, version, settings } = app.state;
-  if (u.busy) return busy(u);
+  if (u.busy) return busy(app);
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const patch = async (change) => {
     if (await save(change)) again();
@@ -134,14 +162,13 @@ export function updatesPart(app, save, again) {
   ];
 
   const day = 86_400_000;
-  const itself =
-    !u.ready && u.last?.ok && u.last.auto && u.last.version === version && Date.now() - u.last.at * 1000 < day;
+  const fresh = !u.ready && u.last?.ok && u.last.version === version && Date.now() - u.last.at * 1000 < day;
   return [
-    itself &&
+    fresh &&
       h(
         'div',
         { class: 'update' },
-        h('h3', {}, 'Porchlight updated itself to ' + version),
+        h('h3', {}, (u.last.auto ? 'Porchlight updated itself to ' : 'Updated to ') + version),
         h('p', { class: 'soft' }, `It was ${u.last.from}.`),
         u.last.news?.length > 0 && newsList(u.last.news),
       ),
@@ -165,4 +192,7 @@ export function updatesPart(app, save, again) {
 }
 
 // When this changes, the page is drawn again, also while you only look at it.
-export const updateMood = (s) => JSON.stringify([s.update.busy, s.update.helper, s.update.ready, s.update.last?.at]);
+export const updateMood = (app) => {
+  const u = app.state.update;
+  return JSON.stringify([u.busy, u.busy && [stepOf(app), isSlow(app)], u.helper, u.ready, u.last?.at]);
+};

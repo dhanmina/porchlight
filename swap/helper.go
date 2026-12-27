@@ -435,9 +435,12 @@ func (s *Swapper) helpOnce(ctx context.Context, me container) error {
 }
 
 func (s *Swapper) update(ctx context.Context, me container, id, version string) error {
+	// The page shows these. When it does not hear them, the update goes on all the same.
+	s.talk(ctx, id, "step download")
 	if err := s.pull(ctx, version); err != nil {
 		return err
 	}
+	s.talk(ctx, id, "step copy")
 	answer, err := s.swapWith(ctx, me, official+":"+version, id, id)
 	if err == nil && answer != "done" {
 		err = errors.New(answer)

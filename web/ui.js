@@ -25,6 +25,7 @@ const teeth = Array.from({ length: 8 }, (_, i) => {
 const SHAPES = {
   gear: `<circle cx="10" cy="10" r="5.7"/><circle cx="10" cy="10" r="2.1"/><path d="${teeth}" stroke-width="2.8" stroke-linecap="butt"/>`,
   plus: '<path d="M10 4v12M4 10h12"/>',
+  check: '<path d="M4.500 10.500l3.500 3.500 7.500-8"/>',
   pin: '<path d="M7 3h6M8 3v5l-3 4h10l-3-4V3M10 12v5.500"/>',
   list: '<path d="M7.5 5H17M7.5 10H17M7.5 15H17M3.2 5h.1M3.2 10h.1M3.2 15h.1"/>',
   graph: '<path d="M3 3v14h14M6 12.500l3.200-4 3 2.500 4.300-5.500"/>',

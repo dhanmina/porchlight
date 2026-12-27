@@ -91,6 +91,7 @@ func (a *App) messenger(ctx context.Context) {
 		}
 		a.sendAll(ctx, time.Now())
 		a.tellUpdate(ctx)
+		a.finishNote(ctx, time.Now())
 		a.updateAtNight(time.Now())
 		a.lostUpdate(ctx, time.Now())
 		select {
@@ -422,6 +423,9 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 		return nil, errGone
 	}
 	delete(a.ways, name)
+	if note := a.secrets.UpdateNote; note != nil {
+		delete(note.Sent, name)
+	}
 	// A new place must not get changes of messages that went to the old one.
 	for _, p := range a.problems {
 		if p.SentBy(name).ID != "" {
@@ -440,8 +444,9 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 	})
 }
 
-// tellAll sends one quiet message with every way. It is fine when one of them got it.
-func (a *App) tellAll(ctx context.Context, m model.Message) bool {
+// tellAll sends one quiet message with every way, and gives where it went. It is fine when
+// one of them got it.
+func (a *App) tellAll(ctx context.Context, m model.Message) map[string]string {
 	a.mu.Lock()
 	ways := a.connected()
 	var senders []sendFunc
@@ -449,13 +454,14 @@ func (a *App) tellAll(ctx context.Context, m model.Message) bool {
 		senders = append(senders, a.sender(name))
 	}
 	a.mu.Unlock()
-	good := false
+	sent := map[string]string{}
 	for i, send := range senders {
-		_, err := send(ctx, m, "", "", true)
+		id, err := send(ctx, m, "", "porchlight-update", true)
 		if err != nil {
 			log.Println(strings.TrimSpace(ways[i] + ": " + err.Error()))
+			continue
 		}
-		good = good || err == nil
+		sent[ways[i]] = id
 	}
-	return good
+	return sent
 }
