@@ -243,7 +243,8 @@ pre {
 }
 .button[aria-current],
 .square[aria-current],
-.square[aria-expanded='true'] {
+.square[aria-expanded='true'],
+.square[aria-pressed='true'] {
   background: var(--ink);
   color: var(--ground);
 }
@@ -651,18 +652,6 @@ pre {
 }
 .choice > .words small.bad {
   color: var(--bad);
-}
-.choice > .under {
-  flex: 1 0 100%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0 12px;
-  font-size: 14px;
-}
-.choice > .under .link {
-  font-size: 14px;
 }
 .choice.tall {
   display: block;
@@ -1952,6 +1941,17 @@ input::-webkit-contacts-auto-fill-button {
   position: sticky;
   top: 24px;
 }
+.compare-top .buttons {
+  position: relative;
+  flex-wrap: nowrap;
+  align-items: center;
+}
+.compare-top + .wrong-text {
+  margin: -4px 0 12px;
+}
+.pin-button[aria-pressed='true']:hover {
+  background: var(--ink);
+}
 .compare-top h1 {
   font-size: 24px;
 }
@@ -2147,6 +2147,18 @@ a.card {
   }
   .compare-top h1 {
     font-size: 22px;
+  }
+  /* There is no space beside the title, so it shows for a moment under the pin. */
+  .compare-top .right-text:not(:empty) {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 2;
+    padding: 7px 12px;
+    border-radius: 8px;
+    background: var(--ink);
+    color: var(--ground);
+    white-space: nowrap;
   }
   .compare-bar .ranges {
     flex: 1;

@@ -36,7 +36,8 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     const mine = t.own[key] ?? null;
     const value = mine ?? normal[key];
     const change = async (v, field) => {
-      if (await save({ own: { [key]: v } }, field)) again();
+      // The normal one means: like all the others, also when that one changes.
+      if (await save({ own: { [key]: v === normal[key] ? null : v } }, field)) again();
     };
     const field = options
       ? select(name, options, value, change)
@@ -51,9 +52,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
       name,
       help,
       field,
-      note: mine !== null && mine !== normal[key] && 'Only for this one',
-      back: 'Go back to ' + show(normal[key]),
-      reset: () => change(null),
+      normal: value !== normal[key] && show(normal[key]),
     });
   };
   const above = (thing) => {

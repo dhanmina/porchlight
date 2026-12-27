@@ -176,6 +176,49 @@ export function comparePage(app, id) {
     },
     icon('gear'),
   );
+  // One press puts a saved graph on the Overview, above the servers.
+  const said = h('span', { class: 'small right-text', role: 'status' });
+  const full = h('p', { class: 'small wrong-text', role: 'alert' });
+  let saidTimer = 0;
+  const tell = (short, long = '') => {
+    clearTimeout(saidTimer);
+    said.textContent = short;
+    full.textContent = long;
+    saidTimer = setTimeout(() => tell(''), long ? 6000 : 2000);
+  };
+  const showPin = () => {
+    const words = g.pin ? 'Take it off the Overview' : 'Show on the Overview';
+    pin.setAttribute('aria-pressed', String(Boolean(g.pin)));
+    pin.setAttribute('aria-label', words);
+    pin.title = words;
+  };
+  const pin = h(
+    'button',
+    {
+      class: 'square pin-button',
+      type: 'button',
+      hidden: !old,
+      onclick: async () => {
+        const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
+        if (!g.pin && others >= MOST_PINNED) {
+          tell('', `The Overview has space for ${MOST_PINNED} graphs. Take one away first.`);
+          return;
+        }
+        g = { ...g, pin: !g.pin };
+        if (undo) undo.pin = g.pin;
+        showPin();
+        if (await store()) {
+          tell(g.pin ? 'On the Overview' : '');
+        } else {
+          g = { ...g, pin: !g.pin };
+          showPin();
+          tell('', word.textContent);
+        }
+      },
+    },
+    icon('pin'),
+  );
+  showPin();
   const panel = h('div', { class: 'card panel' });
   const body = h(
     'div',
@@ -183,7 +226,8 @@ export function comparePage(app, id) {
     h(
       'div',
       { class: 'card' },
-      h('div', { class: 'compare-top' }, title, gear),
+      h('div', { class: 'compare-top' }, title, h('span', { class: 'buttons' }, said, pin, gear)),
+      full,
       h('div', { class: 'compare-bar' }, spans, when),
       chart,
       names,
@@ -502,7 +546,6 @@ export function comparePage(app, id) {
               },
             ),
           }),
-          pin(),
           message(),
         ),
         h(
@@ -564,28 +607,6 @@ export function comparePage(app, id) {
       ].filter(Boolean),
     );
     if (focus) panel.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
-  }
-
-  // The Overview has space for a few, above the servers.
-  function pin() {
-    const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
-    if (!g.pin && others >= MOST_PINNED) {
-      return choice({
-        name: 'Show on the Overview',
-        help: `There are ${MOST_PINNED} graphs already. Take one away first.`,
-        field: null,
-      });
-    }
-    const words = () => `Above your servers. ${others + (g.pin ? 1 : 0)} of ${MOST_PINNED} are there.`;
-    const row = choice({
-      name: 'Show on the Overview',
-      help: words(),
-      field: toggle('Show on the Overview', Boolean(g.pin), (on) => {
-        set({ pin: on });
-        row.querySelector('small').textContent = words();
-      }),
-    });
-    return row;
   }
 
   // A message with your own number. It needs a way to send it.

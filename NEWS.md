@@ -2,13 +2,17 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.11.1
+- Pin a graph with one press: The pin beside its settings icon puts it on the Overview, and takes it off again.
+- Your own numbers have no yellow warning: Small text says what the normal number is. Type that one to go back to it.
+
 ## v1.11
 - Update with one click: Press "Update now", or let Porchlight do it at night. If a new version doesn't work, the old one comes back.
 - You can't miss an update any more: "Update ready" shows at the settings icon, on every page.
 - The arrows at a number follow every press: Before, fast presses got lost.
 
 ## v1.10
-- See your favorite graphs first: Open a graph, press its settings icon, and turn on "Show on the Overview". It then shows above your servers.
+- See your favorite graphs first: Open a saved graph and press the pin beside its settings icon. It then shows above your servers.
 
 ## v1.9.1
 - Back goes where you came from: It sometimes went to the wrong page. Now the page before opens just as you left it.

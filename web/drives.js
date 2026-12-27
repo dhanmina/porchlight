@@ -120,10 +120,18 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
   const limit = (key, name, value, unit, show, read) =>
     choice({
       name,
-      field: number(name, show(value), unit, async (v, f) => (await save({ [key]: read(v) }, f)) && again(), 300),
-      note: mine[key] != null && 'Only for this drive',
-      back: 'Go back to ' + show(normal[key]) + ' ' + unit,
-      reset: async () => (await save({ [key]: null })) && again(),
+      field: number(
+        name,
+        show(value),
+        unit,
+        async (v, f) => {
+          // The normal number means: like all the others, also when that one changes.
+          const mine = v === show(normal[key]) ? null : read(v);
+          if (await save({ [key]: mine }, f)) again();
+        },
+        300,
+      ),
+      normal: show(value) !== show(normal[key]) && show(normal[key]) + (unit === '%' ? '' : ' ') + unit,
     });
   const same = (v) => v;
   const card = (what, name, now, calm) =>

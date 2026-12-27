@@ -215,9 +215,7 @@ const PARTS = {
         name,
         help,
         field,
-        note: a[key] !== NORMAL[key] && 'Changed',
-        back: 'Go back to ' + show(NORMAL[key]),
-        reset: () => change(key)(NORMAL[key]),
+        normal: a[key] !== NORMAL[key] && show(NORMAL[key]),
       });
     const change = (key) => async (v, field) => {
       if (await save({ alerts: { [key]: v } }, field)) again();

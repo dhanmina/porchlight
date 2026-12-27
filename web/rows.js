@@ -93,21 +93,11 @@ export function sameWidth(el) {
 const words = (name, help) =>
   h('span', { class: 'words' }, h('span', { class: 'strong' }, name), help && h('small', {}, help));
 
-/** @param {{name: any, help?: any, field?: any, note?: any, back?: any, reset?: any}} row */
-export function choice({ name, help, field, note, back, reset }) {
-  return h(
-    'div',
-    { class: 'choice' },
-    words(name, help),
-    field,
-    note &&
-      h(
-        'div',
-        { class: 'under' },
-        h('span', { class: 'warn strong' }, note),
-        h('button', { class: 'link', type: 'button', onclick: reset }, back),
-      ),
-  );
+// normal says what the number is for most people. It only shows next to another number.
+/** @param {{name: any, help?: any, field?: any, normal?: any}} row */
+export function choice({ name, help, field, normal }) {
+  const more = normal ? [help, `Normal is ${normal}`].filter(Boolean).join('. ') : help;
+  return h('div', { class: 'choice' }, words(name, more), field);
 }
 
 export const tall = ({ name, help, field }) => h('label', { class: 'choice tall' }, words(name, help), field);
