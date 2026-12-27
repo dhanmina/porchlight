@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -326,14 +327,15 @@ func (t *Thing) check() error {
 // Files reads and writes the two JSON files in the data folder.
 type Files struct{ dir string }
 
-func (f Files) load() (Settings, Secrets, error) {
-	settings := normalSettings()
-	secrets := Secrets{}
-	if err := readJSON(filepath.Join(f.dir, "settings.json"), &settings); err != nil {
-		return settings, secrets, err
+// load reads both files. known tells if Porchlight was used before.
+func (f Files) load() (settings Settings, secrets Secrets, known bool, err error) {
+	settings, known, err = loadJSON(filepath.Join(f.dir, "settings.json"), normalSettings)
+	if err != nil {
+		return settings, secrets, known, err
 	}
-	if err := readJSON(filepath.Join(f.dir, "secrets.json"), &secrets); err != nil {
-		return settings, secrets, err
+	secrets, _, err = loadJSON(filepath.Join(f.dir, "secrets.json"), func() Secrets { return Secrets{} })
+	if err != nil {
+		return settings, secrets, known, err
 	}
 	if secrets.Sessions == nil {
 		secrets.Sessions = map[string]int64{}
@@ -341,7 +343,7 @@ func (f Files) load() (Settings, Secrets, error) {
 	if secrets.Reports == nil {
 		secrets.Reports = map[string]string{}
 	}
-	return settings, secrets, settings.check()
+	return settings, secrets, known, settings.check()
 }
 
 func (f Files) saveSettings(s Settings) error {
@@ -352,32 +354,53 @@ func (f Files) saveSecrets(s Secrets) error {
 	return writeJSON(filepath.Join(f.dir, "secrets.json"), s)
 }
 
-func readJSON(path string, into any) error {
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil
+// loadJSON uses the spare file when the real one is damaged or gone.
+func loadJSON[T any](path string, normal func() T) (value T, found bool, err error) {
+	for _, name := range []string{path, path + ".spare"} {
+		data, readErr := os.ReadFile(name)
+		if errors.Is(readErr, os.ErrNotExist) {
+			continue
+		}
+		found = true
+		value = normal()
+		if readErr == nil {
+			readErr = json.Unmarshal(data, &value)
+		}
+		if readErr == nil {
+			if name != path {
+				log.Println(filepath.Base(path), "was damaged or gone, so Porchlight uses the spare one.")
+				os.Rename(path, path+".damaged")
+				return value, true, writeFile(path, data)
+			}
+			return value, true, nil
+		}
+		err = errors.Join(err, fmt.Errorf("%s: %w", filepath.Base(name), readErr))
 	}
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(data, into); err != nil {
-		return fmt.Errorf("%s: %w", filepath.Base(path), err)
-	}
-	return nil
+	return normal(), found, err
 }
 
-// writeJSON writes a new file first, so a power cut never leaves half a file.
+// writeJSON saves the same thing twice. The spare one is never older, so it does not
+// keep a password or token that the owner removed.
 func writeJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
+	data = append(data, '\n')
+	if err := writeFile(path, data); err != nil {
+		return err
+	}
+	return writeFile(path+".spare", data)
+}
+
+// writeFile writes a new file first, so a power cut never leaves half a file.
+func writeFile(path string, data []byte) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".new-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
-	if _, err := file.Write(append(data, '\n')); err != nil {
+	if _, err := file.Write(data); err != nil {
 		file.Close()
 		return err
 	}

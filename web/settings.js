@@ -12,6 +12,7 @@ import {
   fromHeat,
   heatUnit,
   isPhone,
+  command,
 } from './ui.js';
 import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, AFTER, wordFor, sameWidth } from './rows.js';
@@ -316,6 +317,10 @@ const PARTS = {
       const bad = h('p', { class: 'wrong-text', role: 'alert' });
       const test = h('button', { class: 'button', type: 'button' }, 'Send a test');
       const button = h('button', { class: 'button main' }, 'Save');
+      const code = h('div', { style: 'min-height: 64px' });
+      ask('POST', 'telegram/code')
+        .then((x) => code.replaceChildren(command(x.code)))
+        .catch((e) => code.replaceChildren(h('p', { class: 'wrong-text' }, e.message)));
       const run = async (pressed, busy, work) => {
         if (!token.reportValidity()) return;
         const words = pressed.textContent;
@@ -359,7 +364,12 @@ const PARTS = {
             ' and send /newbot. It asks for a name, then gives you a token. A bot you already have works too.',
           ),
         ),
-        h('li', {}, h('div', {}, 'Open your bot and send it any message, like “hi”.')),
+        h(
+          'li',
+          {},
+          h('div', {}, 'Open your bot, press Start, and send it this code. It shows that the chat is yours.'),
+          code,
+        ),
         h(
           'li',
           {},
@@ -371,7 +381,7 @@ const PARTS = {
               'label',
               {},
               h('span', {}, 'Token'),
-              h('small', {}, 'It stays on your server and is never shown again.'),
+              h('small', {}, 'It stays on your server, in a file that only root can open. It is never shown again.'),
               token,
             ),
             good,

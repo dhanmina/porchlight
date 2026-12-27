@@ -1780,3 +1780,18 @@ input::-webkit-contacts-auto-fill-button {
     margin-left: 0;
   }
 }
+
+.command.short {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 0 14px;
+}
+.command.short pre {
+  flex: 1;
+  min-width: 0;
+  margin: 12px 0;
+}
+.command.short .button {
+  margin: 6px;
+}

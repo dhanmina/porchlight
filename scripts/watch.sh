@@ -1,11 +1,12 @@
 #!/bin/sh
 # Tells you on Telegram when Porchlight itself stops. Runs on any other Linux device that is always on.
-#   sh watch.sh install CHAT   start watching
-#   sh watch.sh remove         stop
+#   ... watch.sh | sh -s install CHAT   start watching
+#   porchlight-watch remove            stop
 address="PORCHLIGHT_ADDRESS"
 here=/usr/bin/porchlight-watch
 settings=/etc/porchlight-watch.conf
-memory=/tmp/porchlight-watch
+memory=/var/run/porchlight-watch # only root can write there, and it is no flash memory
+typing=/dev/tty                  # the script comes through a pipe, so the token is typed here
 name=$(uname -n | tr -dc 'A-Za-z0-9._-' | cut -c 1-64)
 
 fetch() { if command -v curl >/dev/null; then curl -fsS -m 10 "$1" >/dev/null 2>&1; else wget -q -T 10 -O /dev/null "$1" 2>/dev/null; fi; }
@@ -14,7 +15,9 @@ fetch() { if command -v curl >/dev/null; then curl -fsS -m 10 "$1" >/dev/null 2>
 say() {
   text="<b>$1</b>%0A$2"
   if command -v curl >/dev/null; then
-    curl -fsS -m 15 -o /dev/null -d "chat_id=$chat&parse_mode=HTML&text=$text" "https://api.telegram.org/bot$token/sendMessage" 2>/dev/null
+    # The address has the token in it. This way it is not in the list of running programs.
+    printf 'url = "https://api.telegram.org/bot%s/sendMessage"\n' "$token" |
+      curl -fsS -m 15 -o /dev/null -d "chat_id=$chat&parse_mode=HTML&text=$text" -K - 2>/dev/null
   else
     wget -q -T 15 -O /dev/null --post-data "chat_id=$chat&parse_mode=HTML&text=$text" "https://api.telegram.org/bot$token/sendMessage" 2>/dev/null
   fi
@@ -39,7 +42,10 @@ look() {
   . "$settings"
   bad=0
   told=no
-  [ -f "$memory" ] && . "$memory"
+  # Only a number and a word are taken from it. It is never run.
+  [ -f "$memory" ] && read -r bad told <"$memory"
+  case "$bad" in '' | *[!0-9]*) bad=0 ;; esac
+  [ "$told" = yes ] || told=no
   if fetch "$address/healthz?watch=$name&chat=$chat"; then
     [ "$told" = yes ] && say "Porchlight is working again" "It was off for $(long "$bad")." && told=no
     [ "$told" = no ] && bad=0
@@ -48,7 +54,7 @@ look() {
     [ "$bad" -ge 3 ] && [ "$told" = no ] &&
       say "Porchlight is off" "$name could not reach it for $(long "$bad"). You get no other messages until it is back." && told=yes
   fi
-  printf 'bad=%s\ntold=%s\n' "$bad" "$told" >"$memory"
+  echo "$bad $told" >"$memory"
 }
 
 install() {
@@ -56,6 +62,12 @@ install() {
     echo "The chat number is missing. Copy the whole command from Porchlight."; exit 1
     ;;
   esac
+  [ "$(id -u)" = 0 ] || {
+    echo "Run this as root."; exit 1
+  }
+  (: <"$typing") 2>/dev/null || {
+    echo "Run this in a terminal, because it asks for your bot token."; exit 1
+  }
   chat=$1
   old=
   [ -f "$settings" ] && old=$(. "$settings" && echo "$token")
@@ -67,12 +79,12 @@ install() {
   fi
   printf 'Token: '
   # Many routers have no stty, but their shell can hide it by itself.
-  if stty -echo 2>/dev/null; then
+  if stty -echo <"$typing" 2>/dev/null; then
     read -r token
-    stty echo
+    stty echo <"$typing"
   else
     read -rs token 2>/dev/null || read -r token
-  fi
+  fi <"$typing"
   echo
   token=${token:-$old}
   case "$token" in *[!0-9A-Za-z:_-]* | '')
@@ -82,14 +94,26 @@ install() {
   fetch "$address/healthz" || {
     echo "$name cannot reach Porchlight at $address. Nothing was changed."; exit 1
   }
+  # This script itself came through a pipe, so it gets a copy to keep.
+  if command -v curl >/dev/null; then
+    (umask 022 && curl -fsS -m 10 "$address/watch.sh" >"$here.new")
+  else
+    (umask 022 && wget -q -O "$here.new" "$address/watch.sh")
+  fi || {
+    rm -f "$here.new"
+    echo "$name cannot save the script in $here. Nothing was changed."; exit 1
+  }
+  chmod 755 "$here.new"
   say "$name now watches Porchlight" "If Porchlight stops, you get a message from here in about 3 minutes." || {
+    rm -f "$here.new"
     echo "Telegram did not accept the token, or $name has no internet. Nothing was changed."; exit 1
   }
   (
     umask 077
     printf 'token=%s\nchat=%s\n' "$token" "$chat" >"$settings"
   )
-  cat "$0" >"$here" && chmod 755 "$here"
+  mv "$here.new" "$here"
+  rm -f /tmp/porchlight-watch # older versions kept their numbers there
   {
     crontab -l 2>/dev/null | grep -v porchlight-watch
     echo "* * * * * $here"
@@ -109,7 +133,7 @@ case "$1" in
   remove)
     crontab -l 2>/dev/null | grep -v porchlight-watch | crontab -
     [ -f "$settings" ] && . "$settings" && fetch "$address/healthz?watch=$name&chat=$chat&gone=1"
-    rm -f "$here" "$settings" "$memory"
+    rm -f "$here" "$settings" "$memory" /tmp/porchlight-watch /tmp/watch.sh
     echo "Removed. $name does not check Porchlight any more."
     ;;
   *) look ;;

@@ -85,7 +85,16 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	if !tokenShape.MatchString(in.Token) {
 		return nil, bad("That is not a bot token. BotFather gives you one.")
 	}
-	bot, who, chat, err := findChat(r.Context(), in.Token)
+	a.mu.Lock()
+	code := a.pairing.code
+	if time.Now().After(a.pairing.end) {
+		code = ""
+	}
+	a.mu.Unlock()
+	if code == "" {
+		return nil, bad("The code is too old. Open this page again to get a new one.")
+	}
+	bot, who, chat, err := findChat(r.Context(), in.Token, code)
 	if err != nil {
 		return nil, bad(err.Error())
 	}
@@ -102,7 +111,7 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.secrets.Telegram = in.Token
-	a.telegram = TelegramState{}
+	a.telegram, a.pairing = TelegramState{}, pairing{}
 	if err := a.files.saveSecrets(a.secrets); err != nil {
 		return nil, err
 	}

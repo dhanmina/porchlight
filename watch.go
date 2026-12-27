@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log"
 	"slices"
 	"sync"
@@ -15,6 +16,8 @@ type App struct {
 	settings Settings
 	secrets  Secrets
 	store    *Store
+	known    bool // it was used before, so a missing password is not a new start
+	pairing  pairing
 
 	states   map[string]*State
 	problems []*Problem // open, or ended but not told yet
@@ -58,7 +61,7 @@ type sample struct {
 
 func newApp(dir string) (*App, error) {
 	files := Files{dir}
-	settings, secrets, err := files.load()
+	settings, secrets, known, err := files.load()
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +73,16 @@ func newApp(dir string) (*App, error) {
 		files: files, settings: settings, secrets: secrets, store: store,
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1),
-		ips: map[string][]string{}, names: map[string]string{},
+		ips: map[string][]string{}, names: map[string]string{}, known: known,
+	}
+	if err := a.takeNewPassword(); err != nil {
+		return nil, err
+	}
+	if secrets.Password != "" {
+		// Older versions had no spare files, so they are made here.
+		if err := errors.Join(files.saveSettings(a.settings), files.saveSecrets(a.secrets)); err != nil {
+			log.Println("could not save the spare files:", err)
+		}
 	}
 	if repaired != "" {
 		log.Println(repaired)
@@ -162,7 +174,14 @@ func (a *App) round(ctx context.Context) {
 			work()
 		})
 	}
-	if link.Address != "" {
+	if link.Address != "" && secret == "" {
+		// The key is never in a settings file, so it has to be typed again.
+		for _, t := range things {
+			if t.Kind == KindProxmox {
+				results[t.ID] = Result{Unknown: true, Why: "Connect Proxmox again to see its numbers."}
+			}
+		}
+	} else if link.Address != "" {
 		run(func() {
 			guests, _, err := askProxmox(ctx, link, secret)
 			lock.Lock()
@@ -198,6 +217,10 @@ func (a *App) round(ctx context.Context) {
 	a.addReports(results, now)
 	a.judge(results, now)
 	a.checked = now
+	a.judgeSpace(now)
+	if err := a.takeNewPassword(); err != nil {
+		log.Println("could not take the new password:", err)
+	}
 	nudge(a.tell)
 	a.store.often = int64(a.settings.Often)
 	if err := a.store.add(now, results); err != nil {

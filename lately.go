@@ -25,7 +25,7 @@ func (a *App) lately(now time.Time) ([]Event, error) {
 	out := []Event{}
 	for _, p := range past {
 		t, ok := a.settings.thing(p.Thing)
-		if p.End < since || p.Removed || p.Paused || p.Allowed || p.Start < t.Cleared || (!ok && p.Kind != isBlind && p.Kind != isBackup) {
+		if p.End < since || p.Removed || p.Paused || p.Allowed || p.Start < t.Cleared || (!ok && p.Kind != isBlind && p.Kind != isSpace && p.Kind != isBackup) {
 			continue
 		}
 		e := Event{T: p.Start, Text: p.pastTitle(a.settings.Look)}

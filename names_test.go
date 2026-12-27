@@ -98,6 +98,7 @@ func TestNames(t *testing.T) {
 func TestSaveBotSendsNothing(t *testing.T) {
 	asked := []string{}
 	refuse := false
+	code := "none yet"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		method := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 		asked = append(asked, method)
@@ -106,7 +107,10 @@ func TestSaveBotSendsNothing(t *testing.T) {
 			json.NewEncoder(w).Encode(map[string]any{"ok": false, "description": "Forbidden: bot was blocked by the user"})
 			return
 		}
-		result := map[string]any{"getMe": map[string]string{"username": "b"}, "getUpdates": []any{map[string]any{"message": map[string]any{"chat": map[string]any{"id": 9}}}}}[method]
+		result := map[string]any{"getMe": map[string]string{"username": "b"}, "getUpdates": []any{
+			map[string]any{"message": map[string]any{"text": "code " + code, "chat": map[string]any{"id": 9}}},
+			map[string]any{"message": map[string]any{"text": "hi", "chat": map[string]any{"id": 666}}}, // a stranger, later
+		}}[method]
 		if result == nil {
 			result = true
 		}
@@ -118,6 +122,8 @@ func TestSaveBotSendsNothing(t *testing.T) {
 	b := openBrowser(t, h.app)
 	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
 	token := map[string]string{"token": "123:abcdefghijklmnopqrstuvwxyz"}
+	b.call("POST", "/api/telegram", token, 400) // no code was asked for
+	code = strings.Split(b.call("POST", "/api/telegram/code", nil, 200), `"`)[3]
 	refuse = true
 	if out := b.call("POST", "/api/telegram", token, 400); !strings.Contains(out, "cannot write to you") || h.app.settings.Telegram.Chat != 7 {
 		t.Fatal(out)

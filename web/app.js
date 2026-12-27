@@ -176,6 +176,6 @@ async function start() {
     if (app.state) show();
     return;
   }
-  root.replaceChildren(loginPage(hello.new, start));
+  root.replaceChildren(loginPage(hello, start));
 }
 start();

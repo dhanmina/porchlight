@@ -8,3 +8,13 @@ services:
       - 8060:8060
     volumes:
       - ./data:/data
+    # Porchlight writes only in /data, and needs only the right to ping. DAC_OVERRIDE is
+    # for a data folder that belongs to another user.
+    read_only: true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_RAW
+      - DAC_OVERRIDE
+    security_opt:
+      - no-new-privileges:true

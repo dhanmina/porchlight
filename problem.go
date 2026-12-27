@@ -15,6 +15,7 @@ const blindID = "porchlight"
 const (
 	isDown   = "down"
 	isBlind  = "blind"
+	isSpace  = "space" // the disk of Porchlight itself
 	isDisk   = "disk"
 	isMemory = "memory"
 	isHeat   = "heat"
@@ -150,7 +151,7 @@ func (a *App) judgeDown(now time.Time) {
 		a.openProblem(p)
 	}
 	for _, p := range a.problems {
-		if _, ok := a.settings.thing(p.Thing); !ok && p.End == 0 && p.Kind != isBlind && p.Kind != isGraph && p.Kind != isBackup {
+		if _, ok := a.settings.thing(p.Thing); !ok && p.End == 0 && p.Kind != isBlind && p.Kind != isSpace && p.Kind != isGraph && p.Kind != isBackup {
 			p.Removed = true
 			a.endProblem(p, now)
 		}

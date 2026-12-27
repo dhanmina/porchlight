@@ -27,6 +27,8 @@ func (p *Problem) title(look Look) string {
 			return p.Name + is + "back"
 		case p.Kind == isBackup:
 			return "The backups are fine again"
+		case p.Kind == isSpace:
+			return "The disk of Porchlight has space again"
 		case p.Kind == isBlind:
 			return "Porchlight can see your network again"
 		case p.Kind == isSlow:
@@ -48,6 +50,8 @@ func (p *Problem) title(look Look) string {
 		return p.Name + is + "down"
 	case isBlind:
 		return "Porchlight cannot reach your network"
+	case isSpace:
+		return "The disk of Porchlight is almost full"
 	case isDisk:
 		return p.Name + is + "almost full (" + value + ")"
 	case isMemory:
@@ -112,6 +116,9 @@ func (p *Problem) lines(s Settings) []string {
 			what = "them"
 		}
 		out = append(out, "The server does not see "+what+" any more. Check the cables and the health.")
+	}
+	if p.Kind == isSpace && p.End == 0 {
+		out = append(out, "Without space it cannot remember anything new. Delete something there, or keep a shorter history.")
 	}
 	if p.Kind == isSlow && p.End == 0 {
 		out = append(out, fmt.Sprintf("It answers in %s, normally %s.", msWords(p.Value), msWords(p.Limit)))

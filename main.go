@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -20,6 +21,7 @@ var version = "dev"
 
 func main() {
 	log.SetFlags(log.LstdFlags)
+	syscall.Umask(0o077) // only the owner reads the files
 	dir := flag.String("data", env("PORCHLIGHT_DATA", "data"), "folder for the settings and the history")
 	listen := flag.String("listen", env("PORCHLIGHT_LISTEN", ":8060"), "address and port of the page")
 	flag.Parse()
@@ -64,45 +66,50 @@ func serve(dir, listen string) error {
 	go app.messenger(ctx)
 	go app.study(ctx)
 
-	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	go func() {
 		<-ctx.Done()
 		wait, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		server.Shutdown(wait)
 	}()
+	door, err := net.Listen("tcp", listen)
+	if err != nil {
+		return err
+	}
 	log.Println("Porchlight", version, "is on", listen)
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+	if err := server.Serve(&fairListener{Listener: door, open: map[string]int{}}); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	app.mu.Lock()
 	defer app.mu.Unlock()
+	if err := app.takeNewPassword(); err != nil {
+		log.Println("could not take the new password:", err)
+	}
 	if len(app.secrets.Watchers) > 0 {
 		app.files.saveSecrets(app.secrets)
 	}
 	return app.store.close()
 }
 
-// newPassword is for someone who forgot the password. It signs out every device.
+// newPassword is for someone who forgot the password. It works while Porchlight runs.
 func newPassword(files Files) error {
-	_, secrets, err := files.load()
-	if err != nil {
-		return err
-	}
-	fmt.Print("New password: ")
+	fmt.Print("New password (you will not see it): ")
+	back := hideTyping(os.Stdin)
 	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
-	if err != nil {
-		return err
+	back()
+	fmt.Println()
+	if err != nil && line == "" {
+		return errors.New("Nothing was typed. With Docker, the command needs -it.")
 	}
 	hash, err := hashPassword(trimLine(line))
 	if err != nil {
 		return err
 	}
-	secrets.Password, secrets.Sessions = hash, map[string]int64{}
-	if err := files.saveSecrets(secrets); err != nil {
+	if err := writeFile(files.newPasswordFile(), []byte(hash+"\n")); err != nil {
 		return err
 	}
-	fmt.Println("Done. Restart Porchlight to use it.")
+	fmt.Println("Done. Sign in with the new password. Every device was signed out.")
 	return nil
 }
 

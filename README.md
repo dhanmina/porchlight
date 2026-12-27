@@ -33,9 +33,9 @@ cd porchlight
 docker compose up -d --build
 ```
 
-Open `http://your-server:8060` and choose a password. Do it right away, because the first person to open it chooses.
+Open `http://your-server:8060` and choose a password. Do it right away, because the first person to open it chooses. After an hour without a password, the page is closed, and only a command on the server can set one.
 
-Keep it inside your home network or behind a VPN. For the outside, put it behind something that adds https.
+Keep it inside your home network or behind a VPN. For the outside, put it behind something that adds https. With http, someone on the same network can read your password while you sign in.
 
 ## Connect things
 
@@ -48,14 +48,15 @@ Everything is on the page, with the commands to copy:
 
 ## Your data
 
-Everything is in the `data` folder: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Telegram token and the Proxmox key. Keep that last one private.
+Everything is in the `data` folder: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Telegram token and the Proxmox key. Only root can open them. The token and the key are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a backup of that folder.
 
 Forgot the password?
 
 ```
 docker exec -it porchlight /porchlight password
-docker restart porchlight
 ```
+
+It works while Porchlight runs, and signs out every device.
 
 ## Work on it
 
@@ -67,7 +68,7 @@ sh build.sh
 ./porchlight
 ```
 
-`watch.go` decides what is down, `problem.go` decides what is one problem, `message.go` says it in words, and `telegram.go` keeps the messages right. `store.go` writes the history and `history.go` reads it.
+`watch.go` decides what is down, `problem.go` decides what is one problem, `message.go` says it in words, and `telegram.go` keeps the messages right. `safety.go` has the locks: passwords, tries and connections. `store.go` writes the history and `history.go` reads it.
 
 ## License
 

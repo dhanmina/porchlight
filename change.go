@@ -300,6 +300,14 @@ func (a *App) loadSettings(w http.ResponseWriter, r *http.Request) (any, error) 
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	// A file from someone else must not decide where a saved key or a message goes.
+	next.Proxmox.Print = ""
+	if a.secrets.Proxmox != "" {
+		next.Proxmox = a.settings.Proxmox
+	}
+	if a.secrets.Telegram != "" {
+		next.Telegram = a.settings.Telegram
+	}
 	if err := a.change(func(s *Settings) error { *s = next; return nil }); err != nil {
 		return nil, err
 	}
@@ -324,6 +332,7 @@ func (a *App) fullCopy(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	defer file.Close()
+	http.NewResponseController(w).SetWriteDeadline(time.Time{}) // a big history takes longer
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Disposition", `attachment; filename="porchlight-copy.zip"`)
 	z := zip.NewWriter(w)

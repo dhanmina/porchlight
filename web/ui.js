@@ -244,18 +244,13 @@ const copyButton = (text) => {
   return button;
 };
 
-// A command to run somewhere, with its Copy button above it.
+// A command to run somewhere, with its Copy button beside it.
 export function command(text) {
   return h(
     'div',
-    { class: 'command' },
-    h(
-      'div',
-      { class: 'command-top' },
-      h('span'),
-      copyButton(() => text),
-    ),
+    { class: 'command short' },
     h('pre', {}, text),
+    copyButton(() => text),
   );
 }
 

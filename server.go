@@ -37,6 +37,11 @@ func (p problemFor) Error() string { return p.text }
 
 func bad(text string) error { return problemFor{400, text} }
 
+var (
+	errTries = problemFor{429, "Too many tries. Wait a minute."}
+	errTaken = problemFor{403, "A password cannot be chosen here."}
+)
+
 var errGone = problemFor{404, "This is not in Porchlight any more."}
 
 type handler func(w http.ResponseWriter, r *http.Request) (any, error)
@@ -56,7 +61,13 @@ func (a *App) routes() http.Handler {
 				if errors.As(err, &known) {
 					code = known.code
 				} else {
+					// The words of the system can tell where files are, so they stay in the log.
 					log.Println(r.Method, r.URL.Path+":", err)
+					if isFull(err) {
+						code, err = 507, errors.New("The disk of Porchlight is full, so this was not saved.")
+					} else {
+						err = errors.New("That did not work. The log of Porchlight says why.")
+					}
 				}
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(code)
@@ -82,31 +93,46 @@ func (a *App) routes() http.Handler {
 
 	open("GET /api/hello", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		a.mu.Lock()
-		isNew := a.secrets.Password == ""
+		isNew, closed := a.secrets.Password == "", a.doorClosed(time.Now())
 		theme := a.settings.Look.Theme
 		a.mu.Unlock()
-		return map[string]any{"new": isNew, "signedIn": a.signedIn(r), "theme": theme}, nil
+		return map[string]any{"new": isNew, "closed": closed, "signedIn": a.signedIn(r), "theme": theme}, nil
 	})
 	open("POST /api/start", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		var in struct{ Password, Zone string }
 		if err := read(r, &in); err != nil {
 			return nil, err
 		}
+		a.mu.Lock()
+		taken, closed := a.secrets.Password != "", a.doorClosed(time.Now())
+		a.mu.Unlock()
+		if taken || closed != "" {
+			return nil, errTaken
+		}
+		if !wrong.allow(r.RemoteAddr, time.Now()) {
+			return nil, errTries
+		}
+		free, ok := hashSlot()
+		if !ok {
+			return nil, errTries
+		}
 		hash, err := hashPassword(in.Password)
+		free()
 		if err != nil {
 			return nil, bad(err.Error())
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		if a.secrets.Password != "" {
-			return nil, problemFor{403, "Porchlight already has a password."}
+			return nil, errTaken
 		}
 		a.secrets.Password = hash
 		if _, err := time.LoadLocation(in.Zone); err == nil && in.Zone != "" {
 			a.settings.Zone = in.Zone
-			if err := a.files.saveSettings(a.settings); err != nil {
-				return nil, err
-			}
+		}
+		// The file also shows later that this Porchlight belongs to someone.
+		if err := a.files.saveSettings(a.settings); err != nil {
+			return nil, err
 		}
 		return done, a.signIn(w, r)
 	})
@@ -115,16 +141,26 @@ func (a *App) routes() http.Handler {
 		if err := read(r, &in); err != nil {
 			return nil, err
 		}
-		if wrong.tooMany() {
-			return nil, problemFor{429, "Too many tries. Wait a minute."}
+		if !wrong.allow(r.RemoteAddr, time.Now()) {
+			return nil, errTries
 		}
 		a.mu.Lock()
+		err := a.takeNewPassword()
 		hash := a.secrets.Password
 		a.mu.Unlock()
-		if !rightPassword(in.Password, hash) {
-			wrong.add()
+		if err != nil {
+			return nil, err
+		}
+		free, ok := hashSlot()
+		if !ok {
+			return nil, errTries
+		}
+		right := rightPassword(in.Password, hash)
+		free()
+		if !right {
 			return nil, problemFor{401, "That is not the password."}
 		}
+		wrong.forget(r.RemoteAddr)
 		a.mu.Lock()
 		defer a.mu.Unlock()
 		return done, a.signIn(w, r)
@@ -142,16 +178,21 @@ func (a *App) routes() http.Handler {
 		if err := read(r, &in); err != nil {
 			return nil, err
 		}
-		if wrong.tooMany() {
-			return nil, problemFor{429, "Too many tries. Wait a minute."}
+		if !wrong.allow(r.RemoteAddr, time.Now()) {
+			return nil, errTries
 		}
 		a.mu.Lock()
 		old := a.secrets.Password
 		a.mu.Unlock()
+		free, ok := hashSlot()
+		if !ok {
+			return nil, errTries
+		}
+		defer free()
 		if !rightPassword(in.Old, old) {
-			wrong.add()
 			return nil, bad("The old password is not right.")
 		}
+		wrong.forget(r.RemoteAddr)
 		hash, err := hashPassword(in.New)
 		if err != nil {
 			return nil, bad(err.Error())
@@ -215,6 +256,7 @@ func (a *App) routes() http.Handler {
 		})
 	})
 	private("POST /api/telegram", a.connectTelegram)
+	private("POST /api/telegram/code", a.telegramCode)
 	private("POST /api/telegram/test", func(w http.ResponseWriter, r *http.Request) (any, error) {
 		a.mu.Lock()
 		token, chat := a.secrets.Telegram, a.settings.Telegram.Chat
@@ -268,6 +310,9 @@ func (a *App) routes() http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
 		mux.ServeHTTP(w, r)
 	}))
 }
@@ -281,7 +326,6 @@ func read(r *http.Request, into any) error {
 	return nil
 }
 
-// webPages gives the files of the page. Every address without a file is the page itself.
 // sendJSON packs what is big, because a page asks for it every few seconds.
 func sendJSON(w http.ResponseWriter, r *http.Request, data any) {
 	text, err := json.Marshal(data)
@@ -306,6 +350,7 @@ var packers = sync.Pool{New: func() any {
 	return zip
 }}
 
+// webPages gives the files of the page. Every address without a file is the page itself.
 func webPages() http.HandlerFunc {
 	files, _ := fs.Sub(webFiles, "web")
 	pages := map[string][]byte{} // text files, ready and packed

@@ -76,7 +76,9 @@ drives() {
 
 post() {
   if command -v curl >/dev/null; then
-    curl -fsS -m 10 -H "Authorization: Bearer $key" -H "Content-Type: application/json" -d "$1" "$address/api/report" >/dev/null
+    # The key goes in this way so it is not in the list of running programs.
+    printf 'header = "Authorization: Bearer %s"\n' "$key" |
+      curl -fsS -m 10 -K - -H "Content-Type: application/json" -d "$1" "$address/api/report" >/dev/null
   else
     wget -q -T 10 -O /dev/null --header "Authorization: Bearer $key" --header "Content-Type: application/json" --post-data "$1" "$address/api/report"
   fi
@@ -102,7 +104,7 @@ install() {
   }
   mkdir -p "$(dirname "$here")"
   if command -v curl >/dev/null; then
-    curl -fsS "$address/script/$key" >"$here.new" || exit 1
+    printf 'url = "%s/script/%s"\n' "$address" "$key" | curl -fsS -K - >"$here.new" || exit 1
   else
     wget -q -O "$here.new" "$address/script/$key" || exit 1
   fi

@@ -8,9 +8,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -68,7 +68,10 @@ func (a *App) signIn(w http.ResponseWriter, r *http.Request) error {
 	}
 	value := newID(32)
 	a.secrets.Sessions[cookieHash(value)] = now.AddDate(0, 0, cookieDays).Unix()
-	if err := a.files.saveSecrets(a.secrets); err != nil {
+	// With a full disk the owner must still get in. The sign-in is then only in memory.
+	if err := a.files.saveSecrets(a.secrets); isFull(err) {
+		log.Println("could not save the sign-in:", err)
+	} else if err != nil {
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{
@@ -86,25 +89,4 @@ func (a *App) signedIn(r *http.Request) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return a.secrets.Sessions[cookieHash(c.Value)] > time.Now().Unix()
-}
-
-// guesses slows down anyone who tries many passwords.
-type guesses struct {
-	mu    sync.Mutex
-	wrong []time.Time
-}
-
-func (g *guesses) tooMany() bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	for len(g.wrong) > 0 && time.Since(g.wrong[0]) > time.Minute {
-		g.wrong = g.wrong[1:]
-	}
-	return len(g.wrong) >= 8
-}
-
-func (g *guesses) add() {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	g.wrong = append(g.wrong, time.Now())
 }

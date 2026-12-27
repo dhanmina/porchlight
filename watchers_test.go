@@ -29,7 +29,7 @@ func TestWhoWatchesPorchlight(t *testing.T) {
 	if n := names(); len(n) != 2 || n[0] != "OpenWrt" {
 		t.Fatal("want OpenWrt and nas, got", n)
 	}
-	_, saved, err := h.app.files.load()
+	_, saved, _, err := h.app.files.load()
 	if err != nil || saved.Watchers["OpenWrt"] == 0 {
 		t.Fatal("a restart would forget who watches:", err)
 	}

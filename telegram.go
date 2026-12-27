@@ -4,13 +4,17 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
 	"log"
+	"math/big"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -218,14 +222,37 @@ func (a *App) remindDue(p *Problem, now time.Time) bool {
 	return a.settings.Alerts.Remind > 60 && now.Unix()-p.Reminded >= every
 }
 
-// findChat gets the chat from the last message the owner sent to the bot.
-func findChat(ctx context.Context, token string) (bot, who string, chat int64, err error) {
+// pairing is the code that shows which chat is the owner's. Anyone can write to a bot.
+type pairing struct {
+	code string
+	end  time.Time
+}
+
+// telegramCode gives the code to send to the bot. It stays the same for an hour.
+func (a *App) telegramCode(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	now := time.Now()
+	if now.After(a.pairing.end) {
+		n, err := rand.Int(rand.Reader, big.NewInt(900_000))
+		if err != nil {
+			return nil, err
+		}
+		a.pairing.code = strconv.FormatInt(n.Int64()+100_000, 10)
+	}
+	a.pairing.end = now.Add(time.Hour)
+	return map[string]string{"code": a.pairing.code}, nil
+}
+
+// findChat looks for the chat where someone sent the code to the bot.
+func findChat(ctx context.Context, token, code string) (bot, who string, chat int64, err error) {
 	var me struct{ Username string }
 	if err := telegram(ctx, token, "getMe", struct{}{}, &me); err != nil {
 		return "", "", 0, err
 	}
 	var updates []struct {
 		Message *struct {
+			Text string
 			Chat struct {
 				ID        int64
 				Title     string
@@ -233,16 +260,16 @@ func findChat(ctx context.Context, token string) (bot, who string, chat int64, e
 			}
 		}
 	}
-	if err := telegram(ctx, token, "getUpdates", map[string]any{"limit": 100, "allowed_updates": []string{"message"}}, &updates); err != nil {
+	if err := telegram(ctx, token, "getUpdates", map[string]any{"offset": -100, "limit": 100, "allowed_updates": []string{"message"}}, &updates); err != nil {
 		return me.Username, "", 0, err
 	}
 	for _, u := range updates {
-		if u.Message != nil {
+		if u.Message != nil && code != "" && strings.Contains(strings.ReplaceAll(u.Message.Text, " ", ""), code) {
 			chat, who = u.Message.Chat.ID, cmp.Or(u.Message.Chat.Title, u.Message.Chat.FirstName)
 		}
 	}
 	if chat == 0 {
-		return me.Username, "", 0, fmt.Errorf("Open Telegram, send any message to @%s, then try again.", me.Username)
+		return me.Username, "", 0, fmt.Errorf("Send the code %s to @%s in Telegram, then try again.", code, me.Username)
 	}
 	return me.Username, who, chat, nil
 }

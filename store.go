@@ -67,6 +67,11 @@ func tryStore(dir, path string) (*Store, error) {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
+	defer func() {
+		for _, end := range []string{"", "-wal", "-shm"} {
+			os.Chmod(path+end, 0o600) // older versions let every user of the server read it
+		}
+	}()
 	var state string
 	if err := db.QueryRow("PRAGMA quick_check").Scan(&state); err != nil || state != "ok" {
 		db.Close()
@@ -110,17 +115,29 @@ func (s *Store) add(now time.Time, results map[string]Result) error {
 		}
 	}
 	if len(s.new) > 0 && now.Unix()-s.new[0].t > 2*stepFive {
-		return s.write()
+		err := s.write()
+		if err != nil {
+			s.new = s.new[max(0, len(s.new)-maxWaiting):]
+		}
+		return err
 	}
 	return nil
 }
 
 // flush writes the waiting rows to the disk. Everything that reads the history calls it first.
+// A full disk must not hide what is already there, so then the rows only wait longer.
 func (s *Store) flush() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.write()
+	err := s.write()
+	if isFull(err) {
+		s.new = s.new[max(0, len(s.new)-maxWaiting):]
+		return nil
+	}
+	return err
 }
+
+const maxWaiting = 50_000
 
 func (s *Store) write() error {
 	if len(s.new) == 0 {
@@ -149,7 +166,9 @@ func (s *Store) write() error {
 }
 
 func (s *Store) close() error {
-	return errors.Join(s.flush(), s.db.Close())
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return errors.Join(s.write(), s.db.Close())
 }
 
 // squeeze turns finished blocks of small steps into one bigger step, then removes what is too old.

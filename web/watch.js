@@ -14,10 +14,7 @@ export function watchRows(app) {
     if (!chat) return h('p', { class: 'small warn strong' }, 'Connect Telegram first.');
     return [
       h('p', { class: 'small soft' }, text),
-      getCommand(
-        (get) => `${get} ${location.origin}/watch.sh > /tmp/watch.sh && sh /tmp/watch.sh install ${chat}`,
-        'wget',
-      ),
+      getCommand((get) => `${get} ${location.origin}/watch.sh | sh -s install ${chat}`, 'wget'),
     ];
   };
   const remove = (w) => () => [

@@ -51,7 +51,7 @@ func TestNothingIsOpenWithoutThePassword(t *testing.T) {
 	b := openBrowser(t, h.app)
 	for _, path := range []string{"GET /api/state", "GET /api/things/media", "GET /api/history", "POST /api/things", "PATCH /api/things/media", "DELETE /api/things/media", "POST /api/things/media/script",
 		"POST /api/order", "POST /api/pause", "POST /api/things/media/clear", "DELETE /api/things/media/drives/x", "POST /api/problems/1/know", "PATCH /api/settings", "GET /api/settings/file", "POST /api/settings/file", "GET /api/copy", "POST /api/try", "POST /api/look",
-		"POST /api/proxmox", "GET /api/proxmox", "DELETE /api/proxmox", "POST /api/telegram", "POST /api/telegram/test", "DELETE /api/telegram", "DELETE /api/watchers/x", "POST /api/logout", "POST /api/password"} {
+		"POST /api/proxmox", "GET /api/proxmox", "DELETE /api/proxmox", "POST /api/telegram", "POST /api/telegram/code", "POST /api/telegram/test", "DELETE /api/telegram", "DELETE /api/watchers/x", "POST /api/logout", "POST /api/password"} {
 		method, path, _ := strings.Cut(path, " ")
 		b.call(method, path, nil, 401)
 	}
@@ -126,7 +126,7 @@ func TestFirstDay(t *testing.T) {
 	b.call("GET", "/api/state", nil, 200)
 	b.call("POST", "/api/logout", nil, 200)
 	b.call("GET", "/api/state", nil, 401)
-	for range 7 {
+	for range maxTries {
 		b.call("POST", "/api/login", map[string]string{"password": "guess"}, 401)
 	}
 	b.call("POST", "/api/login", map[string]string{"password": "another one"}, 429)
