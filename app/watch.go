@@ -3,7 +3,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"log"
 	"slices"
 	"sync"
@@ -85,12 +84,6 @@ func newApp(dir string) (*App, error) {
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
-	}
-	if secrets.Password != "" {
-		// Older versions had no spare files, so they are made here.
-		if err := errors.Join(files.SaveSettings(a.settings), files.SaveSecrets(a.secrets)); err != nil {
-			log.Println("could not save the spare files:", err)
-		}
 	}
 	if repaired != "" {
 		log.Println(repaired)

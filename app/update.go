@@ -67,7 +67,7 @@ func (a *App) ready() bool {
 func (a *App) updateView() map[string]any {
 	helper, busy := a.helperState(time.Now())
 	return map[string]any{
-		"helper": helper, "helperName": a.secrets.HelperName, "busy": busy, "step": a.updateStep(), "since": a.updateSince(), "notice": a.updateNotice(time.Now()), "last": a.secrets.LastUpdate,
+		"helper": helper, "busy": busy, "step": a.updateStep(), "since": a.updateSince(), "notice": a.updateNotice(time.Now()), "last": a.secrets.LastUpdate,
 		"ready": a.ready(), "version": a.update.Version, "news": a.update.News, "checked": a.update.Checked, "error": a.update.Error,
 		"can": check.IsNewer(Version, "v0"),
 	}

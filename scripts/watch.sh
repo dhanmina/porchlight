@@ -53,7 +53,6 @@ long() {
 # Looks once. Three bad looks in a row is a message, and so is coming back.
 # A message that could not be sent is tried again at the next look.
 look() {
-  way='' key='' server='' access='' # older versions did not save these
   . "$settings"
   bad=0
   told=no
@@ -172,7 +171,6 @@ install() {
     printf 'way=%s\ntoken=%s\nchat=%s\nkey=%s\nserver=%s\naccess=%s\n' "$way" "$token" "$chat" "$key" "$server" "$access" >"$settings"
   )
   mv "$here.new" "$here"
-  rm -f /tmp/porchlight-watch # older versions kept their numbers there
   {
     crontab -l 2>/dev/null | grep -v porchlight-watch
     echo "* * * * * $here"

@@ -11,7 +11,7 @@ import (
 // because they share one case and one fan.
 func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 	for _, kind := range []string{model.IsDisk, model.IsHeat, model.IsGone} {
-		p := a.driveProblem(t, st, kind)
+		p := a.problem(t.ID, kind, model.AllDrives)
 		var ids, names, lines []string
 		var worst, limit float64
 		start := now
@@ -82,20 +82,6 @@ func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 			a.save(p)
 		}
 	}
-}
-
-// driveProblem finds the open problem of this kind. Before v1.5 every drive had its own.
-func (a *App) driveProblem(t model.Thing, st *State, kind string) *model.Problem {
-	if p := a.problem(t.ID, kind, model.AllDrives); p != nil {
-		return p
-	}
-	for _, d := range st.Drives {
-		if p := a.problem(t.ID, kind, d.ID); p != nil {
-			p.Graph, p.Drives = model.AllDrives, []string{d.ID}
-			return p
-		}
-	}
-	return nil
 }
 
 // rememberDrives adds the drives we saw before and that are missing now.

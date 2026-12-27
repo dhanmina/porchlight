@@ -149,7 +149,7 @@ func (a *App) sendWay(ctx context.Context, name string, problems []*model.Proble
 			a.mu.Unlock()
 			return
 		}
-		words, old := p.Words(a.settings), p.SentBy(name)
+		words, old := p.Words(a.settings), p.Messages[name]
 		text := words.HTML() // only to see if it changed
 		ended := p.End != 0
 		silent := a.settings.IsSilent(p.Thing, now)
@@ -428,7 +428,7 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 	}
 	// A new place must not get changes of messages that went to the old one.
 	for _, p := range a.problems {
-		if p.SentBy(name).ID != "" {
+		if p.Messages[name].ID != "" {
 			p.SetSent(name, model.Sent{})
 			a.save(p)
 		}

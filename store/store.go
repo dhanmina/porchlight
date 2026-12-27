@@ -73,7 +73,7 @@ func tryStore(dir, path string) (*Store, error) {
 	db.SetMaxOpenConns(1)
 	defer func() {
 		for _, end := range []string{"", "-wal", "-shm"} {
-			os.Chmod(path+end, 0o600) // older versions let every user of the server read it
+			os.Chmod(path+end, 0o600)
 		}
 	}()
 	var state string

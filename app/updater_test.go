@@ -15,7 +15,7 @@ import (
 // helper talks like the one in swap/helper.go.
 func helper(t *testing.T, b *browser, key, say string) (int, string) {
 	t.Helper()
-	req, _ := http.NewRequest("POST", b.base+"/updater?name=box", strings.NewReader(url.Values{"say": {say}}.Encode()))
+	req, _ := http.NewRequest("POST", b.base+"/updater", strings.NewReader(url.Values{"say": {say}}.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Authorization", "Bearer "+key)
 	res, err := http.DefaultClient.Do(req)
@@ -115,10 +115,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	if busy != nil || !last.OK {
 		t.Fatalf("busy %v, last %+v", busy, last)
 	}
-	helper(t, b, key, "bye")
-	if code, _ := helper(t, b, key, "hello"); code != 401 {
-		t.Fatal("the key still works after bye:", code)
-	}
+	close(h.app.closing) // its question is still open
 }
 
 func TestUpdateAtNight(t *testing.T) {

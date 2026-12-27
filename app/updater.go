@@ -126,15 +126,9 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	}
 	known := a.secrets.Helper
 	a.secrets.Helper = now.Unix()
-	if name := r.URL.Query().Get("name"); watcherName.MatchString(name) {
-		a.secrets.HelperName = name
-	}
 	var tell func()
 	word, rest, _ := strings.Cut(said, " ")
 	switch word {
-	case "bye":
-		a.secrets.Helper, a.secrets.UpdateKey, a.secrets.HelperName = 0, model.NewID(16), ""
-		nudge(a.order) // its last question may still be open
 	case "step":
 		if job := a.secrets.Updating; job != nil && (rest == "download" || rest == "copy") {
 			job.Step = rest
@@ -166,12 +160,8 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	end := time.After(helperWaits)
 	for {
 		a.mu.Lock()
-		job, gone := a.secrets.Updating, a.secrets.UpdateKey != key
+		job := a.secrets.Updating
 		a.mu.Unlock()
-		if gone {
-			io.WriteString(w, "wait\n")
-			return
-		}
 		if job != nil && job.From == Version {
 			fmt.Fprintf(w, "update %s\n", job.Version)
 			return

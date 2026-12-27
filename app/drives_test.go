@@ -115,8 +115,6 @@ func TestManyHotDrives(t *testing.T) {
 		}
 		h.app.sendAll(t.Context(), h.now)
 	}
-	// Before v1.5 every drive had its own problem.
-	h.app.openProblem(&model.Problem{Thing: "pve", Name: "pve: Disk one", Kind: model.IsHeat, Graph: "1", Start: h.now.Unix(), Value: 58, Limit: 55})
 	run(58, 40)
 	h.want(1, "pve: Disk one is hot (58 °C)")
 	run(59, 61)

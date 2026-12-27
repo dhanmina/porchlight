@@ -170,10 +170,9 @@ type Secrets struct {
 	Watchers map[string]int64  `json:"watchers,omitempty"` // devices that watch Porchlight, and when they last did
 	WatchKey string            `json:"watchKey,omitempty"` // shows that a device got its command from here
 
-	UpdateKey  string        `json:"updateKey,omitempty"`  // of the helper that updates Porchlight
-	Helper     int64         `json:"helper,omitempty"`     // when it last asked
-	HelperName string        `json:"helperName,omitempty"` // the server it is on
-	Updating   *Updating     `json:"updating,omitempty"`   // what it does now
+	UpdateKey  string        `json:"updateKey,omitempty"` // of the helper that updates Porchlight
+	Helper     int64         `json:"helper,omitempty"`    // when it last asked
+	Updating   *Updating     `json:"updating,omitempty"`  // what it does now
 	LastUpdate *UpdateResult `json:"lastUpdate,omitempty"`
 	UpdateNote *UpdateNote   `json:"updateNote,omitempty"`
 
