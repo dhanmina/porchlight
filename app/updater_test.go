@@ -235,3 +235,14 @@ func TestUpdatedMessage(t *testing.T) {
 		t.Fatal("a message to someone who just pressed the button")
 	}
 }
+
+func TestTheVersionThatRunsCounts(t *testing.T) {
+	was := Version
+	defer func() { Version = was }()
+	Version = "v1.12"
+	a := newHouse(t).app
+	a.secrets.Updating = &model.Updating{Version: "v1.12", From: "v1.11"}
+	if a.endUpdate("v1.12", false, "Docker did not say anything.", time.Now()) != nil || !a.secrets.LastUpdate.OK {
+		t.Fatal("v1.12 runs, so the update worked:", a.secrets.LastUpdate)
+	}
+}

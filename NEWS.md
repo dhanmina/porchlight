@@ -2,6 +2,9 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.12.1
+- Updates go through the first time: Sometimes the page said that an update did not work, although it did.
+
 ## v1.12
 - Hear about it when a Docker container stops: Or when it restarts again and again. Choose which ones to watch in Add, Docker containers.
 - Never lose a website because nobody renewed its name: You get a message 21 days before a domain ends, then 7, then 1.

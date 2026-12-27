@@ -196,7 +196,11 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 	if job == nil || job.Version != version {
 		return nil
 	}
-	if good && Version != version {
+	// What runs now counts, whatever the helper thinks.
+	switch {
+	case Version == version:
+		good, why = true, ""
+	case good:
 		good, why = false, "Porchlight is still "+Version+"."
 	}
 	if len(why) > 300 {

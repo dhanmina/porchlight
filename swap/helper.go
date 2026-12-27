@@ -146,14 +146,18 @@ func (s *Swapper) Install(ctx context.Context, wantPort string) (string, error) 
 		if !old.State.Running {
 			return "", fmt.Errorf("Porchlight is there, but it does not run. Start it with: docker start %s", old.name())
 		}
+		// A helper would take our update for one that stopped halfway, so it sleeps until we are done.
+		wake := s.sleep(ctx, list)
 		switch answer, err := s.swapWith(ctx, me, me.Image, old.ID, old.ID); {
 		case err != nil:
+			wake()
 			return "", err
 		case answer == "done":
 			said = fmt.Sprintf("Porchlight is now %s. Your settings and history are still there.", s.Version)
 		case strings.Contains(answer, "is not newer than"):
 			said = "Porchlight is already there, and it is new enough."
 		default:
+			wake()
 			return "", errors.New(answer)
 		}
 	default:
@@ -221,16 +225,26 @@ func (s *Swapper) first(ctx context.Context, hostPort string) error {
 	return err
 }
 
+// sleep stops the helpers, and gives a way to start them again.
+func (s *Swapper) sleep(ctx context.Context, list []container) (wake func()) {
+	helpers := slices.DeleteFunc(slices.Clone(list), func(c container) bool { return !c.does("updater") || !c.State.Running })
+	for _, c := range helpers {
+		s.call(ctx, "POST", "/containers/"+c.ID+"/stop?t=3", nil, nil)
+	}
+	return func() {
+		for _, c := range helpers {
+			s.call(context.WithoutCancel(ctx), "POST", "/containers/"+c.ID+"/start", nil, nil)
+		}
+	}
+}
+
 func (s *Swapper) addHelper(ctx context.Context, me container, list []container) error {
 	for _, c := range list {
 		if !c.does("updater") {
 			continue
 		}
 		if c.label(project) != "" { // it belongs to a compose.yml
-			if c.State.Running {
-				return nil
-			}
-			return s.call(ctx, "POST", "/containers/"+c.ID+"/start", nil, nil)
+			return s.call(ctx, "POST", "/containers/"+c.ID+"/start", nil, nil) // fine too when it runs
 		}
 		if err := s.call(ctx, "DELETE", "/containers/"+c.ID+"?force=1", nil, nil); err != nil {
 			return err
@@ -347,6 +361,10 @@ func (s *Swapper) pull(ctx context.Context, version string) error {
 
 // repair goes on after a power cut in the middle of an update.
 func (s *Swapper) repair(ctx context.Context, me container) error {
+	// An update that still runs is not broken. It only needs time.
+	if c, err := s.inspect(ctx, swapName); err == nil && c.State.Running {
+		return s.call(ctx, "POST", "/containers/"+c.ID+"/wait", nil, nil)
+	}
 	list, err := s.all(ctx)
 	if err != nil {
 		return err
@@ -383,10 +401,14 @@ func (s *Swapper) Help(ctx context.Context) error {
 	return nil
 }
 
-// takeOver removes the helper of the version before, and takes its name.
+// takeOver removes the helpers of the versions before, and takes their name. There must be only
+// one, because two of them would do the same update at the same time.
 func (s *Swapper) takeOver(ctx context.Context, me *container) error {
-	name, next := strings.CutSuffix(me.name(), nextName)
-	if !next {
+	name := me.name()
+	for strings.HasSuffix(name, nextName) {
+		name = strings.TrimSuffix(name, nextName)
+	}
+	if name == me.name() {
 		return nil
 	}
 	list, err := s.all(ctx)
@@ -394,13 +416,17 @@ func (s *Swapper) takeOver(ctx context.Context, me *container) error {
 		return err
 	}
 	for _, c := range list {
-		if c.name() == name && c.does("updater") {
+		if c.ID != me.ID && c.does("updater") && c.label(project) == me.label(project) {
 			if err := s.call(ctx, "DELETE", "/containers/"+c.ID+"?force=1", nil, nil); err != nil {
 				return err
 			}
 		}
 	}
-	return s.rename(ctx, me.ID, name)
+	if err := s.rename(ctx, me.ID, name); err != nil {
+		return err
+	}
+	me.Name = "/" + name // the next helper gets its name from this one
+	return nil
 }
 
 // ears is the part that listens to Docker, when the owner wants that.
@@ -439,6 +465,9 @@ func (s *Swapper) helpOnce(ctx context.Context, me container, ears *ears) error 
 		return err
 	}
 	switch answer {
+	case "": // it is just going off
+		time.Sleep(2 * time.Second)
+		return nil
 	case "docker on":
 		ears.stop()
 		stop, ended, err := s.listen(ctx, id)
