@@ -1,5 +1,6 @@
 // A graph of your own: up to 3 lines, with its settings behind the gear at the top right.
 import { WHAT, ask, big, fromHeat, h, heatUnit, icon, isPhone, lookNow, s, say, toHeat } from './ui.js';
+import { backLink, lastView } from './nav.js';
 import { connected } from './messages.js';
 import { choice, line, saver, select, toggle } from './rows.js';
 import { draw, follow, missing, secondsAt, timeAt } from './chart.js';
@@ -115,13 +116,14 @@ export function comparePage(app, id) {
     if (!linesOf(state(), what).some((l) => l.id === of)) return fresh(what);
     return fresh(what, [...new Set([of, ...highestOf(what)])].slice(0, 2));
   };
-  let g = old ? structuredClone(old) : start();
-  let range = g.range;
+  const before = lastView();
+  let g = old ? structuredClone(old) : before.g || start();
+  let range = before.range || g.range;
   let data = null;
   let at = null; // null is now
   let only = ''; // the name you pressed
   let all = false; // an old graph with more than 3 lines
-  let open = !old;
+  let open = before.open ?? !old;
   let pickerOf = ''; // whose colors are open
   let undo = null;
   let turn = 0;
@@ -549,7 +551,7 @@ export function comparePage(app, id) {
                   onclick: async () => {
                     clearTimeout(timer);
                     timer = null;
-                    if (await save(state().settings.graphs.filter((x) => x.id !== id))) app.go('/graphs');
+                    if (await save(state().settings.graphs.filter((x) => x.id !== id))) app.back('/graphs');
                   },
                 },
                 'Remove',
@@ -625,7 +627,7 @@ export function comparePage(app, id) {
       return;
     }
     const mine = { ...g, id: crypto.getRandomValues(new Uint32Array(1))[0].toString(16) };
-    if (await save([mine, ...state().settings.graphs])) app.go('/graphs');
+    if (await save([mine, ...state().settings.graphs])) app.finished('/graphs/' + mine.id);
   }
 
   follow(chart, (next) => {
@@ -635,11 +637,13 @@ export function comparePage(app, id) {
   showSpans();
   showPanel();
   paint();
-  requestAnimationFrame(load);
+  const ready = new Promise((done) => requestAnimationFrame(() => load().then(done)));
   let checked = state().checked;
   return {
+    ready,
+    view: () => ({ g: old ? null : g, open, range }),
     title: old ? titleOf(g) : 'Compare',
-    el: h('div', {}, h('a', { class: 'back', href: '/graphs' }, icon('back', 20), 'Graphs'), body),
+    el: h('div', {}, backLink('/graphs', 'Graphs'), body),
     // A new check came, so the graph moves too.
     fresh: () => {
       if (state().checked === checked || at !== null) return;

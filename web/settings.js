@@ -13,6 +13,7 @@ import {
   heatUnit,
   isPhone,
 } from './ui.js';
+import { backLink, cameFrom } from './nav.js';
 import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
@@ -76,7 +77,7 @@ const REMIND = [
 
 export function settingsPage(app, id) {
   const el = h('div');
-  const page = { el };
+  const page = { el, name: 'Settings' };
   const card = h('div', { class: 'card' });
   const show = () => {
     const sections = sectionsOf(app.state);
@@ -114,7 +115,7 @@ export function settingsPage(app, id) {
     fill();
     page.title = name;
     el.replaceChildren(
-      (now && h('a', { class: 'back', href: '/settings', hidden: !isPhone() }, icon('back', 20), 'Settings')) || '',
+      now && (isPhone() || cameFrom()) ? backLink('/settings', 'Settings') : '',
       h('h1', { class: 'head' + (now ? ' away' : '') }, 'Settings'),
       h(
         'div',
@@ -125,7 +126,12 @@ export function settingsPage(app, id) {
           sections.map(([x, title, shape]) =>
             h(
               'a',
-              { class: 'pick', href: '/settings/' + x, 'aria-current': x === key && !(isPhone() && !now) && 'page' },
+              {
+                class: 'pick',
+                href: '/settings/' + x,
+                'data-instead': !isPhone(),
+                'aria-current': x === key && !(isPhone() && !now) && 'page',
+              },
               icon(shape),
               h('span', {}, title),
               x === 'updates' && h('i', { class: 'news-dot', 'aria-hidden': 'true' }),
@@ -143,7 +149,6 @@ export function settingsPage(app, id) {
     if (!path.startsWith('/settings')) return false;
     id = path.split('/')[2];
     show();
-    scrollTo(0, 0);
     card.scrollTop = 0;
     return true;
   };
@@ -504,7 +509,7 @@ const PARTS = {
         });
         if (!res.ok) throw new Error((await res.json()).error);
         await app.refresh();
-        app.go('/');
+        app.finished('/');
       } catch (e) {
         wrong.textContent = e instanceof SyntaxError ? 'That is not a settings file from Porchlight.' : e.message;
       }

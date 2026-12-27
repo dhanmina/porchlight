@@ -4,6 +4,7 @@ import { draw, follow, missing, secondsAt, sides, timeAt } from './chart.js';
 import { changeOf } from './changes.js';
 import { paintOf } from './colors.js';
 import { comparePage, linesFor } from './compare.js';
+import { lastView } from './nav.js';
 import { RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const KINDS = ['memory', 'cpu', 'disk', 'heat', 'time'];
@@ -30,12 +31,13 @@ function browsePage(app) {
     );
     return { el, title: 'Graphs' };
   }
-  let what = kept('graph', kinds, kinds[0]);
-  let range = kept('range', RANGES, 'day');
-  let shown = FEW;
-  let open = ''; // the row that is open
+  const before = lastView();
+  let what = kinds.includes(before.what) ? before.what : kept('graph', kinds, kinds[0]);
+  let range = before.range || kept('range', RANGES, 'day');
+  let shown = before.shown || FEW;
+  let open = before.open || ''; // the row that is open
   let data = null;
-  let order = []; // stays the same until you choose something else
+  let order = before.order || []; // stays the same until you choose something else
   let turn = 0;
 
   const tabs = h('div', { class: 'ranges', role: 'group', 'aria-label': 'What to show' });
@@ -293,17 +295,19 @@ function browsePage(app) {
     own,
   );
   choose();
-  requestAnimationFrame(() => {
-    load();
-    showOwn();
-  });
+  const ready = new Promise((done) =>
+    requestAnimationFrame(() => {
+      showOwn();
+      load().then(done);
+    }),
+  );
   let checked = app.state.checked;
   const fresh = () => {
     if (app.state.checked === checked || list.querySelector('.pointing')) return;
     checked = app.state.checked;
     load();
   };
-  return { el, title: 'Graphs', fresh };
+  return { el, title: 'Graphs', fresh, ready, view: () => ({ what, range, shown, open, order }) };
 }
 
 // One of your graphs, small. Press it to open it.

@@ -6,9 +6,10 @@ import { thingPage } from './thing.js';
 import { graphsPage } from './graphs.js';
 import { addPage } from './add.js';
 import { settingsPage } from './settings.js';
+import { reopen, startMoving, tabNow } from './nav.js';
 
 const root = document.getElementById('app');
-export const app = { state: null, refresh, go };
+export const app = { state: null, refresh, page: () => page };
 let page = null;
 let timer = null;
 let newest = 0;
@@ -20,26 +21,8 @@ const TABS = [
   ['Settings', '/settings', 'gear'],
 ];
 
-// Where you were on the overview, so going back does not start at the top again.
-let wasAt = 0;
-
-export function go(path, replace) {
-  const from = location.pathname;
-  if (from === '/') wasAt = scrollY;
-  if (path !== location.pathname) history[replace ? 'replaceState' : 'pushState']({}, '', path);
-  show();
-  scrollTo(0, path === '/' && from.startsWith('/thing/') ? wasAt : 0);
-}
-
-addEventListener('popstate', show);
 addEventListener('signed-out', () => {
   if (app.state) start();
-});
-document.addEventListener('click', (e) => {
-  const link = e.target.closest('a[href^="/"]');
-  if (!link || link.hasAttribute('download') || e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
-  e.preventDefault();
-  go(link.getAttribute('href'));
 });
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden && app.state) refresh();
@@ -48,6 +31,8 @@ document.addEventListener('visibilitychange', () => {
 function show() {
   const path = location.pathname;
   const [, first, id, more] = path.split('/');
+  // A server that you opened from Graphs still belongs to Graphs.
+  const tab = tabNow();
   // Moving inside one page keeps what is typed and where you scrolled.
   if (page?.moved?.(path)) return mark2(path);
   page?.leave?.();
@@ -61,7 +46,7 @@ function show() {
           : first === 'settings'
             ? settingsPage(app, id)
             : overviewPage(app);
-  const here = (link) => (link === '/' ? !first || first === 'thing' : path.startsWith(link)) && 'page';
+  const here = (link) => link === tab && 'page';
   root.replaceChildren(
     h(
       'div',
@@ -194,9 +179,13 @@ async function start() {
   showTheme(hello.theme);
   if (hello.signedIn) {
     await refresh();
-    if (app.state) show();
+    if (app.state) {
+      show();
+      reopen();
+    }
     return;
   }
   root.replaceChildren(loginPage(hello, start));
 }
+startMoving(app, show);
 start();

@@ -15,6 +15,7 @@ import {
   percent,
   span,
 } from './ui.js';
+import { backLink, lastView } from './nav.js';
 import { drivesPart } from './drives.js';
 import { settingsPanel } from './panel.js';
 import { graphCard, heatCard, noteFor } from './cards.js';
@@ -28,9 +29,10 @@ export function thingPage(app, id, more) {
   let left = false;
   let range = kept('range', ['hour', 'day'], 'hour'); // the hour moves while you look
   let turn = 0;
-  let wide = ''; // the drive that is open
-  let allDrives = false;
-  let allEvents = false;
+  const before = lastView();
+  let wide = before.wide || ''; // the drive that is open
+  let allDrives = Boolean(before.allDrives);
+  let allEvents = Boolean(before.allEvents);
   let narrow = false; // no space for two graphs beside each other
   const find = () => app.state.things.find((t) => t.id === id);
 
@@ -58,12 +60,7 @@ export function thingPage(app, id, more) {
     page.title = t.name;
     showStatus();
     top.replaceChildren(
-      h(
-        'a',
-        { class: 'back', href: open && isPhone() ? '/thing/' + id : '/' },
-        icon('back', 20),
-        open && isPhone() ? t.name : 'Overview',
-      ),
+      open && isPhone() ? backLink('/thing/' + id, t.name) : backLink('/', 'Overview'),
       h(
         'div',
         { class: 'title' + (open ? ' away' : '') },
@@ -81,6 +78,8 @@ export function thingPage(app, id, more) {
               'aria-label': 'Settings for ' + t.name,
               title: 'Settings for ' + t.name,
               'aria-expanded': String(open),
+              // On a big screen the settings open beside the graphs, so that is no new page.
+              'data-instead': !isPhone(),
             },
             icon('gear'),
           ),
@@ -189,7 +188,8 @@ export function thingPage(app, id, more) {
   showTop();
   showBody();
   settingsPanel(app, id, panel, () => load(true));
-  load();
+  page.ready = load();
+  page.view = () => ({ wide, allDrives, allEvents });
   let checked = app.state.checked;
   let was = '';
   page.fresh = () => {

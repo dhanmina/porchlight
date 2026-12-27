@@ -1,5 +1,6 @@
 // The settings of one server or website.
-import { ask, fromHeat, h, heatUnit, icon, scriptCommand, sure, toHeat, span } from './ui.js';
+import { ask, fromHeat, h, heatUnit, icon, isPhone, scriptCommand, sure, toHeat, span } from './ui.js';
+import { tabNow } from './nav.js';
 import { AFTER, choice, line, number, openers, sameWidth, saver, select, toggle, wordFor } from './rows.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
@@ -110,7 +111,18 @@ export function settingsPanel(app, id, panel, cleared, saving) {
         'span',
         { class: 'buttons' },
         word,
-        h('a', { class: 'square', href: '/thing/' + id, 'aria-label': 'Close', title: 'Close' }, icon('close', 20)),
+        h(
+          'a',
+          {
+            class: 'square',
+            href: '/thing/' + id,
+            'data-back': isPhone() && '/thing/' + id,
+            'data-instead': true,
+            'aria-label': 'Close',
+            title: 'Close',
+          },
+          icon('close', 20),
+        ),
       ),
     ),
     h(
@@ -238,7 +250,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
                     return;
                   await ask('DELETE', 'things/' + id);
                   await app.refresh();
-                  app.go('/');
+                  app.finished(tabNow());
                 },
               },
               'Remove from Porchlight',

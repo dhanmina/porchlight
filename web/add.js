@@ -1,4 +1,5 @@
 import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from './ui.js';
+import { backLink } from './nav.js';
 import { openers } from './rows.js';
 
 const WAYS = [
@@ -43,13 +44,8 @@ export function addPage(app, way) {
   const body = { app: findApps, proxmox, server: script }[way] || ((x) => single(x, way));
   return {
     title: found[2],
-    el: h(
-      'div',
-      {},
-      h('a', { class: 'back', href: '/add' }, icon('back', 20), 'Add'),
-      h('h1', { class: 'under-back' }, found[2]),
-      body(app),
-    ),
+    name: 'Add',
+    el: h('div', {}, backLink('/add', 'Add'), h('h1', { class: 'under-back' }, found[2]), body(app)),
   };
 }
 
@@ -164,7 +160,7 @@ function nameIt(app) {
       }
       const [id] = await ask('POST', 'things', [{ ...thing, name: name.value, runsOn: runsOn.value }]);
       await app.refresh();
-      app.go('/thing/' + id);
+      app.finished('/thing/' + id);
     },
   };
 }
@@ -354,7 +350,7 @@ function findApps(app) {
             .map(({ name, kind, address, expect }) => ({ name, kind, address, expect, runsOn: runsOn.value })),
         );
         await app.refresh();
-        app.go('/');
+        app.finished('/');
       });
     });
     const question = h(
@@ -484,7 +480,7 @@ function proxmox(app) {
         save('Adding', async () => {
           await ask('POST', 'things', list.chosen().map(fromProxmox));
           await app.refresh();
-          app.go('/');
+          app.finished('/');
         }),
       );
       el.replaceChildren(
@@ -626,7 +622,7 @@ function script(app) {
         await app.refresh();
         if (app.state?.things.find((t) => t.id === id)?.status === 'working') {
           clearInterval(timer);
-          app.go('/thing/' + id);
+          app.finished('/thing/' + id);
         }
       }, 3000);
     });

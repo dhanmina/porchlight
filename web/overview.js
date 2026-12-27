@@ -15,6 +15,7 @@ import {
   percent,
   span,
 } from './ui.js';
+import { lastView } from './nav.js';
 import { heading, pointed, sorted, titles } from './sort.js';
 import { freshGuests, links, notice, pauses, press, unsaved } from './notices.js';
 
@@ -25,7 +26,7 @@ export function overviewPage(app) {
   const bar = h('div');
   el.append(top, bar, lists);
   let last = '';
-  let peek = false; // show the hidden ones for now
+  let peek = Boolean(lastView().peek); // show the hidden ones for now
   const again = () => {
     last = '';
     paint();
@@ -71,7 +72,7 @@ export function overviewPage(app) {
   paint();
   const tick = setInterval(subtitle, 1000);
   for (const name of ['pointermove', 'pointerdown', 'pointerleave']) lists.addEventListener(name, pointed);
-  return { el, fresh: paint, leave: () => clearInterval(tick) };
+  return { el, fresh: paint, view: () => ({ peek }), leave: () => clearInterval(tick) };
 }
 
 // One quiet line at the top. What is wrong stands in its own box, so there the line only counts,

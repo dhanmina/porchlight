@@ -1,5 +1,5 @@
 // The drives of a server, each with its graphs and its own numbers.
-import { ask, fromHeat, h, heat, heatUnit, icon, percent, toHeat, usedOf, kept, keepHere } from './ui.js';
+import { ask, fromHeat, h, heat, heatUnit, icon, isPhone, percent, toHeat, usedOf, kept, keepHere } from './ui.js';
 import { choice, number, saver } from './rows.js';
 import { graphCard, peak } from './cards.js';
 
@@ -33,7 +33,7 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
           t.oldScript
             ? 'The script on this server is an old one. Run its command once more, and every drive gets a row here. '
             : 'With a small script, you also see each drive and its temperature. ',
-          h('a', { href: `/thing/${t.id}/settings` }, 'Show the command'),
+          h('a', { href: `/thing/${t.id}/settings`, 'data-instead': !isPhone() }, 'Show the command'),
         )
       : null;
   if (!list.length && !hint) return [];
