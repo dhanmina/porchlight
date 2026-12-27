@@ -24,6 +24,7 @@ type Found struct {
 	Address string `json:"address"`
 	Expect  string `json:"expect,omitempty"`
 	Minor   bool   `json:"minor"` // a way in, not an app
+	Guess   bool   `json:"-"`     // the name comes only from its port
 }
 
 // Ports that home servers often use. The name is only a guess, so the page's own
@@ -75,7 +76,7 @@ func FindApps(ctx context.Context, host string) []Found {
 			} else if !slices.Contains(notWeb, port) {
 				page := OpenPage(ctx, host, port)
 				if page.Kind == model.KindWebsite {
-					page.Name = cmp.Or(page.Name, guess)
+					page.Name, page.Guess = cmp.Or(page.Name, guess), page.Name == ""
 					found = page
 				}
 			}

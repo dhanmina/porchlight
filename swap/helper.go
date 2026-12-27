@@ -20,7 +20,8 @@ import (
 
 // The helper is a second small container. It is the only part of Porchlight that is always on
 // and may talk to Docker. It has no network and no page. It asks Porchlight all the time if
-// there is something to do, and all that Porchlight can answer is "update" and a version.
+// there is something to do. All that Porchlight can answer is "update" and a version, or if it
+// wants to hear about containers (docker.go).
 
 const (
 	mainName   = "porchlight"
@@ -51,12 +52,19 @@ func (c container) label(key string) string {
 	return text
 }
 
+// all lists the containers of Porchlight.
 func (s *Swapper) all(ctx context.Context) (list []container, err error) {
-	var ids []struct {
-		ID string `json:"Id"`
+	type one struct {
+		ID      string `json:"Id"`
+		Command string
 	}
+	var ids []one
 	if err := s.call(ctx, "GET", "/containers/json?all=1", nil, &ids); err != nil {
 		return nil, err
+	}
+	// Only ours matter, so the others need no closer look.
+	if ours := slices.DeleteFunc(slices.Clone(ids), func(x one) bool { return !isOurs(x.Command) }); len(ours) > 0 {
+		ids = ours
 	}
 	for _, x := range ids {
 		// One may be gone in the meantime.
@@ -361,8 +369,10 @@ func (s *Swapper) Help(ctx context.Context) error {
 	if err := s.takeOver(ctx, &me); err != nil {
 		fmt.Fprintln(os.Stderr, "could not take over from the old helper:", err)
 	}
+	ears := &ears{stop: func() {}}
+	defer func() { ears.stop() }()
 	for ctx.Err() == nil {
-		if err := s.helpOnce(ctx, me); err != nil {
+		if err := s.helpOnce(ctx, me, ears); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			select {
 			case <-ctx.Done():
@@ -393,7 +403,23 @@ func (s *Swapper) takeOver(ctx context.Context, me *container) error {
 	return s.rename(ctx, me.ID, name)
 }
 
-func (s *Swapper) helpOnce(ctx context.Context, me container) error {
+// ears is the part that listens to Docker, when the owner wants that.
+type ears struct {
+	stop  func()
+	ended chan struct{}
+	id    string // of the Porchlight that hears it
+}
+
+func (e *ears) open(id string) bool {
+	select {
+	case <-e.ended:
+		return false
+	default:
+		return e.ended != nil && e.id == id
+	}
+}
+
+func (s *Swapper) helpOnce(ctx context.Context, me container, ears *ears) error {
 	if err := s.repair(ctx, me); err != nil {
 		return err
 	}
@@ -401,9 +427,31 @@ func (s *Swapper) helpOnce(ctx context.Context, me container) error {
 	if err != nil {
 		return err
 	}
-	answer, err := s.talk(ctx, id, "")
+	say := "ready"
+	if ears.open(id) {
+		say = "ready docker"
+	}
+	answer, err := s.talk(ctx, id, say)
+	if err == nil && answer == "thanks" { // an older Porchlight does not know that word
+		answer, err = s.talk(ctx, id, "")
+	}
 	if err != nil {
 		return err
+	}
+	switch answer {
+	case "docker on":
+		ears.stop()
+		stop, ended, err := s.listen(ctx, id)
+		if err != nil {
+			ears.ended = nil
+			return err
+		}
+		ears.stop, ears.ended, ears.id = stop, ended, id
+		return nil
+	case "docker off":
+		ears.stop()
+		ears.ended = nil
+		return nil
 	}
 	version, do := strings.CutPrefix(answer, "update ")
 	if !do || !isVersion.MatchString(version) {

@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.12
+- Hear about it when a Docker container stops: Or when it restarts again and again. Choose which ones to watch in Add, Docker containers.
+- Never lose a website because nobody renewed its name: You get a message 21 days before a domain ends, then 7, then 1.
+- See the server where Porchlight runs: Its CPU, memory and disk need no script any more. It is offered in Add, Docker containers.
+- A new Porchlight is ready by itself: Right after the install, it finds and watches everything that runs on that server.
+
 ## v1.11.2
 - See what an update is doing: The page shows each step, and says when it is done.
 - One message for one update: "Is ready" in Telegram, Discord or ntfy changes to "is updated", without a new message.

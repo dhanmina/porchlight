@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dhanmina/porchlight/check"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -15,31 +16,33 @@ import (
 // ThingView is one thing with everything the page shows about it.
 type ThingView struct {
 	model.Thing
-	Server     bool        `json:"server"`
-	Host       bool        `json:"host"`   // a real computer, so it has a temperature and drives
-	Status     string      `json:"status"` // working, trying, down, off, unknown, new
-	Why        string      `json:"why,omitempty"`
-	MS         *float64    `json:"ms"`
-	Since      int64       `json:"since"` // working or down since
-	Downs      int         `json:"downs"` // in the last 30 days
-	DownFor    int64       `json:"downFor"`
-	PausedBy   string      `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
-	PausedTill int64       `json:"pausedTill,omitempty"`
-	Hot        bool        `json:"hot,omitempty"`       // the CPU is above its limit
-	Backup     int64       `json:"backup,omitempty"`    // last good backup
-	Shown      model.Shown `json:"shown"`               // the drive for the overview
-	OldScript  bool        `json:"oldScript,omitempty"` // its script cannot see drives yet
-	At         []string    `json:"at,omitempty"`        // its addresses
-	TurnedOff  bool        `json:"turnedOff,omitempty"`
-	FullIn     int         `json:"fullIn,omitempty"` // days until the disk is full
-	HasScript  bool        `json:"hasScript"`
-	Reported   int64       `json:"reported,omitempty"` // when its script sent something
+	Server     bool          `json:"server"`
+	Host       bool          `json:"host"`   // a real computer, so it has a temperature and drives
+	Status     string        `json:"status"` // working, trying, down, off, unknown, new
+	Why        string        `json:"why,omitempty"`
+	How        string        `json:"how,omitempty"` // stopped, loops or sick, for a container
+	Domain     *check.Domain `json:"domain,omitempty"`
+	MS         *float64      `json:"ms"`
+	Since      int64         `json:"since"` // working or down since
+	Downs      int           `json:"downs"` // in the last 30 days
+	DownFor    int64         `json:"downFor"`
+	PausedBy   string        `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
+	PausedTill int64         `json:"pausedTill,omitempty"`
+	Hot        bool          `json:"hot,omitempty"`       // the CPU is above its limit
+	Backup     int64         `json:"backup,omitempty"`    // last good backup
+	Shown      model.Shown   `json:"shown"`               // the drive for the overview
+	OldScript  bool          `json:"oldScript,omitempty"` // its script cannot see drives yet
+	At         []string      `json:"at,omitempty"`        // its addresses
+	TurnedOff  bool          `json:"turnedOff,omitempty"`
+	FullIn     int           `json:"fullIn,omitempty"` // days until the disk is full
+	HasScript  bool          `json:"hasScript"`
+	Reported   int64         `json:"reported,omitempty"` // when its script sent something
 	model.Numbers
 }
 
 func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 	st := a.state(t.ID)
-	v := ThingView{Thing: t, Server: t.IsServer(), Host: t.IsHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
+	v := ThingView{Thing: t, Server: t.IsServer(), Host: t.IsHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, How: st.How, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
 	v.PausedBy = a.pausedBy(t.ID, now)
 	switch {
 	case v.PausedBy != "":
@@ -60,6 +63,9 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 	}
 	if v.Status != "working" && (v.Status != "paused" || st.Asleep) {
 		v.MS, v.Numbers = nil, model.Numbers{}
+	}
+	if d, ok := a.domains[domainHost(t)]; ok {
+		v.Domain = &d
 	}
 	since := now.AddDate(0, 0, -30)
 	outages, err := a.store.Outages(t.ID, since)

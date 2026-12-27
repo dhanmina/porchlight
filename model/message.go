@@ -35,6 +35,8 @@ func (p *Problem) Title(look Look) string {
 			return p.Name + is + "as fast as usual again"
 		case p.Kind == IsCert:
 			return p.Name + " has a good certificate again"
+		case p.Kind == IsDomain:
+			return p.Name + " is renewed"
 		}
 		return p.Name + is + "fine again"
 	}
@@ -47,6 +49,14 @@ func (p *Problem) Title(look Look) string {
 	}
 	switch p.Kind {
 	case IsDown:
+		switch p.Side {
+		case Stopped:
+			return p.Name + " stopped"
+		case Loops:
+			return p.Name + " restarts again and again"
+		case Sick:
+			return p.Name + " is not healthy"
+		}
 		return p.Name + is + "down"
 	case IsBlind:
 		return "Porchlight cannot reach your network"
@@ -66,6 +76,11 @@ func (p *Problem) Title(look Look) string {
 		return p.Name + is + "slower than usual"
 	case IsCert:
 		return p.Name + "'s certificate stops working in " + Count(int(p.Value), "day")
+	case IsDomain:
+		if p.Value < 1 {
+			return p.Name + " ends today"
+		}
+		return p.Name + " ends in " + Count(int(p.Value), "day")
 	case IsGraph:
 		what := map[string]string{"cpu": "CPU", "memory": "memory", "disk": "disk", "heat": "temperature", "time": "answer time"}[p.Why]
 		side := "above"
@@ -75,6 +90,17 @@ func (p *Problem) Title(look Look) string {
 		return fmt.Sprintf("%s: %s is %s %s", p.Name, what, side, ValueWords(p.Why, p.Limit, look))
 	}
 	return p.Name
+}
+
+// StillTitle is for a reminder.
+func (p *Problem) StillTitle() string {
+	switch p.Side {
+	case Loops:
+		return p.Name + " still restarts again and again"
+	case Sick:
+		return p.Name + " is still not healthy"
+	}
+	return p.Name + " is still down"
 }
 
 // Lines are the details under the title.
@@ -93,6 +119,12 @@ func (p *Problem) Lines(s Settings) []string {
 			return nil
 		}
 		return p.Details
+	}
+	if p.Kind == IsDomain {
+		if p.End != 0 {
+			return nil
+		}
+		return []string{"Renew it where you bought it. If you don't, the website and its email stop, and somebody else can take the name."}
 	}
 	if p.End != 0 {
 		end := time.Unix(p.End, 0).In(zone)
@@ -187,10 +219,12 @@ func (m Message) Plain() string {
 func (p *Problem) PastTitle(look Look) string {
 	open := *p
 	open.End = 0
-	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ").Replace(open.Title(look))
+	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ", " restarts ", " restarted ").Replace(open.Title(look))
 	switch p.Kind {
 	case IsBlind:
 		text = "Porchlight could not reach your network"
+	case IsDomain:
+		return p.Name + " was almost over"
 	case IsCert, IsBackup, IsDisk, IsHeat, IsMemory:
 		return text
 	}

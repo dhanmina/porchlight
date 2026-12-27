@@ -18,8 +18,9 @@ services:
     security_opt:
       - no-new-privileges:true
 
-  # This is the button "Update now". Only this part can talk to Docker, and it has no
-  # network. Without it, you update with: docker compose pull && docker compose up -d
+  # The helper. It updates Porchlight when you press "Update now", and it tells Porchlight
+  # when a container stops. Only this part can talk to Docker, and it has no network.
+  # Without it, you update with: docker compose pull && docker compose up -d
   updater:
     image: ghcr.io/dhanmina/porchlight
     command: updater

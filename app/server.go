@@ -128,6 +128,11 @@ func (a *App) routes() http.Handler {
 		if _, err := time.LoadLocation(in.Zone); err == nil && in.Zone != "" {
 			a.settings.Zone = in.Zone
 		}
+		// A new Porchlight looks around by itself, so its first page is full.
+		a.settings.Docker = model.Docker{Watch: true, New: true, First: true}
+		a.learnHost(r)
+		nudge(a.order)
+		nudge(a.around)
 		// The file also shows later that this Porchlight belongs to someone.
 		if err := a.files.SaveSettings(a.settings); err != nil {
 			return nil, err
@@ -210,6 +215,9 @@ func (a *App) routes() http.Handler {
 	private("POST /api/things/{id}/script", a.scriptFor)
 	private("POST /api/things/{id}/clear", a.clearHistory)
 	private("DELETE /api/things/{id}/drives/{drive}", a.forgetDrive)
+	private("GET /api/containers", a.listContainers)
+	private("POST /api/containers", a.chooseContainers)
+	private("POST /api/here", a.watchHere)
 	private("POST /api/order", a.reorder)
 	private("POST /api/pause", a.pause)
 	private("POST /api/problems/{id}/know", a.know)

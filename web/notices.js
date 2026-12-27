@@ -1,6 +1,6 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
 import { ask, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
-import { WAYS, broken, connected } from './messages.js';
+import { WAYS, broken, connected, openWay } from './messages.js';
 
 // A pause without an end is easy to forget, so it stays on the page.
 export function pauses(app) {
@@ -70,6 +70,35 @@ export function unsaved(app) {
   );
 }
 
+// A new Porchlight says once what it found by itself.
+export function lookingAround(app) {
+  const s = app.state.settings;
+  if (s.docker.first) {
+    return h(
+      'div',
+      { class: 'card soft', role: 'status' },
+      'Looking for what runs on this server. This takes about 15 seconds.',
+    );
+  }
+  const f = s.found;
+  if (!f) return null;
+  const count = (n, word) => n > 0 && `${n} ${word}${n === 1 ? '' : 's'}`;
+  const parts = [f.server && 'this server', count(f.containers, 'container'), count(f.apps, 'app')].filter(Boolean);
+  const all = parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0];
+  const many = parts.length > 1 || f.containers + f.apps > 1;
+  return h(
+    'div',
+    { class: 'card notice' },
+    h('span', {}, `Porchlight found ${all}, and watches ${many ? 'them' : 'it'} now.`),
+    h(
+      'span',
+      { class: 'buttons' },
+      f.containers + f.apps > 0 && h('a', { class: 'button', href: '/containers' }, 'Change'),
+      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { found: true })) }, 'Okay'),
+    ),
+  );
+}
+
 export function notice(app) {
   const s = app.state;
   if (s.things.length === 1) return null;
@@ -78,26 +107,23 @@ export function notice(app) {
     return h(
       'div',
       { class: 'card notice' },
-      h(
-        'span',
-        {},
-        h('b', { class: 'strong' }, 'Porchlight cannot send you messages yet. '),
-        h('span', { class: 'soft' }, 'Choose how, like Telegram, Discord or email.'),
-      ),
+      h('span', {}, h('b', { class: 'strong' }, 'When something is wrong, where should Porchlight tell you?')),
       h(
         'span',
         { class: 'buttons' },
-        h('a', { class: 'button', href: '/settings/messages' }, 'Choose how'),
+        Object.entries(WAYS).map(([way, [name]]) =>
+          h('a', { class: 'button', href: '/settings/messages', onclick: () => openWay(way) }, name),
+        ),
         h(
           'button',
           {
-            class: 'button',
+            class: 'button plain',
             onclick: async () => {
               await ask('PATCH', 'settings', { noMessages: true });
               await app.refresh();
             },
           },
-          'I do not need messages',
+          'No messages',
         ),
       ),
     );

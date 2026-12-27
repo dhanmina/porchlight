@@ -16,6 +16,7 @@ const (
 	IsGraph  = "graph"
 	IsGone   = "gone"
 	IsBackup = "backup"
+	IsDomain = "domain"
 )
 
 // Problem is one thing to fix. One problem is always one message.
@@ -35,7 +36,7 @@ type Problem struct {
 	Fix     string   `json:"fix,omitempty"`
 	Value   float64  `json:"value,omitempty"`
 	Limit   float64  `json:"limit,omitempty"`
-	Side    string   `json:"side,omitempty"`
+	Side    string   `json:"side,omitempty"` // of a graph. Of a container: how it is down
 	Known   bool     `json:"known"`
 	Removed bool     `json:"removed,omitempty"`
 	Paused  bool     `json:"paused,omitempty"`  // the owner is working on it
@@ -45,6 +46,13 @@ type Problem struct {
 	Messages map[string]Sent `json:"messages,omitempty"` // what each way said last
 	Done     map[string]bool `json:"done,omitempty"`     // who knows that it is over
 }
+
+// How a container is down.
+const (
+	Stopped = "stopped"
+	Loops   = "loops"
+	Sick    = "sick"
+)
 
 // Ways to send a message.
 const (

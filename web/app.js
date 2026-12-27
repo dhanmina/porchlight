@@ -5,6 +5,7 @@ import { overviewPage } from './overview.js';
 import { thingPage } from './thing.js';
 import { graphsPage } from './graphs.js';
 import { addPage } from './add.js';
+import { containersPage } from './containers.js';
 import { settingsPage } from './settings.js';
 import { toast } from './toast.js';
 import { go, reopen, startMoving, tabNow } from './nav.js';
@@ -46,9 +47,11 @@ function show() {
         ? graphsPage(app, id)
         : first === 'add'
           ? addPage(app, id)
-          : first === 'settings'
-            ? settingsPage(app, id)
-            : overviewPage(app);
+          : first === 'containers'
+            ? containersPage(app, false)
+            : first === 'settings'
+              ? settingsPage(app, id)
+              : overviewPage(app);
   const here = (link) => link === tab && 'page';
   root.replaceChildren(
     h(
@@ -183,8 +186,8 @@ async function refresh() {
     shine();
   }
   clearTimeout(timer);
-  // During an update every second counts.
-  const soon = app.state?.update?.busy ? 1000 : 5000;
+  // During an update or the first look, every second counts.
+  const soon = app.state?.update?.busy || app.state?.settings.docker.first ? 1000 : 5000;
   timer = setTimeout(refresh, document.hidden ? 60000 : soon);
 }
 

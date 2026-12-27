@@ -175,7 +175,7 @@ func (a *App) sendWay(ctx context.Context, name string, problems []*model.Proble
 			skip = false
 		}
 		send := a.sender(name)
-		still := model.Message{Title: p.Name + " is still down", Lines: []string{"For " + model.SpanWords(now.Sub(time.Unix(p.Start, 0))) + " now."}}
+		still := model.Message{Title: p.StillTitle(), Lines: []string{"For " + model.SpanWords(now.Sub(time.Unix(p.Start, 0))) + " now."}}
 		a.mu.Unlock()
 		if skip {
 			continue

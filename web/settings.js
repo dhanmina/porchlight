@@ -54,6 +54,7 @@ const NORMAL = {
   cpuFor: 0,
   slow: true,
   cert: true,
+  domain: true,
   backup: 8,
   remind: 60,
 };
@@ -260,6 +261,14 @@ const PARTS = {
           () => 'on',
           toggle('A certificate stops working soon', a.cert, change('cert')),
         ),
+      sites &&
+        one(
+          'domain',
+          'A domain ends soon',
+          '21 days before, then 7, then 1',
+          () => 'on',
+          toggle('A domain ends soon', a.domain, change('domain')),
+        ),
       app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
       list('remind', 'Remind me if it is still down', REMIND),
     ];
@@ -287,18 +296,20 @@ const PARTS = {
           h(
             'div',
             { class: 'chips', style: 'margin-top: 12px' },
-            app.state.things.map((t) => {
-              const on = q.loud.includes(t.id);
-              return h(
-                'button',
-                {
-                  class: 'chip',
-                  'aria-pressed': String(on),
-                  onclick: () => change('loud')(on ? q.loud.filter((x) => x !== t.id) : [...q.loud, t.id]),
-                },
-                t.name,
-              );
-            }),
+            app.state.things
+              .filter((t) => t.kind !== 'container' || q.loud.includes(t.id))
+              .map((t) => {
+                const on = q.loud.includes(t.id);
+                return h(
+                  'button',
+                  {
+                    class: 'chip',
+                    'aria-pressed': String(on),
+                    onclick: () => change('loud')(on ? q.loud.filter((x) => x !== t.id) : [...q.loud, t.id]),
+                  },
+                  t.name,
+                );
+              }),
           ),
         ),
       choice({
@@ -360,7 +371,7 @@ const PARTS = {
       ),
       group(
         'Websites and services',
-        app.state.things.filter((t) => !t.server),
+        app.state.things.filter((t) => !t.server && t.kind !== 'container'),
       ),
       h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, 'Also show'),
       h(

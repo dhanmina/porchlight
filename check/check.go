@@ -24,8 +24,10 @@ const checkTimeout = 8 * time.Second
 // Result is the answer of one check.
 type Result struct {
 	OK      bool
-	Off     bool // someone turned it off, it did not break
-	Unknown bool // nobody could tell, for example when Proxmox does not answer
+	Off     bool   // someone turned it off, it did not break
+	Bare    bool   // it has no numbers to remember
+	How     string // how a container is down
+	Unknown bool   // nobody could tell, for example when Proxmox does not answer
 	Why     string
 	MS      *float64
 	Status  int   // what a website answered, like 404

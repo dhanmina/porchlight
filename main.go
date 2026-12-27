@@ -32,6 +32,7 @@ func main() {
 	check.DiscordAPI = env("PORCHLIGHT_DISCORD", check.DiscordAPI)
 	check.Registry = env("PORCHLIGHT_REGISTRY", check.Registry)
 	check.NewsPage = env("PORCHLIGHT_NEWS", check.NewsPage)
+	check.DomainList = env("PORCHLIGHT_DOMAINS", check.DomainList)
 	if err := os.MkdirAll(*dir, 0o700); err != nil {
 		log.Fatal(err)
 	}

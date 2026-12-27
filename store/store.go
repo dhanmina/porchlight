@@ -108,7 +108,7 @@ func (s *Store) Add(now time.Time, results map[string]check.Result) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, r := range results {
-		if r.Unknown {
+		if r.Unknown || r.Bare {
 			continue
 		}
 		s.new = append(s.new, row{id, now.Unix(), r.MS, r.CPU, r.Memory, r.Disk, r.Heat})

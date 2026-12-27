@@ -217,6 +217,15 @@ export const STATUS = {
   new: ['First check', 'soft'],
 };
 
+// A container is not just down: it stopped, restarts again and again, or is not healthy.
+const HOW = { stopped: 'Stopped', loops: 'Restarts', sick: 'Not healthy' };
+export const statusOf = (t) =>
+  t.status === 'down' && HOW[t.how]
+    ? [HOW[t.how], 'bad']
+    : t.kind === 'container' && t.status === 'working'
+      ? ['Running', 'good fine']
+      : STATUS[t.status];
+
 // A question before something that cannot be undone.
 export function sure(title, text, yes) {
   return new Promise((answer) => {

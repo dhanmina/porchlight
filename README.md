@@ -11,6 +11,9 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 - **Messages your way.** Telegram, Discord, ntfy or email, and more than one if you want.
 - **Your own note.** Write how to fix it once, and it comes with the message.
 - **Graphs that say what changed.** "Fell from 38% to 17% at 3:50 AM" comes first, and the others are "As usual". Compare up to 3 in one graph, choose the colors, get a message with your own number, and put your favorites on the Overview.
+- **It starts by itself.** Right after the install, it watches your server, its Docker containers and the apps on it. You only choose a password.
+- **Docker containers.** You hear about it when one stops, restarts again and again, or is not healthy. A container and its website are one message, not two.
+- **Domains that end.** It tells you 21 days before somebody has to renew the name of your website.
 - **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
 - **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
 - **It works when your DNS does not.** If Pi-hole is down, you still get the message.
@@ -21,7 +24,7 @@ I used two apps for this: one said what was down, the other said why. Porchlight
 
 ![The graphs of every server, and one server opened on a phone](docs/graphs-soft-lines.png)
 
-It can watch Proxmox containers and VMs, any Linux server, websites, ports, devices that answer a ping, and DNS servers like Pi-hole.
+It can watch Docker containers beside it, Proxmox containers and VMs, any Linux server, websites, ports, devices that answer a ping, and DNS servers like Pi-hole.
 
 > This is a personal project. You are welcome to clone it or fork it, but I don't offer support or take requests.
 
@@ -33,7 +36,7 @@ You need Docker, on a normal computer or on a 64-bit Raspberry Pi. Run this on i
 docker run --rm --pull always -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/dhanmina/porchlight install
 ```
 
-Open `http://your-server:8060` and choose a password. That's all.
+Open `http://your-server:8060` and choose a password. That's all. Porchlight then looks for what runs on that server and watches it. You can take away what you don't need.
 
 If port 8060 is already used, it takes the next free one and tells you. You can also choose one yourself, like `install 9000`.
 
@@ -45,9 +48,9 @@ No button there? Then Porchlight was installed without its helper. Run the insta
 
 ### What the command does
 
-It starts two small containers. `porchlight` is the app. `porchlight-updater` is the button for updates: it is the only one that can talk to Docker, it has no network, and all it does is put a newer official version in place of the old one. The app itself has no access to your Docker.
+It starts two small containers. `porchlight` is the app. `porchlight-updater` is its helper: it is the only one that can talk to Docker, and it has no network. It puts a newer official version in place of the old one, and it tells the app how your containers are: their names, if they run, if they are healthy, and which ports they open. Never their settings or passwords. The app itself has no access to your Docker, and it cannot start or stop a container.
 
-If you don't want the second one, install it like this, and update it by hand:
+If you don't want the second one, install it like this. Then you update it by hand, and it cannot watch containers:
 
 ```
 docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchlight:/data ghcr.io/dhanmina/porchlight
@@ -78,6 +81,7 @@ Put it behind something that adds https too. With http, someone on the same netw
 Everything is on the page, with the commands to copy:
 
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
+- **Docker containers:** Add, then "Docker containers". Only on the server where Porchlight runs.
 - **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
 - **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email.
 - **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
@@ -109,7 +113,7 @@ sh build.sh
 - `store` remembers the numbers and the problems.
 - `model` has the things, the settings and the words.
 - `web` is the page, and `scripts` runs on your other devices.
-- `swap` puts a new version in the place of the old one, and back when it does not work.
+- `swap` is the helper: it puts a new version in the place of the old one, and back when it does not work. It also listens to Docker.
 
 The page has no build step. `sh tools/check.sh` looks for typing mistakes in it with TypeScript.
 

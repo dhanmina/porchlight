@@ -11,6 +11,7 @@ const inServer = (state, t) => (state.things.filter((x) => x.drives?.length).len
 // Everything that has a line for this. "pve:1234" is a drive of pve.
 export const linesOf = (state, what) =>
   state.things
+    .filter((t) => t.kind !== 'container') // nothing to draw
     .filter((t) => (what === 'time' ? !t.server : t.server && (what !== 'heat' || t.host)))
     .flatMap((t) => [
       {

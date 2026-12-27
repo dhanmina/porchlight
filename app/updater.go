@@ -102,7 +102,7 @@ func (a *App) willUpdateItself(now time.Time) bool {
 func (a *App) updateAtNight(now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 })
+	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain })
 	if a.secrets.Updating != nil || wrong || !a.willUpdateItself(now) || now.In(a.settings.Location()).Hour() != a.settings.AutoHour {
 		return
 	}
@@ -114,7 +114,7 @@ func (a *App) updateAtNight(now time.Time) {
 // updaterTalks answers the helper with one line. It says how an update went, or it
 // asks, and then the answer waits until there is something to do.
 func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+	r.Body = http.MaxBytesReader(w, r.Body, 128<<10)
 	key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
 	said := strings.TrimSpace(r.PostFormValue("say"))
 	now := time.Now()
@@ -136,15 +136,19 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	case "ok", "failed":
 		version, why, _ := strings.Cut(rest, " ")
 		tell = a.endUpdate(version, word == "ok", why, now)
-	case "":
+	case "docker":
+		a.takeNews(rest, now)
+	case "", "ready":
+		a.hears = word == "ready"
 		// It asks for work, but we are the new version: a power cut came before it could say so.
 		if job := a.secrets.Updating; job != nil && job.Version == Version {
 			tell = a.endUpdate(Version, true, "", now)
 			known = 0
 		}
 	}
+	asks := word == "" || word == "ready"
 	// Once an hour is enough for the disk, when nothing else changed.
-	if word != "" || now.Unix()/3600 != known/3600 {
+	if !asks && word != "docker" || now.Unix()/3600 != known/3600 {
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
 			log.Println("Could not save what the helper said:", err)
 		}
@@ -153,17 +157,24 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	if tell != nil {
 		go tell()
 	}
-	if word != "" {
+	if !asks {
 		io.WriteString(w, "thanks\n")
 		return
 	}
 	end := time.After(helperWaits)
 	for {
 		a.mu.Lock()
-		job := a.secrets.Updating
+		job, order := a.secrets.Updating, ""
+		if word == "ready" {
+			order = a.dockerOrder(rest == "docker", time.Now())
+		}
 		a.mu.Unlock()
 		if job != nil && job.From == Version {
 			fmt.Fprintf(w, "update %s\n", job.Version)
+			return
+		}
+		if order != "" {
+			io.WriteString(w, order+"\n")
 			return
 		}
 		select {

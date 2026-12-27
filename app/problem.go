@@ -83,6 +83,10 @@ func (a *App) judgeDown(now time.Time) {
 			a.endProblem(own, now)
 			continue
 		}
+		if own != nil && !st.Unknown && own.Side != st.How {
+			own.Side, own.Why = st.How, st.Why // it broke in another way
+			a.save(own)
+		}
 		if !st.Down || t.OkayOff || own != nil || st.Unknown {
 			continue
 		}
@@ -97,7 +101,7 @@ func (a *App) judgeDown(now time.Time) {
 		if a.parentJustBack(t.ID, now) {
 			continue
 		}
-		p := &model.Problem{Thing: t.ID, Name: t.Name, Kind: model.IsDown, Start: st.FirstFail.Unix(), Why: st.Why, Fix: t.Fix}
+		p := &model.Problem{Thing: t.ID, Name: t.Name, Kind: model.IsDown, Start: st.FirstFail.Unix(), Why: st.Why, Side: st.How, Fix: t.Fix}
 		p.Clue = a.clue(t.ID, st.FirstFail)
 		for _, child := range a.settings.Things {
 			cst := a.states[child.ID]

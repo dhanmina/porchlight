@@ -1,6 +1,7 @@
 import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from './ui.js';
 import { backLink } from './nav.js';
 import { openers } from './rows.js';
+import { containersPage } from './containers.js';
 
 const WAYS = [
   ['app', 'apps', 'An app or website', 'Jellyfin, Home Assistant, example.com. Porchlight finds what is there.'],
@@ -11,12 +12,19 @@ const WAYS = [
     'Its CPU, memory, disk and heat. A Raspberry Pi, a VPS, or any computer with Linux.',
   ],
   ['proxmox', 'boxes', 'Containers and VMs from Proxmox', 'All of them at once, with CPU, memory and disk.'],
+  [
+    'containers',
+    'boxes',
+    'Docker containers',
+    'On the server where Porchlight runs. You hear about it when one stops.',
+  ],
   ['ping', 'device', 'A device', 'A router, camera, printer, Windows computer or NAS.'],
   ['dns', 'names', 'A DNS server', 'Like Pi-hole, AdGuard Home or your own. Checks that it finds names.'],
   ['port', 'port', 'A port', 'A database, SSH, a game server. Only checks if it is open.'],
 ];
 
 export function addPage(app, way) {
+  if (way === 'containers') return containersPage(app, true);
   const found = WAYS.find(([id]) => id === way);
   if (!found) {
     return {

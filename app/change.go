@@ -46,27 +46,38 @@ func (a *App) addThings(w http.ResponseWriter, r *http.Request) (any, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	now := time.Now()
-	ids := []string{}
-	err := a.change(func(s *model.Settings) error {
+	return a.addNew(time.Now(), func(s *model.Settings, add func(model.Thing)) error {
 		for _, t := range in {
 			if t.Kind == model.KindInternet {
 				return bad("Porchlight already watches the internet.")
+			}
+			if t.Kind == model.KindHere || t.Kind == model.KindContainer {
+				return bad("Add this with Docker containers.") // it has its own door, which looks first
 			}
 			for _, old := range s.Things {
 				if t.Kind != model.KindScript && old.Kind == t.Kind && old.Address == t.Address {
 					return bad("You already watch that. It is called " + old.Name + ".")
 				}
 			}
-			t.ID, t.Added = model.NewID(5), now.Unix()
-			ids = append(ids, t.ID)
-			s.Things = append(s.Things, t)
+			add(t)
 		}
 		linkGuests(s)
 		if slices.ContainsFunc(in, func(t model.Thing) bool { return t.Kind == model.KindProxmox }) {
 			s.Seen = refs(a.guests) // the owner just saw the whole list
 		}
 		return nil
+	})
+}
+
+// addNew adds things and remembers when. The caller holds the lock.
+func (a *App) addNew(now time.Time, edit func(s *model.Settings, add func(model.Thing)) error) ([]string, error) {
+	ids := []string{}
+	err := a.change(func(s *model.Settings) error {
+		return edit(s, func(t model.Thing) {
+			t.ID, t.Added = model.NewID(5), now.Unix()
+			ids = append(ids, t.ID)
+			s.Things = append(s.Things, t)
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -154,7 +165,21 @@ func (a *App) removeThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if _, ok := a.settings.Thing(id); !ok {
 		return nil, errGone
 	}
+	return done, a.remove(id)
+}
+
+// remove forgets one thing and its history. The caller holds the lock.
+func (a *App) remove(id string) error {
+	gone, _ := a.settings.Thing(id)
 	err := a.change(func(s *model.Settings) error {
+		if _, there := a.container(gone.Address); there && gone.Kind == model.KindContainer && !slices.Contains(s.Docker.Left, gone.Address) {
+			s.Docker.Left = append(s.Docker.Left, gone.Address) // or it comes back by itself
+		}
+		for i := range s.Things {
+			if s.Things[i].RunsOn == id {
+				s.Things[i].RunsOn = gone.RunsOn
+			}
+		}
 		s.Things = slices.DeleteFunc(s.Things, func(t model.Thing) bool { return t.ID == id })
 		s.Quiet.Loud = slices.DeleteFunc(s.Quiet.Loud, func(x string) bool { return x == id })
 		for i := range s.Graphs {
@@ -166,17 +191,17 @@ func (a *App) removeThing(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil
 	})
 	if err != nil {
-		return nil, err
+		return err
 	}
 	delete(a.states, id)
 	delete(a.reports, id)
 	if _, ok := a.secrets.Reports[id]; ok {
 		delete(a.secrets.Reports, id)
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return done, a.store.Forget(id)
+	return a.store.Forget(id)
 }
 
 func (a *App) reorder(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -279,6 +304,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		keep := model.CopyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
+		s.Form, s.Docker, s.Found = keep.Form, keep.Docker, keep.Found
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
@@ -306,6 +332,10 @@ func (a *App) loadSettings(w http.ResponseWriter, r *http.Request) (any, error) 
 	if err := json.NewDecoder(r.Body).Decode(&next); err != nil || len(next.Things) == 0 {
 		return nil, bad("That is not a settings file from Porchlight.")
 	}
+	if next.Form > model.Form {
+		return nil, bad("That file is from a newer Porchlight. Update this one first.")
+	}
+	next.Docker.First = false
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	// A file from someone else must not decide where a saved key or a message goes.
@@ -362,6 +392,7 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		Link   []string // things that do not run on that server
 		Guest  string   // something new in Proxmox
 		Backup []string // these need no backup
+		Found  bool     // the owner saw what we found
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -378,6 +409,9 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 			if !slices.Contains(s.NoBackup, id) {
 				s.NoBackup = append(s.NoBackup, id)
 			}
+		}
+		if in.Found {
+			s.Found = nil
 		}
 		if in.Guest != "" && !slices.Contains(s.Seen, in.Guest) {
 			s.Seen = append(s.Seen, in.Guest)

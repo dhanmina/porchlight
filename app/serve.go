@@ -36,6 +36,8 @@ func Serve(dir, listen string) error {
 	go app.messenger(ctx)
 	go app.updates(ctx)
 	go app.study(ctx)
+	go app.watchDomains(ctx)
+	go app.lookAround(ctx)
 
 	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	go func() {

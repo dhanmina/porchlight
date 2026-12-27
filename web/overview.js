@@ -1,5 +1,4 @@
 import {
-  STATUS,
   ask,
   chevron,
   clock,
@@ -14,11 +13,13 @@ import {
   pauseButton,
   percent,
   span,
+  statusOf,
 } from './ui.js';
+import { containerRows, containersOf } from './containers.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
 import { heading, pointed, sorted, titles } from './sort.js';
-import { freshGuests, links, notice, pauses, press, unsaved } from './notices.js';
+import { freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -101,7 +102,7 @@ const nowOf = (s) => s.now + (Date.now() - s.got) / 1000;
 const search = { show: 'all', text: '' };
 
 const FEW = 6;
-const isLong = (s) => s.things.length > FEW;
+const isLong = (s) => s.things.length - containersOf(s).length > FEW;
 const inTrouble = (s, t) =>
   ['down', 'trying', 'unknown'].includes(t.status) || s.problems.some((p) => p.thing === t.id);
 
@@ -155,8 +156,11 @@ function filterBar(app, bar, changed) {
 function build(app, again, peek, togglePeek) {
   const s = app.state;
   const isAway = (t) => t.hidden && t.status !== 'down';
-  const all = s.things.filter((t) => !isAway(t));
-  const away = s.things.filter(isAway);
+  const things = s.things.filter((t) => t.kind !== 'container');
+  const all = things.filter((t) => !isAway(t));
+  const away = things.filter(isAway);
+  // All containers are one line, and it stays when you look for apps.
+  const boxes = search.text || !['all', 'apps'].includes(search.show) ? [] : containerRows(s, (t) => siteRow(s, t));
   const seen = isLong(s) ? all.filter((t) => fits(s, t)) : all;
   const servers = sorted(
     'servers',
@@ -166,7 +170,7 @@ function build(app, again, peek, togglePeek) {
     'sites',
     seen.filter((t) => !t.server),
   );
-  const only = s.things.length === 1;
+  const only = s.things.length === 1 && !s.settings.docker.first;
   const first = [
     h('div', { class: 'calm' }, mark(24, moodOf(app)), h('h1', { class: 'checked' })),
     s.problems.length > 0 &&
@@ -175,6 +179,7 @@ function build(app, again, peek, togglePeek) {
         { class: 'trouble' },
         s.problems.map((p) => problemCard(app, p)),
       ),
+    lookingAround(app),
     pauses(app),
     notice(app),
     freshGuests(app),
@@ -191,13 +196,14 @@ function build(app, again, peek, togglePeek) {
         servers.map((t) => serverRow(s, t)),
       ),
     ],
-    sites.length > 0 && [
+    (sites.length > 0 || boxes.length > 0) && [
       heading('sites', 'Websites and services', sites.length, !servers.length, again),
       h(
         'div',
         { class: 'list sites' },
         titles('sites', again),
         sites.map((t) => siteRow(s, t)),
+        boxes,
       ),
     ],
     only &&
@@ -214,6 +220,7 @@ function build(app, again, peek, togglePeek) {
       ),
     !servers.length &&
       !sites.length &&
+      !boxes.length &&
       h('p', { class: 'card soft' }, search.text ? `Nothing is called “${search.text}”.` : 'Nothing here.'),
     s.settings.overview.lately && s.lately.length > 0 && !search.text && search.show === 'all' && lately(s),
     away.length > 0 &&
@@ -254,7 +261,7 @@ function lately(s) {
 function problemLines(app, p) {
   const [since, ...rest] = p.lines;
   if (!since?.startsWith('Since ')) return p.lines.map((line) => h('p', {}, line));
-  const why = rest[0] === p.why ? ' ' + rest.shift() : '';
+  const why = p.why && rest[0] === p.why ? ' ' + rest.shift() : '';
   const age = h('span', { 'data-start': p.start }, span(nowOf(app.state) - p.start));
   return [h('p', {}, 'For ', age, ', since ' + since.slice(6) + why), rest.map((line) => h('p', {}, line))];
 }
@@ -323,7 +330,7 @@ function meter(value, high, hot, tooHot, note) {
 }
 
 const chip = (t) => {
-  const [word, tone] = STATUS[t.status];
+  const [word, tone] = statusOf(t);
   return h('span', { class: 'status ' + tone }, word);
 };
 

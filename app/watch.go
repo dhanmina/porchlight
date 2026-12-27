@@ -33,13 +33,20 @@ type App struct {
 	update   Update
 	guests   []check.Guest // what Proxmox had the last time
 	backups  Backups
-	ips      map[string][]string // server, its addresses
-	names    map[string]string   // name of a host, its address
+	ips      map[string][]string     // server, its addresses
+	names    map[string]string       // name of a host, its address
+	domains  map[string]check.Domain // host of a website, its name
+	docker   Containers
+	peek     time.Time // until then the owner looks at the list of containers
+	hears    bool      // the helper is new enough to tell about containers
+	here     check.Here
 
 	hurry   chan struct{} // check again now
 	tell    chan struct{} // messages may be waiting
 	closing chan struct{} // Porchlight stops
 	order   chan struct{} // the helper has something to do
+	news    chan struct{} // Docker said something
+	around  chan struct{} // a new Porchlight has to look around
 	learn   chan struct{} // Proxmox may know something new
 }
 
@@ -49,6 +56,7 @@ type State struct {
 	Unknown   bool // nobody could tell this time
 	Off       bool // turned off in Proxmox
 	Why       string
+	How       string // how a container is down
 	FirstFail time.Time
 	Fails     int
 	Down      bool
@@ -81,6 +89,7 @@ func newApp(dir string) (*App, error) {
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
+		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), around: make(chan struct{}, 1),
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
@@ -194,7 +203,10 @@ func (a *App) round(ctx context.Context) {
 		})
 	}
 	for _, t := range things {
-		if t.IsServer() {
+		if t.Kind == model.KindHere {
+			results[t.ID] = a.here.Read()
+		}
+		if t.IsServer() || t.Kind == model.KindContainer {
 			continue
 		}
 		run(func() {
@@ -216,6 +228,7 @@ func (a *App) round(ctx context.Context) {
 		a.seeGuests(found)
 	}
 	a.addReports(results, now)
+	a.addContainers(results, now)
 	a.judge(results, now)
 	a.checked = now
 	a.judgeSpace(now)
@@ -279,7 +292,7 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 			continue
 		}
 		st := a.state(t.ID)
-		st.Unknown, st.Off, st.Why = r.Unknown, r.Off, r.Why
+		st.Unknown, st.Off, st.Why, st.How = r.Unknown, r.Off, r.Why, r.How
 		if r.Unknown {
 			continue
 		}
@@ -325,6 +338,7 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 	}
 	a.judgeDown(now)
 	a.judgeNumbers(now)
+	a.judgeDomains(now)
 	a.judgeGraphs(now)
 	a.judgeBackups(now)
 }
@@ -352,7 +366,7 @@ func (a *App) judgeBlind(results map[string]check.Result, now time.Time) {
 	tried, failing := 0, 0
 	for _, t := range a.settings.Things {
 		r, ok := results[t.ID]
-		if !ok || r.Unknown || t.Kind == model.KindScript || t.OkayOff || a.pausedBy(t.ID, now) != "" {
+		if !ok || r.Unknown || !overNetwork(t) || t.OkayOff || a.pausedBy(t.ID, now) != "" {
 			continue
 		}
 		tried++
@@ -371,9 +385,17 @@ func (a *App) judgeBlind(results map[string]check.Result, now time.Time) {
 	blind.Fails++
 	blind.Down = blind.Fails >= 2 && now.Sub(blind.FirstFail) >= time.Duration(a.settings.Alerts.After-5)*time.Second
 	for id, r := range results {
+		if t, _ := a.settings.Thing(id); !overNetwork(t) {
+			continue
+		}
 		r.OK, r.Unknown, r.Why = false, true, "Porchlight cannot reach your network right now."
 		results[id] = r
 	}
+}
+
+// overNetwork tells if we ask for this thing ourselves, over the network.
+func overNetwork(t model.Thing) bool {
+	return t.Kind != model.KindScript && t.Kind != model.KindHere && t.Kind != model.KindContainer
 }
 
 // nightly makes the copy at 2:30 and keeps the history small.

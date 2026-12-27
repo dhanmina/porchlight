@@ -27,7 +27,13 @@ const (
 	KindPort     = "port"
 	KindPing     = "ping"
 	KindDNS      = "dns"
+
+	KindHere      = "here"      // the server that Porchlight runs on
+	KindContainer = "container" // a Docker container beside Porchlight, its address is its name
 )
+
+// Form is how the settings are written. It goes up when an older Porchlight could not read them.
+const Form = 1
 
 const InternetID = "internet"
 
@@ -55,10 +61,12 @@ func (t Thing) Since() int64 { return max(t.Added, t.Cleared) }
 
 // IsHost tells if it is a real computer, not a container or VM. Only those have a temperature.
 func (t Thing) IsHost() bool {
-	return t.Kind == KindScript || t.Kind == KindProxmox && strings.HasPrefix(t.Address, "node/")
+	return t.Kind == KindScript || t.Kind == KindHere || t.Kind == KindProxmox && strings.HasPrefix(t.Address, "node/")
 }
 
-func (t Thing) IsServer() bool { return t.Kind == KindProxmox || t.Kind == KindScript }
+func (t Thing) IsServer() bool {
+	return t.Kind == KindProxmox || t.Kind == KindScript || t.Kind == KindHere
+}
 
 // Limits holds what one thing does differently. Empty means "same as everything".
 type Limits struct {
@@ -78,6 +86,7 @@ type Alerts struct {
 	CPUFor   int  `json:"cpuFor"` // minutes above 90%, 0 is off
 	Slow     bool `json:"slow"`
 	Cert     bool `json:"cert"`
+	Domain   bool `json:"domain"`
 	Backup   int  `json:"backup"` // days a backup may be old, 0 is off
 	Remind   int  `json:"remind"` // minutes, 0 is off. 60 is once, longer repeats.
 }
@@ -137,6 +146,7 @@ type TelegramLink struct {
 
 // Settings is everything in settings.json. It never holds a password or token.
 type Settings struct {
+	Form       int              `json:"form"`
 	Things     []Thing          `json:"things"`
 	Alerts     Alerts           `json:"alerts"`
 	Quiet      QuietHours       `json:"quiet"`
@@ -158,6 +168,8 @@ type Settings struct {
 	ToldUpdate string           `json:"toldUpdate,omitempty"` // the last version we sent a message about
 	AutoUpdate bool             `json:"autoUpdate,omitempty"` // at night, without asking
 	AutoHour   int              `json:"autoHour"`             // hour of the day for that
+	Docker     Docker           `json:"docker"`
+	Found      *Found           `json:"found,omitempty"` // until the owner saw it
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
@@ -231,7 +243,7 @@ type EmailLink struct {
 func NormalSettings() Settings {
 	return Settings{
 		Things:   []Thing{{ID: InternetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
-		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Backup: 8, Remind: 60},
+		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Domain: true, Backup: 8, Remind: 60},
 		Quiet:    QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
 		Look:     Look{Theme: "auto", Clock: "auto", Heat: "c", Style: "soft", Color: "c1"},
 		Often:    20,
@@ -251,6 +263,11 @@ func (s Settings) Thing(id string) (Thing, bool) {
 		}
 	}
 	return Thing{}, false
+}
+
+// Has tells if we already watch something at that address.
+func (s Settings) Has(kind, address string) bool {
+	return slices.ContainsFunc(s.Things, func(t Thing) bool { return t.Kind == kind && t.Address == address })
 }
 
 // Parents lists what a thing runs on, nearest first.
@@ -283,6 +300,7 @@ func (s Settings) Location() *time.Location {
 
 // Check fixes what is missing and refuses what makes no sense.
 func (s *Settings) Check() error {
+	s.Form = max(s.Form, Form)
 	if s.Things == nil {
 		s.Things = []Thing{}
 	}
@@ -437,7 +455,7 @@ func (t *Thing) Check() error {
 		return errors.New("The time before a message can be from 10 seconds to a day.")
 	}
 	switch t.Kind {
-	case KindInternet, KindScript:
+	case KindInternet, KindScript, KindHere:
 	case KindWebsite:
 		if !strings.Contains(t.Address, "://") {
 			t.Address = "http://" + t.Address
@@ -450,7 +468,7 @@ func (t *Thing) Check() error {
 		if _, _, err := SplitPort(t.Address); err != nil {
 			return errors.New("Type the address and the port, like 192.168.1.5:22.")
 		}
-	case KindPing, KindDNS, KindProxmox:
+	case KindPing, KindDNS, KindProxmox, KindContainer:
 		if t.Address == "" || strings.ContainsAny(t.Address, " \t\n") {
 			return errors.New("Type its address.")
 		}

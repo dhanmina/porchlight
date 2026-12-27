@@ -11,6 +11,10 @@ export const WAYS = {
 export const connected = (s) => Object.keys(WAYS).filter((w) => s.ways[w].connected);
 export const broken = (s) => connected(s).filter((w) => s.ways[w].error);
 
+// Another page may ask to open one of them.
+let wanted = '';
+export const openWay = (way) => (wanted = way);
+
 const field = (props) => h('input', { class: 'field', required: true, autocomplete: 'off', ...props });
 const label = (name, help, input) => h('label', {}, h('span', {}, name), help && h('small', {}, help), input);
 
@@ -258,6 +262,10 @@ function row(app, way, again, say) {
   if (!state.connected) {
     const button = openers(place, 'Cancel', 'button').opener('Set up', () => FORMS[way](app, saved));
     button.classList.add('way-button');
+    if (wanted === way) {
+      wanted = '';
+      requestAnimationFrame(() => button.click());
+    }
     return [choice({ name, help: about, field: button }), place];
   }
   const manage = () => {

@@ -1,5 +1,4 @@
 import {
-  STATUS,
   ask,
   big,
   h,
@@ -14,6 +13,7 @@ import {
   pausedWords,
   percent,
   span,
+  statusOf,
 } from './ui.js';
 import { backLink, lastView } from './nav.js';
 import { drivesPart } from './drives.js';
@@ -46,12 +46,13 @@ export function thingPage(app, id, more) {
   const showStatus = () => {
     const t = find();
     if (!t) return;
-    const [word, tone] = STATUS[t.status];
+    const [word, tone] = statusOf(t);
     const about = t.about && (/[.!?]$/.test(t.about) ? t.about : t.about + '.');
     status.replaceChildren(
       h('b', { class: 'strong ' + tone }, word),
       '. ',
       ...[howLong(app.state, t), about].filter(Boolean).join(' '),
+      ...domainWords(t),
     );
   };
   const showTop = () => {
@@ -234,6 +235,16 @@ export function thingPage(app, id, more) {
   return page;
 }
 
+// When somebody has to renew the name of a website.
+function domainWords(t) {
+  if (!t.domain) return [];
+  const end = new Date(t.domain.end * 1000).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' });
+  const words = t.domain.end
+    ? `Domain: until ${end}`
+    : `Domain: names with .${t.domain.name.split('.').at(-1)} don't tell when they end`;
+  return [h('br'), words];
+}
+
 // How long it has been like this. A server knows when it started. For a website,
 // nobody knows what happened before Porchlight was here.
 function howLong(state, t) {
@@ -309,7 +320,11 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
   const few = view.allEvents || events.length <= FEW + 1 ? events : events.slice(0, FEW);
   const disks = drives();
   const happened = [
-    h('h2', { class: 'section', style: 'margin-top: 28px' }, 'What happened'),
+    h(
+      'h2',
+      { class: 'section', style: t.kind === 'container' ? 'margin-top: 0' : 'margin-top: 28px' },
+      'What happened',
+    ),
     h(
       'div',
       { class: 'card rows' },
@@ -358,7 +373,7 @@ function graphsAndEvents(t, data, range, pick, view, drives) {
             ),
           cards,
         )
-      : h('div', { class: 'card soft' }, 'The graphs start after the first few checks.'),
+      : t.kind !== 'container' && h('div', { class: 'card soft' }, 'The graphs start after the first few checks.'),
     cards.length > 0 &&
       h(
         'p',
