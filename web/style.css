@@ -1269,6 +1269,17 @@ textarea.field {
   max-width: 420px;
   padding: 6px 0 18px;
 }
+.strength {
+  margin: 6px 0 0;
+}
+.strength.easy b,
+.strength.weak b {
+  color: var(--bad);
+}
+.strength.good b,
+.strength.strong b {
+  color: var(--good);
+}
 .file-row {
   display: flex;
   flex-wrap: wrap;

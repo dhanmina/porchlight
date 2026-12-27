@@ -47,6 +47,7 @@ type App struct {
 	order     chan struct{} // the helper has something to do
 	restart   chan struct{} // a restored backup is ready
 	link      backupLink    // a download that waits
+	waiting   waiting       // a checked backup that waits for a yes
 	restoring sync.Mutex    // one backup at a time
 	news      chan struct{} // Docker said something
 	around    chan struct{} // a new Porchlight has to look around

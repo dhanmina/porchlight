@@ -148,7 +148,7 @@ func (a *App) finishNote(ctx context.Context, now time.Time) {
 		}
 	}
 	a.mu.Unlock()
-	m := model.Message{Title: "Porchlight is updated to " + Version, Lines: append([]string{"It was " + note.From + "."}, newsLines(note.News)...)}
+	m := model.Message{Title: "Porchlight is updated to " + Version, Lines: newsLines(note.News)}
 	left := map[string]string{}
 	for name, send := range senders {
 		if _, err := send(ctx, m, note.Sent[name], "porchlight-update", true); err != nil {

@@ -299,7 +299,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		keep := model.CopyOf(a.settings)
 		s.Things, s.Proxmox, s.Telegram, s.Paused = keep.Things, keep.Proxmox, keep.Telegram, keep.Paused
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
-		s.Form, s.Docker, s.Found, s.SavedAt = keep.Form, keep.Docker, keep.Found, keep.SavedAt
+		s.Form, s.Docker, s.Found, s.SavedAt, s.Restored = keep.Form, keep.Docker, keep.Found, keep.SavedAt, keep.Restored
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
@@ -311,10 +311,11 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 // noThanks remembers a "no", so Porchlight does not ask the same thing again.
 func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 	var in struct {
-		Link   []string // things that do not run on that server
-		Guest  string   // something new in Proxmox
-		Backup []string // these need no backup
-		Found  bool     // the owner saw what we found
+		Link     []string // things that do not run on that server
+		Guest    string   // something new in Proxmox
+		Backup   []string // these need no backup
+		Found    bool     // the owner saw what we found
+		Restored bool     // and what came back
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -334,6 +335,9 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		if in.Found {
 			s.Found = nil
+		}
+		if in.Restored {
+			s.Restored = nil
 		}
 		if in.Guest != "" && !slices.Contains(s.Seen, in.Guest) {
 			s.Seen = append(s.Seen, in.Guest)

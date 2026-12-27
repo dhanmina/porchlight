@@ -42,7 +42,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	asVersion(t, "v1.10")
 	h := newHouse(t)
 	b := openBrowser(t, h.app)
-	b.call("POST", "/api/start", map[string]string{"password": "a long password"}, 200)
+	b.call("POST", "/api/start", map[string]string{"password": "a blue mango tree"}, 200)
 	if code, _ := helper(t, b, "", "hello"); code != 401 {
 		t.Fatal("a helper without a key got", code)
 	}
@@ -101,7 +101,7 @@ func TestUpdateFromThePage(t *testing.T) {
 	}
 
 	// This time it works, but the helper loses its power before it can say so.
-	b.call("POST", "/api/login", map[string]string{"password": "a long password"}, 200)
+	b.call("POST", "/api/login", map[string]string{"password": "a blue mango tree"}, 200)
 	b.call("POST", "/api/update/now", nil, 200)
 	Version = "v1.11"
 	h.start()
@@ -184,7 +184,7 @@ func TestOneMessageForAnUpdate(t *testing.T) {
 	h.app.finishNote(t.Context(), h.now)
 	h.phone.offline.Store(false)
 	h.app.finishNote(t.Context(), h.now)
-	h.want(1, "Porchlight is updated to v1.11", "It was v1.10.", "• Jobs")
+	h.want(1, "Porchlight is updated to v1.11", "• Jobs")
 	if h.app.secrets.UpdateNote != nil {
 		t.Fatal("it would change the message again and again")
 	}
@@ -229,7 +229,7 @@ func TestUpdatedMessage(t *testing.T) {
 	h := newHouse(t)
 	h.app.secrets.Updating = &model.Updating{Version: "v1.11", From: "v1.10", News: []string{"Jobs"}, Auto: true, At: h.now.Unix()}
 	h.app.endUpdate("v1.11", true, "", h.now)()
-	h.want(1, "Porchlight updated itself to v1.11", "It was v1.10.", "Jobs")
+	h.want(1, "Porchlight updated itself to v1.11", "Jobs")
 	h.app.secrets.Updating = &model.Updating{Version: "v1.11", From: "v1.10", At: h.now.Unix()}
 	if h.app.endUpdate("v1.11", true, "", h.now) != nil {
 		t.Fatal("a message to someone who just pressed the button")

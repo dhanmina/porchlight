@@ -1,5 +1,6 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
 import { ask, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
+import { aboutBackup } from './backup.js';
 import { WAYS, broken, connected, openWay } from './messages.js';
 
 // A pause without an end is easy to forget, so it stays on the page.
@@ -70,13 +71,30 @@ export function unsaved(app) {
   );
 }
 
+// After a restore, so nobody has to wonder if it worked.
+export function cameBack(app) {
+  const back = app.state.settings.restored;
+  if (!back) return null;
+  return h(
+    'div',
+    { class: 'card notice', role: 'status' },
+    h(
+      'span',
+      {},
+      h('b', { class: 'strong' }, 'Everything is back. '),
+      h('span', { class: 'soft' }, `From the backup of ${aboutBackup(back)}.`),
+    ),
+    h('button', { class: 'button', onclick: press(app, () => ask('POST', 'no', { restored: true })) }, 'Okay'),
+  );
+}
+
 // A new Porchlight says once what it found by itself.
 export function lookingAround(app) {
   const s = app.state.settings;
   if (s.docker.first) {
     return h(
       'div',
-      { class: 'card soft', role: 'status' },
+      { class: 'card notice soft', role: 'status' },
       'Looking for what runs on this server. This takes about 15 seconds.',
     );
   }

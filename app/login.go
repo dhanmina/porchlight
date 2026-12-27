@@ -26,8 +26,11 @@ const (
 func trimLine(s string) string { return strings.TrimRight(s, "\r\n") }
 
 func hashPassword(password string) (string, error) {
-	if len(password) < 8 {
-		return "", errors.New("Use at least 8 letters or numbers.")
+	switch s := strength(password); {
+	case s == easy:
+		return "", errors.New("That is too easy to guess. Take a few words together, like the names of four things you see.")
+	case s < good:
+		return "", errors.New("That is weak. Make it longer.")
 	}
 	if len(password) > 200 {
 		return "", errors.New("That password is too long.")

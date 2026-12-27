@@ -23,6 +23,7 @@ import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
 import { restoreForm, saveForm } from './backup.js';
+import { strengthLine } from './strength.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
@@ -521,7 +522,6 @@ const PARTS = {
         type: 'password',
         autocomplete: 'new-password',
         required: true,
-        minlength: 8,
       });
       const bad = h('p', { class: 'wrong-text', role: 'alert' });
       return h(
@@ -546,16 +546,17 @@ const PARTS = {
           },
         },
         h('label', {}, h('span', {}, 'Old password'), old),
-        h('label', {}, h('span', {}, 'New password'), next),
+        h('label', {}, h('span', {}, 'New password'), next, strengthLine(next)),
         bad,
         h('div', {}, h('button', { class: 'button main' }, 'Change password')),
       );
     };
+    const changeButton = opener('Change', form);
     return [
       choice({
         name: 'Password',
         help: 'To sign in to Porchlight',
-        field: opener('Change', form),
+        field: changeButton,
       }),
       change,
       choice({
@@ -564,14 +565,19 @@ const PARTS = {
           ? 'Last saved ' + new Date(saved * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' })
           : 'Everything in one file: settings, history and connections',
         field: saving.opener('Save a backup', () =>
-          saveForm(() =>
-            saving.close(
-              h(
-                'p',
-                { class: 'right-text', style: 'padding-bottom: 15px' },
-                'It is in your downloads. Keep it somewhere else than on this server.',
+          saveForm(
+            () =>
+              saving.close(
+                h(
+                  'p',
+                  { class: 'right-text', style: 'padding-bottom: 15px' },
+                  'Look in your downloads. Keep the file somewhere else than on this server.',
+                ),
               ),
-            ),
+            () => {
+              saving.close();
+              changeButton.click();
+            },
           ),
         ),
       }),
@@ -579,15 +585,7 @@ const PARTS = {
       choice({
         name: 'Get everything back',
         help: 'From a backup that you saved, also from another server',
-        field: opening.opener('Open a backup', () =>
-          restoreForm(() =>
-            sure(
-              'Replace everything here?',
-              'The settings and history that are here now go away. The ones from the backup come back.',
-              'Replace it',
-            ),
-          ),
-        ),
+        field: opening.opener('Open a backup', () => restoreForm(false)),
       }),
       openPlace,
       choice({

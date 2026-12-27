@@ -29,6 +29,13 @@ type Docker struct {
 	First bool     `json:"first,omitempty"` // a new install that has not looked around yet
 }
 
+// Restored is what came back from a backup. The page says it once.
+type Restored struct {
+	At         int64 `json:"at"` // when the backup was saved
+	Things     int   `json:"things"`
+	Containers int   `json:"containers"`
+}
+
 // Found is what a new install found by itself. The page says it once.
 type Found struct {
 	At         int64 `json:"at"`

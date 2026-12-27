@@ -1,5 +1,6 @@
 import { h, mark, ask, command } from './ui.js';
 import { restoreForm } from './backup.js';
+import { strengthLine } from './strength.js';
 
 // A new server gets everything from the old one.
 function restorePage(back) {
@@ -9,7 +10,7 @@ function restorePage(back) {
     mark(68, 'wait'),
     h('h1', {}, 'Get everything back'),
     h('p', { class: 'soft' }, 'Your settings, history and connections come from the file.'),
-    restoreForm(),
+    restoreForm(true),
     h('p', { class: 'gap' }, h('button', { class: 'link', type: 'button', onclick: back }, 'Start without a backup')),
   );
 }
@@ -39,7 +40,6 @@ export function loginPage({ new: isNew, closed }, done) {
     name: 'password',
     autocomplete: isNew ? 'new-password' : 'current-password',
     required: true,
-    minlength: isNew ? 8 : 1,
   });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, isNew ? 'Start' : 'Sign in');
@@ -75,7 +75,7 @@ export function loginPage({ new: isNew, closed }, done) {
       'form',
       { class: 'form', onsubmit: send },
       h('input', { type: 'text', name: 'username', value: 'porchlight', autocomplete: 'username', hidden: true }),
-      h('label', {}, h('span', {}, 'Password'), isNew && h('small', {}, 'At least 8 letters or numbers'), field),
+      h('label', {}, h('span', {}, 'Password'), field, isNew && strengthLine(field)),
       wrong,
       h('div', {}, button),
     ),

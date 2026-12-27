@@ -208,7 +208,7 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 	}
 	a.secrets.Updating = nil
 	a.secrets.LastUpdate = &model.UpdateResult{Version: version, From: job.From, OK: good, Why: why, At: now.Unix(), Auto: job.Auto, News: job.News}
-	m := model.Message{Title: "Porchlight updated itself to " + version, Lines: append([]string{"It was " + job.From + "."}, newsLines(job.News)...)}
+	m := model.Message{Title: "Porchlight updated itself to " + version, Lines: newsLines(job.News)}
 	if !good {
 		// We just started again, and do not know yet that there is a new version.
 		if a.update.Version == "" {

@@ -101,7 +101,7 @@ func TestFirstPassword(t *testing.T) {
 	started = time.Now().Add(-48 * time.Hour)
 	b := openBrowser(t, app)
 	b.call("POST", "/api/start", map[string]string{"password": "short"}, 400)
-	b.call("POST", "/api/start", map[string]string{"password": "the owner"}, 200)
+	b.call("POST", "/api/start", map[string]string{"password": "the owner is here"}, 200)
 	openBrowser(t, app).call("POST", "/api/start", map[string]string{"password": "too late"}, 403)
 }
 

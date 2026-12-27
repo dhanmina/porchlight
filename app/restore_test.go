@@ -2,7 +2,11 @@ package app
 
 import (
 	"bytes"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -80,7 +84,24 @@ func TestBackupMovesEverything(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dir, backup.Folder)); err == nil {
 		t.Fatal("a bad backup stays on the disk")
 	}
-	n.restore("long enough", []byte(file), 200)
+	id := func() string {
+		var found struct {
+			ID     string
+			Things int
+		}
+		json.Unmarshal([]byte(n.restore("long enough", []byte(file), 200)), &found)
+		if found.Things == 0 {
+			t.Fatal("it does not say what is in it")
+		}
+		return found.ID
+	}
+	// Nothing happens before a yes, and a no removes it.
+	n.call("POST", "/api/restore/use", map[string]string{"id": "guess"}, 400)
+	n.call("POST", "/api/restore/use", map[string]any{"id": id(), "no": true}, 200)
+	if _, err := os.Stat(filepath.Join(dir, backup.Folder)); err == nil || len(app.restart) != 0 {
+		t.Fatal("no means no")
+	}
+	n.call("POST", "/api/restore/use", map[string]string{"id": id()}, 200)
 	select {
 	case <-app.restart:
 	default:
@@ -94,7 +115,7 @@ func TestBackupMovesEverything(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer app.store.Close()
-	if _, ok := app.settings.Thing("media"); !ok || app.secrets.Proxmox != "proxmox-key" || app.secrets.UpdateKey != "new-helper" || app.settings.Docker.Host != "" || !app.settings.Docker.Watch {
+	if _, ok := app.settings.Thing("media"); !ok || app.secrets.Proxmox != "proxmox-key" || app.secrets.UpdateKey != "new-helper" || app.settings.Docker.Host != "" || !app.settings.Docker.Watch || app.settings.Restored == nil {
 		t.Fatalf("%+v %+v", app.settings.Docker, app.secrets.UpdateKey)
 	}
 	// This device is signed in, the ones of the old server are not.
@@ -118,6 +139,8 @@ func TestStrangersCannotRestore(t *testing.T) {
 	stranger.call("GET", link, nil, 401)
 	_, file := b.backup("long enough")
 	stranger.restore("long enough", []byte(file), 401)
+	b.restore("long enough", []byte(file), 200)
+	stranger.call("POST", "/api/restore/use", map[string]string{"id": h.app.waiting.id}, 401)
 	res, err := stranger.http.Post(stranger.base+"/api/restore", "text/plain", strings.NewReader("x"))
 	if err != nil || res.StatusCode != http.StatusUnauthorized {
 		t.Fatal(res, err)
@@ -142,4 +165,26 @@ func mustURL(text string) *url.URL {
 		panic(err)
 	}
 	return u
+}
+
+func TestWeakPasswordOfABackup(t *testing.T) {
+	h := newHouse(t)
+	b := openBrowser(t, h.app)
+	b.call("POST", "/api/start", map[string]string{"password": "12345678"}, 400)
+	b.call("POST", "/api/start", map[string]string{"password": "long enough"}, 200)
+	// Somebody who chose it before the check still gets in.
+	h.app.secrets.Password = weakHash("dhan1234")
+	b.call("POST", "/api/login", map[string]string{"password": "dhan1234"}, 200)
+	if out := b.call("POST", "/api/backup", map[string]any{"password": "dhan1234"}, 200); !strings.Contains(out, "weak") {
+		t.Fatal(out)
+	}
+	if out := b.call("POST", "/api/backup", map[string]any{"password": "dhan1234", "anyway": true}, 200); !strings.Contains(out, "link") {
+		t.Fatal(out)
+	}
+}
+
+func weakHash(password string) string {
+	salt := make([]byte, 16)
+	key, _ := pbkdf2.Key(sha256.New, password, salt, hashRepeats, 32)
+	return fmt.Sprintf("%d$%s$%s", hashRepeats, hex.EncodeToString(salt), hex.EncodeToString(key))
 }

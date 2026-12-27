@@ -188,7 +188,6 @@ export function updatesPart(app, save, again) {
         'div',
         { class: 'update' },
         h('h3', {}, (u.last.auto ? 'Porchlight updated itself to ' : 'Updated to ') + version),
-        h('p', { class: 'soft' }, `It was ${u.last.from}.`),
         u.last.news?.length > 0 && newsList(u.last.news),
       ),
     u.ready

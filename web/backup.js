@@ -1,8 +1,18 @@
 // One file with everything, locked with the password of Porchlight.
-import { ask, h, mark } from './ui.js';
+import { ask, clock, h, mark, sure } from './ui.js';
+
+// "December 27, 10:58 PM, with 14 servers and websites"
+export function aboutBackup({ at, things, containers }) {
+  const day = new Date(at * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' });
+  const parts = [
+    things > 0 && `${things} ${things === 1 ? 'server or website' : 'servers and websites'}`,
+    containers > 0 && `${containers} ${containers === 1 ? 'container' : 'containers'}`,
+  ].filter(Boolean);
+  return `${day}, ${clock(at)}` + (parts.length ? ', with ' + parts.join(', and ') : '');
+}
 
 // The browser downloads it like any other file, so big ones work too.
-export function saveForm(finished) {
+export function saveForm(finished, changePassword) {
   const password = h('input', {
     class: 'field',
     type: 'password',
@@ -12,12 +22,29 @@ export function saveForm(finished) {
   });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, 'Save the file');
-  const send = async (e) => {
-    e.preventDefault();
+  const warning = h('div');
+  const save = async (anyway) => {
     button.disabled = true;
     wrong.textContent = '';
     try {
-      const { link } = await ask('POST', 'backup', { password: password.value });
+      const { link, weak } = await ask('POST', 'backup', { password: password.value, anyway });
+      if (weak) {
+        button.hidden = true;
+        warning.replaceChildren(
+          h(
+            'p',
+            { class: 'warn' },
+            'Your password is easy to guess, and this file has your connections in it. Change it first.',
+          ),
+          h(
+            'div',
+            { class: 'buttons gap' },
+            h('button', { class: 'button main', type: 'button', onclick: changePassword }, 'Change it'),
+            h('button', { class: 'button', type: 'button', onclick: () => save(true) }, 'Save anyway'),
+          ),
+        );
+        return;
+      }
       const a = h('a', { href: link, download: '', hidden: true });
       document.body.append(a);
       a.click();
@@ -29,6 +56,14 @@ export function saveForm(finished) {
       password.select();
     }
   };
+  const send = (e) => {
+    e.preventDefault();
+    save(false);
+  };
+  password.addEventListener('input', () => {
+    warning.replaceChildren();
+    button.hidden = button.disabled = false;
+  });
   return h(
     'form',
     { class: 'form backup-form', onsubmit: send },
@@ -40,12 +75,15 @@ export function saveForm(finished) {
       password,
     ),
     wrong,
+    warning,
     h('div', {}, button),
   );
 }
 
-// ask is a question before what is here now goes away. A new Porchlight has nothing yet.
-export function restoreForm(question) {
+// First it checks the file and the password. Then it asks, because what is here now goes away.
+// A new Porchlight has nothing yet, so there it does not ask.
+export function restoreForm(isNew) {
+  const words = isNew ? 'Get everything back' : 'Check the backup';
   const file = h('input', { type: 'file', hidden: true });
   const name = h('span', { class: 'soft file-name' }, 'Its name begins with "porchlight"');
   const choose = h('button', { class: 'button', type: 'button', onclick: () => file.click() }, 'Choose the file');
@@ -65,14 +103,13 @@ export function restoreForm(question) {
     required: true,
   });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const button = h('button', { class: 'button main' }, 'Get everything back');
+  const button = h('button', { class: 'button main' }, words);
   const send = async (e) => {
     e.preventDefault();
     if (!file.files[0]) {
       wrong.textContent = 'Choose the file first.';
       return;
     }
-    if (question && !(await question())) return;
     button.disabled = true;
     button.textContent = 'Reading the file';
     wrong.textContent = '';
@@ -84,12 +121,19 @@ export function restoreForm(question) {
         throw new Error('The file did not arrive. Try again.');
       });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'That did not work.');
-      waitForStart();
+      const found = await res.json();
+      const text = `This backup is from ${aboutBackup(found)}. What is here now goes away.`;
+      const yes = isNew || (await sure('Replace everything here?', text, 'Replace it'));
+      await ask('POST', 'restore/use', { id: found.id, no: !yes });
+      if (yes) {
+        waitForStart();
+        return;
+      }
     } catch (err) {
       wrong.textContent = err.message;
-      button.disabled = false;
-      button.textContent = 'Get everything back';
     }
+    button.disabled = false;
+    button.textContent = words;
   };
   return h(
     'form',

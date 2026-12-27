@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.14.1
+- Know that a restore worked: Your Overview says that everything is back, and from which backup.
+- See what is in a backup before it replaces anything: Porchlight checks the file and its password first.
+- Choose a password that is hard to guess: You see how strong it is while you type.
+- Save more than one backup a day: Each file has its time in its name.
+
 ## v1.14
 - Get everything back after a broken disk, or move to a new server: Save one locked file in Settings, Password and backup. A new Porchlight opens it on its first page.
 - See how high a line is on your Overview: The graphs there now have numbers and times at the side.

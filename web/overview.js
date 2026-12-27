@@ -19,7 +19,7 @@ import { containerRows, containersOf } from './containers.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
 import { heading, pointed, sorted, titles } from './sort.js';
-import { freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
+import { cameBack, freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -179,6 +179,7 @@ function build(app, again, peek, togglePeek) {
         { class: 'trouble' },
         s.problems.map((p) => problemCard(app, p)),
       ),
+    cameBack(app),
     lookingAround(app),
     pauses(app),
     notice(app),
