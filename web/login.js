@@ -1,6 +1,9 @@
-import { h, mark, ask, command, passwordBox } from './ui.js';
+import { h, mark, ask, passwordBox } from './ui.js';
 import { restoreForm } from './backup.js';
 import { strengthLine } from './strength.js';
+import { codeBox } from './second.js';
+
+const HELP = 'https://github.com/dhanmina/porchlight/blob/main/docs/help.md';
 
 // A new server gets everything from the old one.
 function restorePage(back) {
@@ -21,15 +24,63 @@ function closedPage() {
     'main',
     { class: 'login' },
     mark(68, 'off'),
-    h('h1', {}, 'Choose a password on the server'),
+    h('h1', {}, 'Nobody can sign in right now'),
+    h('p', { class: 'soft' }, 'Only the owner can fix this, on the server itself.'),
     h(
       'p',
-      { class: 'soft' },
-      'The file with the passwords is gone. Your servers and history are still here, so not everybody may choose a new one.',
+      { class: 'gap' },
+      h('a', { class: 'link', href: HELP, target: '_blank', rel: 'noopener' }, 'How the owner fixes it'),
     ),
-    h('p', { class: 'soft gap' }, 'With Docker, run this on the server. Then open this page again.'),
-    command('docker exec -it porchlight /porchlight password'),
   );
+}
+
+// The second step: the code from the phone, or a spare one.
+function codePage(ticket, done, back) {
+  const wrong = h('p', { class: 'wrong-text', role: 'alert' });
+  const button = h('button', { class: 'button main' }, 'Sign in');
+  const words = h('p', { class: 'soft' });
+  const title = h('h1');
+  const name = h('span');
+  const place = h('span');
+  const help = h('div', { class: 'gap' });
+  let input;
+  const send = async (e) => {
+    e.preventDefault();
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await ask('POST', 'login/code', { ticket, code: input.value });
+      return done();
+    } catch (err) {
+      if (err.status === 410) return back(err.message);
+      wrong.textContent = err.message;
+    }
+    button.disabled = false;
+    input.select();
+  };
+  const show = (spare) => {
+    wrong.textContent = '';
+    input = spare
+      ? h('input', { class: 'field code', type: 'text', autocomplete: 'off', autocapitalize: 'none', required: true })
+      : codeBox(() => form.requestSubmit());
+    title.textContent = spare ? 'A spare code' : 'The code from your phone';
+    words.textContent = spare
+      ? 'Type one of the spare codes that you saved. Each one works once.'
+      : 'Open the password app on your phone.';
+    name.textContent = spare ? 'Spare code' : 'The 6 digits';
+    place.replaceChildren(input);
+    help.replaceChildren(
+      h(
+        'button',
+        { class: 'link', type: 'button', onclick: () => show(!spare) },
+        spare ? 'I have my phone' : 'I lost my phone',
+      ),
+    );
+    setTimeout(() => input.focus());
+  };
+  const form = h('form', { class: 'form', onsubmit: send }, h('label', {}, name, place), wrong, h('div', {}, button));
+  show(false);
+  return h('main', { class: 'login' }, mark(68, 'on'), title, words, form, help);
 }
 
 export function loginPage({ new: isNew, closed }, done) {
@@ -41,11 +92,20 @@ export function loginPage({ new: isNew, closed }, done) {
     e.preventDefault();
     button.disabled = true;
     try {
-      await ask('POST', isNew ? 'start' : 'login', {
+      const { ticket } = await ask('POST', isNew ? 'start' : 'login', {
         password: field.value,
         zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
-      done();
+      if (!ticket) return done();
+      button.disabled = false;
+      field.value = '';
+      const second = codePage(ticket, done, (words) => {
+        second.replaceWith(page);
+        wrong.textContent = words;
+        field.focus();
+      });
+      wrong.textContent = '';
+      page.replaceWith(second);
     } catch (err) {
       wrong.textContent = err.message;
       button.disabled = false;

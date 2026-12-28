@@ -310,7 +310,7 @@ func TestEmailComesTwice(t *testing.T) {
 
 func TestNewVersion(t *testing.T) {
 	tags := `["v1.8", "v1.9", "v1.10", "v2-beta", "latest", "sha256-x"]`
-	news := "# New\n\n## v1.10\n- Jobs: They must run.\n- Domains\n\n## v1.9\n- Messages\n- Four\n- Five\n- Six\n\n## v1.8\n- Old\n"
+	news := "# New\n\n## v1.10\n- Jobs: They must run.\n- Domains\n\n## v1.9\n- Messages\n- Four\n- Five\n\n### Fixed\n- Six: It was slow.\n\n\n## v1.8\n- Old\n"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.HasPrefix(r.URL.Path, "/token"):
@@ -331,13 +331,13 @@ func TestNewVersion(t *testing.T) {
 	if err := h.app.lookForUpdate(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if u := h.app.update; u.Version != "v1.10" || strings.Join(u.News, ",") != "Jobs: They must run.,Domains,Messages,Four,And 2 smaller changes" {
+	if u := h.app.update; u.Version != "v1.10" || strings.Join(u.News, ",") != "Jobs: They must run.,Domains,Messages,Four,Five,Fixed: Six: It was slow." {
 		t.Fatalf("%+v", u)
 	}
 	h.app.tellUpdate(t.Context())
 	h.app.update.tried = time.Time{}
 	h.app.tellUpdate(t.Context())
-	h.want(1, "<b>Porchlight v1.10 is ready</b>\nYou have v1.8.", "• Jobs")
+	h.want(1, "<b>Porchlight v1.10 is ready</b>\nYou have v1.8.", "New:\n• Jobs", "• Five\nFixed:\n• Six\n")
 	if !h.phone.silent[0] {
 		t.Fatal("it must be quiet")
 	}

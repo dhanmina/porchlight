@@ -273,7 +273,7 @@ func TestContainersThatAreNotHereYet(t *testing.T) {
 	h.app.store.EndOutage(ids["web"], h.now.Add(time.Second))
 	h.app.settings.Docker.Missing = []string{"web", "db"}
 	h.app.docker = Containers{}
-	status := func() string { v, _ := h.app.viewOf(mustThing(t, h.app, ids["web"]), h.now); return v.Status }
+	status := func() string { return h.app.viewOf(mustThing(t, h.app, ids["web"]), nil, h.now).Status }
 	page := func(long time.Duration, list ...model.Container) {
 		for end := h.now.Add(long); h.now.Before(end); h.now = h.now.Add(20 * time.Second) {
 			if list != nil {

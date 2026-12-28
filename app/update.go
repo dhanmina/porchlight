@@ -2,7 +2,7 @@ package app
 
 import (
 	"context"
-	"log"
+	"fmt"
 	"maps"
 	"math/rand/v2"
 	"net/http"
@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -60,7 +61,7 @@ func (a *App) lookForUpdate(ctx context.Context) error {
 	defer a.mu.Unlock()
 	if err != nil {
 		if a.update.Error != err.Error() {
-			log.Println("Could not look for a new version:", err)
+			logs.Warn("update", "could not look for a new version", err)
 		}
 		a.update.Error = err.Error()
 		return err
@@ -123,15 +124,47 @@ func (a *App) lookNow(w http.ResponseWriter, r *http.Request) (any, error) {
 	return done, nil
 }
 
+// Notes is NEWS.md. It is in the program, so what is new can be read without the internet.
+var Notes string
+
+// newsOf gives the lines of the version that runs.
+func (a *App) newsOf(http.ResponseWriter, *http.Request) (any, error) {
+	return map[string]any{"news": check.NewsOf(Notes, Version)}, nil
+}
+
+// changesSince says what the update brought. The notes in the new version know it best, because
+// an old Porchlight asked for the lines and may have left some out.
+func changesSince(from string, asked []string) []string {
+	if mine := check.NewsSince(Notes, from, Version); len(mine) > 0 {
+		return mine
+	}
+	return asked
+}
+
+const mostTitles = 10
+
 // newsLines is for a message: only the titles, the page has the rest.
 func newsLines(news []string) []string {
-	if len(news) == 0 {
-		return nil
-	}
-	lines := []string{"New:"}
+	parts := [2][]string{}
 	for _, line := range news {
+		line, isFixed := strings.CutPrefix(line, check.Fixed)
 		title, _, _ := strings.Cut(line, ": ")
-		lines = append(lines, "• "+title)
+		k := 0
+		if isFixed {
+			k = 1
+		}
+		parts[k] = append(parts[k], "• "+title)
+	}
+	lines, more := []string{}, 0
+	for k, name := range []string{"New:", "Fixed:"} {
+		if part := parts[k]; len(part) > 0 {
+			shown := min(len(part), mostTitles)
+			lines = append(append(lines, name), part[:shown]...)
+			more += len(part) - shown
+		}
+	}
+	if more > 0 {
+		lines = append(lines, fmt.Sprintf("And %d more, in Settings, Updates.", more))
 	}
 	return lines
 }
@@ -165,10 +198,10 @@ func (a *App) tellUpdate(ctx context.Context) {
 	defer a.mu.Unlock()
 	a.secrets.UpdateNote = &model.UpdateNote{Version: version, From: Version, News: news, At: time.Now().Unix(), Sent: sent}
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
-		log.Println("Could not save where the message about the update is:", err)
+		logs.Error("update", "could not save where the message about the update is", err)
 	}
 	if err := a.change(func(s *model.Settings) error { s.ToldUpdate = version; return nil }); err != nil {
-		log.Println("Could not save that the message about the update went out:", err)
+		logs.Error("update", "could not save that the message about the update went out", err)
 		a.settings.ToldUpdate = version
 	}
 }
@@ -189,7 +222,7 @@ func (a *App) finishNote(ctx context.Context, now time.Time) {
 		}
 	}
 	a.mu.Unlock()
-	m := model.Message{Title: "Porchlight is updated to " + Version, Lines: newsLines(note.News)}
+	m := model.Message{Title: "Porchlight is updated to " + Version, Lines: newsLines(changesSince(note.From, note.News))}
 	left := map[string]string{}
 	for name, send := range senders {
 		if _, err := send(ctx, m, note.Sent[name], "porchlight-update", true); err != nil {
@@ -203,6 +236,6 @@ func (a *App) finishNote(ctx context.Context, now time.Time) {
 		a.secrets.UpdateNote = nil
 	}
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
-		log.Println("Could not save that the message about the update changed:", err)
+		logs.Error("update", "could not save that the message about the update changed", err)
 	}
 }

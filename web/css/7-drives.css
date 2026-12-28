@@ -1,0 +1,267 @@
+/* Titles that sort a list. */
+.row.names button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  margin: -14px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+}
+.row.names button[aria-pressed='true'],
+.row.names button:hover {
+  color: var(--ink);
+}
+.arrow {
+  display: inline-flex;
+  transform: rotate(90deg);
+}
+.arrow.up {
+  transform: rotate(-90deg);
+}
+.with-sort {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.with-sort.first {
+  margin-top: 0;
+}
+.sort {
+  display: none;
+  position: relative;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.sort select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px;
+}
+.sort:focus-within {
+  outline: 3px solid #2f6fe0;
+  border-radius: 8px;
+}
+
+/* The names under a graph with many lines. A wide graph has them at the end of its lines. */
+.graph {
+  container-type: inline-size;
+}
+@container (min-width: 520px) {
+  .graph > .legend {
+    display: none;
+  }
+}
+.legend {
+  display: grid;
+  margin-top: 6px;
+}
+.legend button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 15px;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.legend span {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.graph-top {
+  white-space: nowrap;
+}
+.graph-top small {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--soft);
+}
+.legend i {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--mine);
+}
+.legend b {
+  font-weight: 600;
+}
+.degrees {
+  margin-left: 8px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.degrees.bad {
+  color: var(--bad);
+  font-weight: 600;
+}
+.drive-note {
+  margin-top: 5px;
+  font-size: 14px;
+  color: var(--soft);
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.drive-note.bad {
+  color: var(--bad);
+}
+.hidden-list {
+  scroll-margin-bottom: 110px;
+}
+.hidden-list .row {
+  grid-template-columns: 34fr 66fr;
+}
+.watcher + .watcher {
+  margin-top: 14px;
+}
+a.event {
+  text-decoration: none;
+}
+
+/* The drives and what happened, also beside each other. */
+.halves {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 24px;
+}
+.halves > div {
+  min-width: 0;
+}
+.halves .drive > button {
+  grid-template-columns: minmax(0, 1fr) 100px 48px 18px;
+  gap: 8px 12px;
+}
+/* Buttons with the numbers, and one graph. */
+.tiles {
+  display: flex;
+  gap: 4px;
+}
+.card.rows.one {
+  padding-top: 12px;
+}
+.tiles button {
+  flex: 1;
+  min-width: 0;
+  min-height: 60px;
+  padding: 8px 4px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  text-align: center;
+}
+.tiles span,
+.tiles b {
+  display: block;
+  white-space: nowrap;
+}
+.tiles span {
+  font-size: 14px;
+  color: var(--soft);
+}
+.tiles b {
+  font-size: 18px;
+  font-weight: 600;
+}
+.tiles button[aria-pressed='true'] {
+  background: var(--press);
+}
+.tiles button[aria-pressed='true'] span {
+  color: var(--ink);
+}
+.tiles + .graph {
+  border-top: 0;
+}
+/* The button says the name and the number already. */
+.one .graph:not(:has(.legend)) .graph-top {
+  display: none;
+}
+
+/* The drives of a server. */
+.drive {
+  border-top: 1px solid var(--line);
+}
+.drive:first-child {
+  border-top: 0;
+}
+.drive > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px 56px 18px;
+  align-items: center;
+  gap: 8px 16px;
+  width: 100%;
+  min-height: 72px;
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.drive small {
+  display: block;
+  font-size: 14px;
+  color: var(--soft);
+}
+.drive small.bad {
+  color: var(--bad);
+}
+.drive .heat {
+  text-align: right;
+}
+.drive .turn {
+  color: var(--bar);
+}
+.drive [aria-expanded='true'] .turn {
+  transform: rotate(90deg);
+}
+/* An open drive has its own box, so you see where it ends. */
+.drive.is-open {
+  margin: 8px -12px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ground);
+}
+.drive.is-open + .drive {
+  border-top: 0;
+}
+.drive-more {
+  padding-bottom: 8px;
+}
+.drive-more:not(.one) {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 0 40px;
+}
+.drive-more .part {
+  min-width: 0;
+}
+.drive-more .graph {
+  padding: 4px 0 0;
+  border: 0;
+}
+.drive-more .choice {
+  padding: 8px 0;
+  border: 0;
+}
+.drive-more .saved:empty {
+  display: none;
+}

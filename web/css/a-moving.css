@@ -1,0 +1,197 @@
+/* A small message that goes away by itself. */
+.toasts {
+  position: fixed;
+  z-index: 6;
+  left: 16px;
+  right: 16px;
+  bottom: 28px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  max-width: 100%;
+  min-height: 48px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--ink);
+  color: var(--ground);
+  font-weight: 500;
+  pointer-events: auto;
+  animation: rise 0.18s ease-out;
+}
+.toast .link {
+  min-height: 48px;
+  color: inherit;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@media (max-width: 760px) {
+  .toasts {
+    bottom: calc(84px + env(safe-area-inset-bottom));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+
+/* After a move, and backups that go out by themselves. */
+.own-line {
+  display: block;
+}
+.auto-row > .choice {
+  border-top: 1px solid var(--line);
+}
+/* What is open stands alone in the card, with one way back. */
+.back:has(~ .sides .inside:not([hidden])) {
+  display: none;
+}
+.card:has(.inside:not([hidden])) > .card-top,
+.card:has(.inside:not([hidden])) > .card-top + p {
+  display: none;
+}
+.inside:focus {
+  outline: none;
+}
+.inside {
+  padding: 14px 0 6px;
+}
+.one .right-text {
+  padding-bottom: 15px;
+}
+.inside > .back {
+  margin: -6px 0 6px -8px;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  cursor: pointer;
+}
+.inside > h2 {
+  font-size: 22px;
+}
+.inside > .soft {
+  margin: 4px 0 0;
+}
+.when-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inside > .way-form {
+  padding: 18px 0 0;
+}
+.card .inside > form {
+  max-width: none;
+  padding: 18px 0 0;
+}
+.inside form label {
+  display: block;
+  max-width: 520px;
+}
+.inside .auto-form .choice:first-child {
+  padding-top: 0;
+}
+.secret {
+  position: relative;
+  display: block;
+}
+.form label > .secret {
+  margin: 0;
+}
+.secret .field {
+  padding-right: 72px;
+}
+.secret .show {
+  position: absolute;
+  inset: 0 2px 0 auto;
+  min-width: 60px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--good);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.notice.ask > .buttons {
+  margin-top: 6px;
+}
+.auto-form .choice:last-child {
+  padding-bottom: 0;
+}
+.move .rows > div + div,
+.move .rows > .gap {
+  border-top: 1px solid var(--line);
+}
+.move > p {
+  margin: -14px 0 20px;
+}
+.move > p:empty,
+.move .way-form:empty {
+  display: none;
+}
+/* Two buttons go under the words on a phone, or the words get too narrow. */
+.move .choice > .words {
+  min-width: 160px;
+}
+.move .arrived {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 0;
+  color: var(--good);
+  font-weight: 600;
+}
+.command.details {
+  flex-direction: column;
+  align-items: stretch;
+}
+.command.details .button {
+  order: -1;
+  align-self: flex-end;
+  margin: 6px 6px -6px;
+}
+.command.details pre {
+  max-height: 280px;
+  overflow: auto;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+.under-graph {
+  margin: 8px 4px 0;
+}
+.under-graph:empty {
+  display: none;
+}
+.card + .more-hints,
+.offers + .more-hints {
+  display: block;
+  min-height: 40px;
+  margin: -36px 0 24px;
+}
+@media (max-width: 760px) {
+  .card + .more-hints,
+  .offers + .more-hints {
+    margin: -22px 4px 24px;
+  }
+}
+
+/* A finger needs more room than a mouse. */
+@media (pointer: coarse) {
+  .ranges.tight button {
+    min-height: 40px;
+  }
+  .picker input[type='color'] {
+    width: 44px;
+    height: 40px;
+  }
+}

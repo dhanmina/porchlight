@@ -1,7 +1,12 @@
-FROM golang:1.25-alpine AS build
+# Always the newest Go, because only that one gets all fixes for security holes.
+FROM golang:1-alpine AS build
 RUN apk add --no-cache gcc musl-dev git
 WORKDIR /src
 ARG VERSION
+# SQLite takes most of the time, and it almost never changes. So it gets its own step, which
+# the next build can use again. The flags are the same as in build.sh.
+COPY go.mod go.sum ./
+RUN go mod download && CGO_ENABLED=1 go build -trimpath -tags 'netgo osusergo sqlite_omit_load_extension' github.com/mattn/go-sqlite3
 COPY . .
 RUN ./build.sh && mkdir /data
 

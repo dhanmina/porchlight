@@ -1,5 +1,5 @@
 // Settings, Updates: which version this is, and how to get a new one.
-import { ask, h, icon, hourName, moment } from './ui.js';
+import { ask, command, h, icon, hourName, moment } from './ui.js';
 import { choice, select, toggle } from './rows.js';
 
 const HOURS = Array.from({ length: 24 }, (_, n) => n);
@@ -17,21 +17,53 @@ const byHand = () =>
     ),
   );
 
-// A line in NEWS.md is "What you can do now: why it helps, and where it is."
-const newsList = (news) =>
-  h(
-    'ul',
-    { class: 'news' },
-    news.map((line) => {
-      const [title, ...rest] = line.split(': ');
-      return h(
-        'li',
-        {},
-        h('span', { class: 'strong' }, title),
-        rest.length > 0 && h('span', { class: 'small soft' }, rest.join(': ')),
-      );
-    }),
-  );
+// A line in NEWS.md is "What you can do now: why it helps, and where it is." The ones with
+// "Fixed: " in front were wrong before. A long list shows the first ones, and how many are left.
+const FIXED = 'Fixed: ';
+const MOST = 10;
+let allNews = false;
+
+function newsList(news) {
+  const line = (text) => {
+    const [title, ...rest] = text.split(': ');
+    return h(
+      'li',
+      {},
+      h('span', { class: 'strong' }, title),
+      rest.length > 0 && h('span', { class: 'small soft' }, rest.join(': ')),
+    );
+  };
+  const fixed = news.filter((x) => x.startsWith(FIXED)).map((x) => x.slice(FIXED.length));
+  const parts = [
+    ['New', news.filter((x) => !x.startsWith(FIXED))],
+    ['Fixed', fixed],
+  ].filter(([, list]) => list.length);
+  const more = parts.reduce((sum, [, list]) => sum + Math.max(0, list.length - MOST), 0);
+  const box = h('div', { class: 'news' });
+  const draw = () =>
+    box.replaceChildren(
+      ...parts.flatMap(([name, list]) => [
+        h('h4', {}, name),
+        h('ul', {}, (allNews ? list : list.slice(0, MOST)).map(line)),
+      ]),
+      ...(more
+        ? [
+            h(
+              'button',
+              { class: 'link quiet', type: 'button', onclick: flip },
+              allNews ? 'Show less' : `Show ${more} more`,
+            ),
+          ]
+        : []),
+    );
+  const flip = () => {
+    allNews = !allNews;
+    draw();
+    box.querySelector('button').focus();
+  };
+  draw();
+  return box;
+}
 
 const STEPS = [
   ['download', 'Downloading the new version'],
@@ -97,7 +129,7 @@ export function updatesPart(app, save, again) {
   if (u.busy) return (steps = busy(app));
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const patch = async (change) => {
-    if (await save(change)) again();
+    return (await save(change)) && again();
   };
   const press = (name, waiting, work, main) => {
     const button = h('button', { class: 'button' + (main ? ' main' : ''), type: 'button' }, name);
@@ -135,11 +167,7 @@ export function updatesPart(app, save, again) {
             h('h3', {}, `The update to ${u.version} did not work`),
             h('p', { class: 'soft' }, `${version} is running again, and nothing was lost. ${failed.why ?? ''}`),
           ]
-        : [
-            h('h3', {}, `Porchlight ${u.version} is ready`),
-            h('p', { class: 'soft' }, `You have ${version}.`),
-            u.news?.length > 0 && newsList(u.news),
-          ],
+        : [h('h3', {}, `Porchlight ${u.version} is ready`), h('p', { class: 'soft' }, `You have ${version}.`)],
       !on && byHand(),
       h(
         'div',
@@ -148,6 +176,8 @@ export function updatesPart(app, save, again) {
         skip,
       ),
       wrong,
+      // After the buttons, so a long list never pushes them away.
+      !failed && u.news?.length > 0 && newsList(u.news),
     );
 
   const skipped = settings.skip && settings.skip === u.version;
@@ -205,14 +235,59 @@ export function updatesPart(app, save, again) {
             skipped && !settings.noUpdates && checked(),
             wrong,
           ],
+    u.can && !fresh && !u.ready && whatIsNew(version),
     !settings.noUpdates && u.can && on && night(),
     choice({
       name: 'Look for new versions',
       help: 'Once a day. It asks GitHub, and sends nothing about you.',
       field: toggle('Look for new versions', !settings.noUpdates, (x) => patch({ noUpdates: !x })),
     }),
+    details(),
   ];
 }
+
+// A row that opens something under it. It stays open when the page draws again.
+const opened = new Set();
+function opens(key, name, help, load) {
+  const place = h('div');
+  const button = h('button', { class: 'button', type: 'button', 'data-key': key });
+  const show = async () => {
+    const isOpen = opened.has(key);
+    button.textContent = isOpen ? 'Close' : 'Show';
+    button.setAttribute('aria-expanded', String(isOpen));
+    if (!isOpen) return place.replaceChildren();
+    try {
+      const inside = await load();
+      if (opened.has(key)) place.replaceChildren(inside);
+    } catch (e) {
+      place.replaceChildren(h('p', { class: 'wrong-text', role: 'alert' }, e.message));
+    }
+  };
+  button.addEventListener('click', () => {
+    if (!opened.delete(key)) opened.add(key);
+    show();
+  });
+  show();
+  return h('div', {}, choice({ name, help, field: button }), place);
+}
+
+const whatIsNew = (version) =>
+  opens('news', 'What is new and fixed', 'In ' + version, async () => {
+    const { news } = await ask('GET', 'news');
+    return h('div', { class: 'update' }, newsList(news));
+  });
+
+// People see it before they copy it.
+const details = () =>
+  opens(
+    'details',
+    'Something wrong with Porchlight?',
+    'See what happened, without names, addresses or passwords',
+    async () => {
+      const { text } = await ask('GET', 'details');
+      return command(text, 'details');
+    },
+  );
 
 // When somebody opens the page or comes back to it, Porchlight looks for the newest version.
 // The first time the page waits for it, so the button does not move under your finger.

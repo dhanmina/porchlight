@@ -2,6 +2,7 @@ package app
 
 import (
 	"cmp"
+	"crypto/subtle"
 	"io"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/scripts"
 )
@@ -155,7 +157,7 @@ func (a *App) scriptFor(w http.ResponseWriter, r *http.Request) (any, error) {
 
 func (a *App) thingOfKey(key string) (string, bool) {
 	for id, k := range a.secrets.Reports {
-		if k != "" && k == key {
+		if k != "" && subtle.ConstantTimeCompare([]byte(k), []byte(key)) == 1 {
 			return id, true
 		}
 	}
@@ -180,6 +182,7 @@ func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
 	defer a.mu.Unlock()
 	id, ok := a.thingOfKey(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer "))
 	if !ok {
+		logs.Warn("servers", "a script with an unknown key sends from "+network(r.RemoteAddr), nil)
 		return nil, problemFor{401, "Porchlight does not know this server any more."}
 	}
 	first := a.reports[id].At.IsZero() || a.reports[id].Waiting
@@ -233,4 +236,18 @@ type Report struct {
 	Script  int  // version of the script
 	Waiting bool // Porchlight just started, nothing came yet
 	model.Numbers
+}
+
+func (a *App) disconnectProxmox(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.secrets.Proxmox = ""
+	if err := a.files.SaveSecrets(a.secrets); err != nil {
+		return nil, err
+	}
+	return done, a.change(func(s *model.Settings) error {
+		s.Proxmox = model.ProxmoxLink{}
+		s.Things = slices.DeleteFunc(s.Things, func(t model.Thing) bool { return t.Kind == model.KindProxmox })
+		return nil
+	})
 }

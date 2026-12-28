@@ -1,6 +1,7 @@
 import {
   ask,
   big,
+  graphHint,
   h,
   heat,
   icon,
@@ -307,19 +308,18 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
     const hottest = lines.toSorted((a, b) => (b.now ?? 0) - (a.now ?? 0)).slice(0, 8);
     const shown = lines.filter((l) => hottest.includes(l));
     const ids = hottest.map((l) => (l.id === 'cpu' ? t.id : t.id + ':' + l.id));
-    return heatCard(shown, t, data, range, height, pinButton(app, what, ids, range));
+    return heatCard(shown, t, data, range, height, pinButton(app, what, ids, range), lines.length - shown.length);
   };
   if (hot.length) now.heat = heat(Math.max(t.heat ?? 0, ...hot.map((d) => d.heat ?? 0)));
   const cards = (tiles ? [one] : kinds).map(draw);
-  const events = [
+  const happenings = [
     ...data.outages.map((o) => ({
       t: o.start,
       text: o.end ? 'Down for ' + span(o.end - o.start) : 'Went down, not back yet',
     })),
     ...data.notes,
-  ]
-    .sort((a, b) => b.t - a.t)
-    .slice(0, 100);
+  ].sort((a, b) => b.t - a.t);
+  const events = happenings.slice(0, 100);
   const FEW = 5;
   const few = view.allEvents || events.length <= FEW + 1 ? events : events.slice(0, FEW);
   const disks = drives();
@@ -339,7 +339,11 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
         h(
           'div',
           { class: 'choice' },
-          h('button', { class: 'link', type: 'button', onclick: view.showEvents }, `Show all ${events.length}`),
+          h(
+            'button',
+            { class: 'link', type: 'button', onclick: view.showEvents },
+            events.length >= 100 ? 'Show the last 100' : `Show all ${events.length}`,
+          ),
         ),
     ),
   ];
@@ -381,12 +385,10 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
     cards.length > 0 &&
       h(
         'p',
-        { class: 'small soft', style: 'margin: 8px 4px 0' },
-        (shown < (range === 'day' ? 86000 : 3500)
-          ? `Only the last ${span(shown)} so far. The graph fills up by itself. `
-          : '') +
-          (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') +
-          ' a graph to see each moment.',
+        { class: 'small soft under-graph' },
+        shown < (range === 'day' ? 86000 : 3500) &&
+          `Only the last ${span(shown)} so far. The graph fills up by itself. `,
+        graphHint('a graph'),
       ),
     disks.length && !view.narrow && !view.wide
       ? h('div', { class: 'halves' }, h('div', {}, disks), h('div', {}, happened))

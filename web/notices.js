@@ -146,6 +146,12 @@ export function cameBack(app) {
   );
 }
 
+// Nothing is broken, there is only no fresh backup.
+export function backupCanWait(app) {
+  const { backup } = app.state;
+  return !STUCK.includes(backup.stops) && !backup.fails.length && !backup.tight.length;
+}
+
 // The backup that goes out by itself does not work, or there was none for a month.
 export function backups(app) {
   const { settings, backup } = app.state;
@@ -371,5 +377,38 @@ export function links(app) {
         ),
       );
     }),
+  );
+}
+
+// The key of the codes never leaves a server, so after a move it is off.
+export function codeGone(app) {
+  const { settings, second } = app.state;
+  if (!settings.hadCode || second.on) return null;
+  return h(
+    'div',
+    { class: 'card notice' },
+    h(
+      'span',
+      {},
+      h('b', { class: 'strong' }, 'The code at sign-in is off. '),
+      h('span', { class: 'soft' }, 'It stayed on the old server. Turn it on again here.'),
+    ),
+    h(
+      'div',
+      { class: 'buttons' },
+      h('a', { class: 'button', href: '/settings/safety' }, 'Open its settings'),
+      h(
+        'button',
+        {
+          class: 'button plain',
+          type: 'button',
+          onclick: async () => {
+            await ask('POST', 'no', { code: true });
+            await app.refresh();
+          },
+        },
+        'Leave it off',
+      ),
+    ),
   );
 }

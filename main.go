@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -22,7 +23,11 @@ import (
 	"github.com/dhanmina/porchlight/swap"
 )
 
+//go:embed NEWS.md
+var notes string
+
 func main() {
+	app.Notes = notes
 	log.SetFlags(log.LstdFlags)
 	syscall.Umask(0o077) // only the owner reads the files
 	dir := flag.String("data", env("PORCHLIGHT_DATA", "data"), "folder for the settings and the history")

@@ -1,22 +1,26 @@
 package app
 
 import (
+	"cmp"
 	"errors"
-	"log"
 	"net"
+	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 	"unsafe"
 
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
 // guesses counts the tries of every address, so one guesser cannot lock out the others.
 type guesses struct {
 	mu    sync.Mutex
+	most  int // a minute, or 0 for the normal number
 	tries map[string][]time.Time
 }
 
@@ -48,7 +52,7 @@ func (g *guesses) allow(remote string, now time.Time) bool {
 		}
 	}
 	list := old(g.tries[who])
-	if len(list) >= maxTries || (len(list) == 0 && len(g.tries) >= maxPeople) {
+	if len(list) >= cmp.Or(g.most, maxTries) || (len(list) == 0 && len(g.tries) >= maxPeople) {
 		return false
 	}
 	g.tries[who] = append(list, now)
@@ -59,6 +63,49 @@ func (g *guesses) forget(remote string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	delete(g.tries, network(remote))
+}
+
+// visitor is the address that counts for a try. Behind a proxy or a tunnel all visitors come
+// from the same one, so then it is the address that the proxy wrote down last.
+func visitor(r *http.Request) string {
+	via := network(r.RemoteAddr)
+	ip := net.ParseIP(via)
+	if ip == nil || !ip.IsPrivate() && !ip.IsLoopback() && !ip.IsLinkLocalUnicast() {
+		return via
+	}
+	list := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
+	last := strings.TrimSpace(list[strings.LastIndex(list, ",")+1:])
+	if host, _, err := net.SplitHostPort(last); err == nil {
+		last = host
+	}
+	if net.ParseIP(last) == nil {
+		return via
+	}
+	return network(last)
+}
+
+// mayTry counts a try to sign in. A device that signed in before has its own count, so
+// strangers who guess cannot lock out the owner.
+func (a *App) mayTry(r *http.Request, now time.Time) bool {
+	if known := a.knownDevice(r); known != "" {
+		return a.tries.allow("known "+known, now)
+	}
+	who, via := visitor(r), network(r.RemoteAddr)
+	// Anyone at home can write that he comes from somewhere else, so all of them together
+	// have a limit too.
+	if who != via && !a.crowd.allow(via, now) {
+		return false
+	}
+	return a.tries.allow(who, now)
+}
+
+// tried forgets the tries after the right password.
+func (a *App) tried(r *http.Request) {
+	if known := a.knownDevice(r); known != "" {
+		a.tries.forget("known " + known)
+		return
+	}
+	a.tries.forget(visitor(r))
 }
 
 // network is the address of a visitor. One home has millions of IPv6 addresses, so
@@ -144,12 +191,15 @@ func (a *App) takeNewPassword() error {
 		return err
 	}
 	if hash := trimLine(string(data)); strings.Count(hash, "$") == 2 {
-		a.secrets.Password, a.secrets.Sessions = hash, map[string]int64{}
+		a.secrets.Password = hash
+		a.signOutAll()
+		// Who can run that command has the server anyway. It is the way back for a lost phone.
+		a.secrets.Second = nil
 		a.secrets.BackupKey = nil // the next sign in makes it again
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
 			return err
 		}
-		log.Println("There is a new password. Every device must sign in again.")
+		logs.Info("sign-in", "there is a new password, so every device must sign in again")
 	}
 	return os.Remove(a.files.NewPasswordFile())
 }
@@ -163,6 +213,28 @@ func (a *App) doorClosed() string {
 		return "lost"
 	}
 	return ""
+}
+
+// lockWait is a bit longer than an old Porchlight needs to stop during an update.
+var lockWait = 70 * time.Second
+
+// onlyOne makes sure that no other Porchlight uses the folder. Two of them would write over
+// each other's settings. The lock goes away by itself when the program ends, also after a crash.
+func onlyOne(dir string) (leave func(), err error) {
+	file, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	for start := time.Now(); ; time.Sleep(200 * time.Millisecond) {
+		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			return func() { file.Close() }, nil // some network disks have no locks, and that is fine
+		}
+		if time.Since(start) > lockWait {
+			file.Close()
+			return nil, errors.New("Another Porchlight already uses this folder: " + dir + ". Stop that one first.")
+		}
+	}
 }
 
 // hideTyping turns off the letters while someone types a password in a terminal.

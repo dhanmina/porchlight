@@ -35,6 +35,8 @@ const SHAPES = {
   sort: '<path d="M6 4v12M3 13l3 3 3-3M14 16V4M11 7l3-3 3 3"/>',
   moon: '<path d="M16.500 11.800A7 7 0 0 1 8.200 3.500a7 7 0 1 0 8.300 8.300z"/>',
   plane: '<path d="M17.500 3L2.500 9l5 2.200L10 17l7.500-14zM7.500 11.200L17.500 3"/>',
+  share:
+    '<circle cx="7.500" cy="7" r="3"/><path d="M2 16.500a5.500 5.500 0 0 1 11 0M13 4.300a3 3 0 0 1 0 5.400M15 11.800a5.500 5.500 0 0 1 3 4.700"/>',
   look: '<circle cx="10" cy="10" r="7"/><path d="M10 3a7 7 0 0 1 0 14z" fill="currentColor"/>',
   clock: '<circle cx="10" cy="10" r="7"/><path d="M10 6v4.200l2.800 1.800"/>',
   lock: '<rect x="4" y="9" width="12" height="8" rx="1.500"/><path d="M6.500 9V6.500a3.500 3.500 0 0 1 7 0V9"/>',
@@ -101,7 +103,9 @@ export const moodOf = (app) =>
 const MOODS = { on: 'Everything is up', off: 'Something is down', wait: 'Porchlight does not know yet' };
 export const moodWords = (mood) => MOODS[mood];
 
-export class Refused extends Error {}
+export class Refused extends Error {
+  status = 0;
+}
 export async function ask(method, path, body) {
   let res;
   try {
@@ -276,10 +280,10 @@ const copyButton = (text) => {
 };
 
 // A command to run somewhere, with its Copy button beside it.
-export function command(text) {
+export function command(text, look = '') {
   return h(
     'div',
-    { class: 'command short' },
+    { class: 'command short ' + look },
     h('pre', {}, text),
     copyButton(() => text),
   );
@@ -300,6 +304,13 @@ export const keepHere = (key, v) => {
     localStorage.setItem(key, v);
   } catch {}
 };
+
+// How to read a graph, until you did it once on this device.
+export const knowsGraphs = () => keepHere('graphs', 'known');
+export const graphHint = (which) =>
+  kept('graphs', ['known'], '')
+    ? ''
+    : (matchMedia('(hover: hover)').matches ? 'Move over ' : 'Touch ') + which + ' to see each moment.';
 
 // The same command with curl or wget. make gets the start of it, like "curl -fsS".
 export function getCommand(make, first = 'curl') {

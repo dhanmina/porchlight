@@ -114,7 +114,12 @@ export function select(label, options, value, change) {
       class: 'field',
       'aria-label': label,
       value: String(value),
-      onchange: (e) => change(options.find(([v]) => String(v) === e.target.value)?.[0] ?? value, e.target),
+      onchange: async (e) => {
+        const field = e.target;
+        const ok = await change(options.find(([v]) => String(v) === field.value)?.[0] ?? value, field);
+        if (ok === false) field.value = String(value);
+        else value = field.value;
+      },
     },
     (known ? options : [[value, String(value)], ...options]).map(([v, text]) =>
       h('option', { value: String(v) }, text),
@@ -122,15 +127,26 @@ export function select(label, options, value, change) {
   );
 }
 
-export const toggle = (label, value, change) =>
-  h('input', {
+// A switch that could not be saved goes back, so it never shows something that is not true.
+export const toggle = (label, value, change) => {
+  const flip = async (e) => {
+    const field = e.target;
+    let ok = false;
+    try {
+      ok = (await change(field.checked, field)) !== false;
+    } finally {
+      if (!ok) field.checked = !field.checked;
+    }
+  };
+  return h('input', {
     type: 'checkbox',
     class: 'switch',
     role: 'switch',
     'aria-label': label,
     checked: value,
-    onchange: (e) => change(e.target.checked, e.target),
+    onchange: flip,
   });
+};
 
 export function number(label, value, unit, change, most = 100) {
   // Every press of an arrow is a change. Saving draws the box again, so it waits for the last one.

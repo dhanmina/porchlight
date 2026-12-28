@@ -1,6 +1,25 @@
 # What is new
 
-<!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
+<!-- Porchlight shows these lines to people. A new thing is "- What you can do now: why it helps, and where it is."
+What was wrong goes under "### Fixed": "- How it is now: how it was." Say everything that people can notice. -->
+
+## v1.18
+- Share a page with others: They see if things work, without your password. Turn it on in Settings, A page to share.
+- Say what is going on: Write a short note on that page, and it goes away when everything works again.
+- Make your sign-in safer: Porchlight can ask for a code from your phone after your password. Turn it on in Settings, Password and backup.
+- Sign out a lost phone: See every device that is signed in, in the same place.
+- Know when a new device signs in: You get a message, so you hear it when somebody else has your password.
+- Read what is new and fixed any time: It stays in Settings, Updates.
+
+### Fixed
+- Your history is safe when the clock of the server is wrong: Before, a wrong year could delete it.
+- Porchlight comes back after a power cut in the middle of an update: Before, it could stay off.
+- No false alarms after a restart: Your apps get 5 minutes to start.
+- "Working again" comes only after a check: Before, it came too early when you changed an address.
+- A press that did not work says why: Before, buttons like "Pause" or "Remove" could just do nothing.
+- Two Porchlights cannot use the same folder: Before, they could mix up each other's history.
+- A rare crash is gone: Before, Porchlight could restart while it checked your server.
+- Long histories open faster: Five years of graphs start in half a second.
 
 ## v1.17
 - Know before a drive dies: Porchlight asks your drives once a day how they are, and tells you when one gets worse.

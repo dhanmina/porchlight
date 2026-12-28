@@ -2,13 +2,11 @@ package app
 
 import (
 	"bytes"
-	"cmp"
 	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
-	"log"
 	"mime"
 	"net/http"
 	"path"
@@ -16,10 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/dhanmina/porchlight/check"
-	"github.com/dhanmina/porchlight/model"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/scripts"
 	"github.com/dhanmina/porchlight/store"
 	"github.com/dhanmina/porchlight/web"
@@ -38,6 +34,7 @@ func bad(text string) error { return problemFor{400, text} }
 var (
 	errTries = problemFor{429, "Too many tries. Wait a minute."}
 	errTaken = problemFor{403, "A password cannot be chosen here."}
+	errWrong = problemFor{400, "That is not the password."}
 )
 
 var errGone = problemFor{404, "This is not in Porchlight any more."}
@@ -46,7 +43,6 @@ type handler func(w http.ResponseWriter, r *http.Request) (any, error)
 
 func (a *App) routes() http.Handler {
 	mux := http.NewServeMux()
-	wrong := &guesses{}
 
 	limited := func(most int64, h handler) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -60,11 +56,11 @@ func (a *App) routes() http.Handler {
 					code = known.code
 				} else {
 					// The words of the system can tell where files are, so they stay in the log.
-					log.Println(r.Method, r.URL.Path+":", err)
+					logs.Error("page", r.Method+" "+r.URL.Path+" did not work", err)
 					if store.IsFull(err) {
 						code, err = 507, errors.New("The disk of Porchlight is full, so this was not saved.")
 					} else {
-						err = errors.New("That did not work. The log of Porchlight says why.")
+						err = errors.New("That did not work. See why in Settings, Updates.")
 					}
 				}
 				w.Header().Set("Content-Type", "application/json")
@@ -90,128 +86,19 @@ func (a *App) routes() http.Handler {
 		}))
 	}
 
-	open("GET /api/hello", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		a.mu.Lock()
-		isNew, closed := a.secrets.Password == "", a.doorClosed()
-		theme := a.settings.Look.Theme
-		a.mu.Unlock()
-		return map[string]any{"new": isNew, "closed": closed, "signedIn": a.signedIn(r), "theme": theme}, nil
-	})
-	open("POST /api/start", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Password, Zone string }
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		a.mu.Lock()
-		taken, closed := a.secrets.Password != "", a.doorClosed()
-		a.mu.Unlock()
-		if taken || closed != "" {
-			return nil, errTaken
-		}
-		if !wrong.allow(r.RemoteAddr, time.Now()) {
-			return nil, errTries
-		}
-		free, ok := hashSlot()
-		if !ok {
-			return nil, errTries
-		}
-		hash, err := hashPassword(in.Password)
-		free()
-		if err != nil {
-			return nil, bad(err.Error())
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if a.secrets.Password != "" {
-			return nil, errTaken
-		}
-		a.secrets.Password = hash
-		if _, err := time.LoadLocation(in.Zone); err == nil && in.Zone != "" {
-			a.settings.Zone = in.Zone
-		}
-		// A new Porchlight looks around by itself, so its first page is full.
-		a.settings.Docker = model.Docker{Watch: true, New: true, First: true}
-		a.learnHost(r)
-		nudge(a.order)
-		nudge(a.around)
-		// The file also shows later that this Porchlight belongs to someone.
-		if err := a.files.SaveSettings(a.settings); err != nil {
-			return nil, err
-		}
-		return done, a.signIn(w, r)
-	})
-	open("POST /api/login", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Password string }
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		if !wrong.allow(r.RemoteAddr, time.Now()) {
-			return nil, errTries
-		}
-		a.mu.Lock()
-		err := a.takeNewPassword()
-		hash := a.secrets.Password
-		a.mu.Unlock()
-		if err != nil {
-			return nil, err
-		}
-		free, ok := hashSlot()
-		if !ok {
-			return nil, errTries
-		}
-		right := rightPassword(in.Password, hash)
-		free()
-		if !right {
-			return nil, problemFor{401, "That is not the password."}
-		}
-		wrong.forget(r.RemoteAddr)
-		a.typedPassword(in.Password, false)
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		return done, a.signIn(w, r)
-	})
-	private("POST /api/logout", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		c, _ := r.Cookie(cookieName)
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		delete(a.secrets.Sessions, cookieHash(c.Value))
-		http.SetCookie(w, &http.Cookie{Name: cookieName, Path: "/", MaxAge: -1})
-		return done, a.files.SaveSecrets(a.secrets)
-	})
-	private("POST /api/password", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct{ Old, New string }
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		if !wrong.allow(r.RemoteAddr, time.Now()) {
-			return nil, errTries
-		}
-		a.mu.Lock()
-		old := a.secrets.Password
-		a.mu.Unlock()
-		free, ok := hashSlot()
-		if !ok {
-			return nil, errTries
-		}
-		defer free()
-		if !rightPassword(in.Old, old) {
-			return nil, bad("The old password is not right.")
-		}
-		wrong.forget(r.RemoteAddr)
-		hash, err := hashPassword(in.New)
-		if err != nil {
-			return nil, bad(err.Error())
-		}
-		a.mu.Lock()
-		a.secrets.Password, a.secrets.Sessions = hash, map[string]int64{}
-		a.secrets.BackupKey = nil // it belongs to the old one
-		err = a.signIn(w, r)
-		a.mu.Unlock()
-		if err == nil {
-			a.typedPassword(in.New, true)
-		}
-		return done, err
-	})
+	open("GET /api/hello", a.hello)
+	open("POST /api/start", a.start)
+	open("POST /api/login", a.login)
+	open("POST /api/login/code", a.loginCode)
+	private("POST /api/logout", a.logout)
+	private("GET /api/devices", a.listDevices)
+	private("DELETE /api/devices/{id}", a.signOutDevice)
+	private("POST /api/second", a.startSecond)
+	private("POST /api/second/code", a.proveSecond)
+	private("POST /api/second/on", a.turnOnSecond)
+	private("POST /api/second/spare", a.newSpare)
+	private("POST /api/second/off", a.turnOffSecond)
+	private("POST /api/password", a.changePassword)
 
 	private("GET /api/state", func(w http.ResponseWriter, r *http.Request) (any, error) { return a.view() })
 	private("GET /api/things/{id}", a.oneThing)
@@ -226,68 +113,38 @@ func (a *App) routes() http.Handler {
 	private("POST /api/containers", a.chooseContainers)
 	private("POST /api/here", a.watchHere)
 	private("POST /api/order", a.reorder)
+	private("GET /api/news", a.newsOf)
 	private("POST /api/pause", a.pause)
 	private("POST /api/problems/{id}/{do}", a.choose)
 	private("POST /api/health/okay", a.seeHealth)
 	private("POST /api/things/{id}/health", a.checkHealth)
+	private("GET /api/details", a.details)
 	private("PATCH /api/settings", a.changeSettings)
-	private("POST /api/backup", a.askBackup(wrong))
+	private("POST /api/backup", a.askBackup)
 	private("GET /api/backup/size", a.backupSize)
 	private("GET /api/backup/{id}", a.sendBackup)
-	private("PUT /api/backup/auto", a.setAutoBackup(wrong))
+	private("PUT /api/backup/auto", a.setAutoBackup)
 	private("DELETE /api/backup/auto", a.stopAutoBackup)
 	private("POST /api/backup/auto/now", a.sendBackupNow)
 	private("POST /api/backup/auto/okay", a.knowsSize)
 	private("POST /api/move", a.goOn)
 	open("POST /api/restore/use", a.useBackup) // these two ask who you are by themselves
 	private("POST /api/restore/undo", a.undoRestore)
-	mux.HandleFunc("POST /api/restore", limited(mostUpload, a.restore(wrong)))
-	private("POST /api/try", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var t model.Thing
-		if err := read(r, &t); err != nil {
-			return nil, err
-		}
-		t.Name = cmp.Or(t.Name, "try")
-		if err := t.Check(); err != nil {
-			return nil, bad(err.Error())
-		}
-		res := check.Thing(r.Context(), t)
-		out := map[string]any{"ok": res.OK, "why": res.Why, "ms": res.MS, "address": t.Address}
-		if t.Kind == model.KindWebsite && res.OK {
-			out["title"] = check.PageTitle(r.Context(), t.Address)
-		}
-		a.mu.Lock()
-		out["server"] = a.serverAt(check.HostOf(t))
-		a.mu.Unlock()
-		return out, nil
-	})
+	mux.HandleFunc("POST /api/restore", limited(mostUpload, a.restore))
+	private("POST /api/try", a.try)
 	private("POST /api/look", a.look)
 	private("POST /api/no", a.noThanks)
+	private("POST /api/share", a.startShare)
+	private("PATCH /api/share", a.changeShare)
 	private("POST /api/proxmox", a.connectProxmox)
 	private("GET /api/proxmox", a.listProxmox)
-	private("DELETE /api/proxmox", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.secrets.Proxmox = ""
-		if err := a.files.SaveSecrets(a.secrets); err != nil {
-			return nil, err
-		}
-		return done, a.change(func(s *model.Settings) error {
-			s.Proxmox = model.ProxmoxLink{}
-			s.Things = slices.DeleteFunc(s.Things, func(t model.Thing) bool { return t.Kind == model.KindProxmox })
-			return nil
-		})
-	})
+	private("DELETE /api/proxmox", a.disconnectProxmox)
 	private("POST /api/telegram", a.connectTelegram)
 	private("POST /api/telegram/code", a.telegramCode)
 	private("POST /api/ways/{way}", a.connectWay)
 	private("POST /api/ways/{way}/test", a.testWay)
 	private("DELETE /api/ways/{way}", a.disconnectWay)
-	private("GET /api/ways/ntfy/name", func(w http.ResponseWriter, r *http.Request) (any, error) {
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		return map[string]string{"name": a.secrets.Ntfy.Topic}, nil
-	})
+	private("GET /api/ways/ntfy/name", a.ntfyName)
 
 	private("POST /api/update", a.lookNow)
 	private("POST /api/update/look", a.lookAgain)
@@ -300,19 +157,10 @@ func (a *App) routes() http.Handler {
 	open("POST /api/health", a.takeHealth)
 	mux.HandleFunc("GET /script/{key}", a.script)
 	mux.HandleFunc("GET /watch.sh", func(w http.ResponseWriter, r *http.Request) { giveScript(w, r, scripts.Watch, "") })
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		a.mu.Lock()
-		checked, often := a.checked, time.Duration(a.settings.Often)*time.Second
-		a.mu.Unlock()
-		if !checked.IsZero() && time.Since(checked) > often+2*time.Minute {
-			http.Error(w, "the checks stopped", 503)
-			return
-		}
-		if err := a.noteWatcher(r, time.Now()); err != nil {
-			log.Println("Could not save who watches:", err)
-		}
-		io.WriteString(w, "ok\n")
-	})
+	mux.HandleFunc("GET /healthz", a.healthy)
+	mux.HandleFunc("GET /status/{link}", a.sharedPage)
+	mux.HandleFunc("GET /status/figtree.woff2", sharedFont)
+	mux.HandleFunc("/status/", http.NotFound)
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/", webPages())
 
@@ -342,7 +190,7 @@ func read(r *http.Request, into any) error {
 func sendJSON(w http.ResponseWriter, r *http.Request, data any) {
 	text, err := json.Marshal(data)
 	if err != nil {
-		log.Println("could not write an answer:", err)
+		logs.Warn("page", "could not write an answer", err)
 		return
 	}
 	if len(text) < 1400 || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
@@ -369,7 +217,7 @@ func webPages() http.HandlerFunc {
 	links := ""
 	names, _ := fs.Glob(files, "*")
 	for _, name := range names {
-		if !slices.Contains([]string{".js", ".css", ".svg", ".webmanifest"}, path.Ext(name)) {
+		if !slices.Contains([]string{".js", ".svg", ".webmanifest"}, path.Ext(name)) {
 			continue
 		}
 		text, _ := fs.ReadFile(files, name)
@@ -378,6 +226,14 @@ func webPages() http.HandlerFunc {
 			links += `<link rel="modulepreload" href="/` + Version + "/" + name + `" />`
 		}
 	}
+	// The styles are in parts for us, and one file for the browser. A later part wins.
+	var styles []byte
+	parts, _ := fs.Glob(files, "css/*.css")
+	for _, name := range parts {
+		text, _ := fs.ReadFile(files, name)
+		styles = append(append(styles, text...), '\n')
+	}
+	pages["style.css"] = pack(styles)
 	index, _ := fs.ReadFile(files, "index.html")
 	index = bytes.ReplaceAll(index, []byte("VERSION"), []byte(Version))
 	// The page asks for all its parts at once, not one after the other.

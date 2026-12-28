@@ -2,13 +2,16 @@
 import { ask, fromHeat, h, heatUnit, icon, isPhone, scriptCommand, sure, toHeat, span } from './ui.js';
 import { tabNow } from './nav.js';
 import { AFTER, choice, line, number, openers, sameWidth, saver, select, toggle, wordFor } from './rows.js';
+import { shareSwitch } from './share.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
 
 // Every kind has the same groups in the same order. What it does not have is left out.
 function group(title, ...rows) {
   const seen = rows.flat().filter(Boolean);
-  return seen.length > 0 && h('div', { class: 'group' }, title && h('h3', {}, title), seen);
+  return (
+    seen.length > 0 && h('div', { class: 'group' }, title && h('h3', { 'aria-level': isPhone() ? 2 : 3 }, title), seen)
+  );
 }
 
 export function settingsPanel(app, id, panel, cleared, saving) {
@@ -37,7 +40,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     const value = mine ?? normal[key];
     const change = async (v, field) => {
       // The normal one means: like all the others, also when that one changes.
-      if (await save({ own: { [key]: v === normal[key] ? null : v } }, field)) again();
+      return (await save({ own: { [key]: v === normal[key] ? null : v } }, field)) && again();
     };
     const field = options
       ? select(name, options, value, change)
@@ -105,7 +108,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
     h(
       'div',
       { class: 'panel-top' },
-      h('h2', {}, 'Settings for ' + t.name),
+      h('h2', { 'aria-level': isPhone() ? 1 : 2 }, 'Settings for ' + t.name),
       h(
         'span',
         { class: 'buttons' },
@@ -143,7 +146,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
               [['', 'Nothing'], ...hosts.map((x) => [x.id, x.name])],
               t.runsOn || '',
               async (v, f) => {
-                if (await save({ runsOn: v }, f)) again();
+                return (await save({ runsOn: v }, f)) && again();
               },
             ),
           }),
@@ -163,8 +166,8 @@ export function settingsPanel(app, id, panel, cleared, saving) {
               expect,
               (v, f) => {
                 wordsRow.hidden = v !== 'words';
-                if (v !== 'words') save({ expect: v }, f);
-                else wordsRow.querySelector('input').focus();
+                if (v !== 'words') return save({ expect: v }, f);
+                wordsRow.querySelector('input').focus();
               },
             ),
           }),
@@ -185,14 +188,15 @@ export function settingsPanel(app, id, panel, cleared, saving) {
         line({ name: 'How to fix it', field: fix }),
       ),
       group(
-        'On the Overview',
+        'Where it shows',
         choice({
-          name: 'Show it',
+          name: 'On the Overview',
           field: toggle('Show it on the Overview', !t.hidden, (v, f) => save({ hidden: !v }, f)),
         }),
+        shareSwitch(app, t),
         ((t.drives || []).filter((d) => !d.gone).length > 1 || t.mainDrive) &&
           choice({
-            name: 'Drive',
+            name: 'Drive on the Overview',
             help: 'Another drive takes its place when it is almost full or too hot',
             field: select(
               'Drive on the Overview',

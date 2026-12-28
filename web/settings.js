@@ -26,12 +26,16 @@ import { stylePicker } from './compare.js';
 import { dayAndTime, restoreForm, saveForm, undoRestore } from './backup.js';
 import { autoRow, dayName } from './autobackup.js';
 import { strengthLine } from './strength.js';
+import { secondRow } from './second.js';
+import { devicesRow } from './devices.js';
+import { sharePart } from './share.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
   ['messages', 'Messages', 'plane', 'How Porchlight tells you when something is wrong. You can use more than one.'],
+  ['share', 'A page to share', 'share', 'Others see if things work, without your password.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['look', 'Look', 'look', 'The same on all your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
@@ -108,12 +112,13 @@ export function settingsPage(app, id) {
       alerts: 'After ' + wordFor(AFTER, set.alerts.after),
       quiet: set.quiet.on ? hourName(set.quiet.from) + ' to ' + hourName(set.quiet.until) : 'Off',
       messages: wayHint(app.state),
+      share: set.share ? (set.share.on ? 'On' : 'Off') : '',
       updates: app.state.update.ready ? app.state.update.version : '',
       proxmox: app.state.proxmox ? 'Connected' : 'Not connected',
     };
     const fill = () => {
       card.replaceChildren(
-        h('div', { class: 'card-top' }, h('h2', {}, name), word),
+        h('div', { class: 'card-top' }, h('h2', { 'aria-level': isPhone() ? 1 : 2 }, name), word),
         h(
           'p',
           {},
@@ -140,7 +145,7 @@ export function settingsPage(app, id) {
         { class: 'sides' + (now ? ' open' : '') },
         h(
           'nav',
-          { class: 'menu' },
+          { class: 'menu', 'aria-label': 'Settings' },
           sections.map(([x, title, shape]) =>
             h(
               'a',
@@ -197,7 +202,7 @@ function graphLook(l, save) {
   return h(
     'div',
     { class: 'graph-look' },
-    h('h3', {}, 'Graphs'),
+    h('h3', { 'aria-level': isPhone() ? 2 : 3 }, 'Graphs'),
     chart,
     choice({
       name: 'Style',
@@ -250,7 +255,7 @@ const PARTS = {
         normal: a[key] !== NORMAL[key] && show(NORMAL[key]),
       });
     const change = (key) => async (v, field) => {
-      if (await save({ alerts: { [key]: v } }, field)) again();
+      return (await save({ alerts: { [key]: v } }, field)) && again();
     };
     const list = (key, name, options, help) =>
       one(key, name, help, (v) => wordFor(options, v), select(name, options, a[key], change(key)));
@@ -316,7 +321,7 @@ const PARTS = {
   quiet(app, save, again) {
     const q = app.state.settings.quiet;
     const change = (part) => async (v, f) => {
-      if (await save({ quiet: { [part]: v } }, f)) again();
+      return (await save({ quiet: { [part]: v } }, f)) && again();
     };
     const hours = Array.from({ length: 24 }, (_, i) => [i, hourName(i)]);
     return [
@@ -424,6 +429,8 @@ const PARTS = {
 
   messages: messagesPart,
 
+  share: sharePart,
+
   updates: updatesPart,
 
   proxmox(app, save, again) {
@@ -473,7 +480,7 @@ const PARTS = {
       choice({
         name,
         field: select(name, options, l[key], async (v, f) => {
-          if (await save({ look: { [key]: v } }, f)) again();
+          return (await save({ look: { [key]: v } }, f)) && again();
         }),
       });
     return [
@@ -592,6 +599,8 @@ const PARTS = {
     page.list.append(
       ...[
         row('Password', 'To sign in to Porchlight', 'Change', (b) => change(null, b)),
+        secondRow(app, page),
+        devicesRow(page),
         row('Backup', savedAt ? 'Last saved ' + dayName(savedAt) : EVERYTHING, 'Save a backup', (b) => save('', b)),
         autoRow(app, page, change),
         row('Get everything back', 'From a backup that you saved, also from another server', 'Open a backup', (b) =>
@@ -603,21 +612,6 @@ const PARTS = {
           ),
         ),
         app.state.before && undoRow(app),
-        choice({
-          name: 'This device',
-          help: 'You are signed in here',
-          field: h(
-            'button',
-            {
-              class: 'button',
-              onclick: async () => {
-                await ask('POST', 'logout');
-                location.href = '/';
-              },
-            },
-            'Sign out',
-          ),
-        }),
       ]
         .flat()
         .filter(Boolean),

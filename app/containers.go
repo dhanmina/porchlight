@@ -3,7 +3,6 @@ package app
 import (
 	"encoding/json"
 	"fmt"
-	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -49,7 +49,7 @@ func (a *App) dockerOrder(hears bool, now time.Time) string {
 func (a *App) takeNews(text string, now time.Time) {
 	var news model.DockerNews
 	if err := json.Unmarshal([]byte(text), &news); err != nil {
-		log.Println("The helper said something about containers that nobody understands:", err)
+		logs.Warn("docker", "the helper said something about containers that nobody understands", err)
 		return
 	}
 	if a.docker.At.IsZero() {
@@ -110,13 +110,13 @@ func (a *App) followDocker(now time.Time) {
 	for name, id := range watched {
 		if _, there := a.container(name); !there && !slices.Contains(a.settings.Docker.Missing, name) && long(name) {
 			if err := a.remove(id); err != nil {
-				log.Println("could not forget a container:", err)
+				logs.Error("docker", "could not forget a container", err)
 			}
 		}
 	}
 	if len(fresh) > 0 {
 		if err := a.watchContainers(fresh, now); err != nil {
-			log.Println("could not add new containers:", err)
+			logs.Warn("docker", "could not add new containers", err)
 		}
 	}
 }
@@ -131,7 +131,7 @@ func (a *App) welcomeBack() {
 		s.Docker.Missing = slices.DeleteFunc(s.Docker.Missing, here)
 		return nil
 	}); err != nil {
-		log.Println("could not remember which containers are here:", err)
+		logs.Error("docker", "could not remember which containers are here", err)
 	}
 }
 
@@ -177,7 +177,7 @@ func (a *App) dockerServer(s *model.Settings) string {
 	if s.Docker.Host == "" {
 		return ""
 	}
-	return a.serverAt(s.Docker.Host)
+	return a.servers()(s.Docker.Host)
 }
 
 func (a *App) placeApps(s *model.Settings, server string) {

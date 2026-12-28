@@ -1,5 +1,6 @@
 // A small message at the bottom that goes away by itself. Only for something that you just did,
-// or that just finished. A problem never shows here, because it must stay.
+// that just finished, or for a press that did not work. A problem of a thing never shows here,
+// because it must stay.
 import { h } from './ui.js';
 
 const place = h('div', { class: 'toasts', role: 'status' });
@@ -11,12 +12,12 @@ const close = () => {
 };
 
 // action is a link in it, like ['Undo', () => ...].
-export function toast(text, action) {
+export function toast(text, action, seconds = action ? 5 : 3) {
   if (!place.isConnected) document.body.append(place);
   close();
   const wait = () => {
     clearTimeout(timer);
-    timer = setTimeout(close, action ? 5000 : 3000);
+    timer = setTimeout(close, seconds * 1000);
   };
   const press = () => {
     close();

@@ -24,7 +24,9 @@ func (a *App) packBackup(now time.Time, less int) (paths map[string]string, forg
 	settings.Move = a.whatMoves(now)
 	a.mu.Unlock()
 	// These are only for this device and this server.
-	secrets.Sessions, secrets.UpdateKey, secrets.Helper = nil, "", 0
+	settings.HadCode = settings.HadCode || secrets.Second != nil
+	secrets.Sessions, secrets.Devices, secrets.Known, secrets.Second = nil, nil, nil, nil
+	secrets.UpdateKey, secrets.Helper = "", 0
 	secrets.Updating, secrets.LastUpdate, secrets.UpdateNote = nil, nil, nil
 	secrets.BackupKey = nil // only the password opens a backup, so it has no key in it
 	settings.SavedAt, settings.Restored, settings.HoldUntil, settings.Trying = now.Unix(), nil, 0, false

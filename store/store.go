@@ -6,16 +6,18 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"log"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -23,8 +25,13 @@ import (
 type Store struct {
 	DB    *sql.DB
 	Dir   string
-	last  int64 // when the last check came
 	Often int64 // seconds between two checks
+
+	clock sync.Mutex // for these, and it comes before mu
+	last  int64      // when the last check came
+	ahead int64      // the time before the clock went back, or 0
+	leap  int64      // the first moment after a long jump of the clock, or 0
+	leapt int64      // and the last one before it
 
 	mu     sync.Mutex
 	new    []row         // not on the disk yet
@@ -45,7 +52,7 @@ func Open(dir string) (s *Store, repaired string, err error) {
 	if s, err = tryStore(dir, path); err == nil {
 		return s, "", nil
 	}
-	log.Println("history is damaged:", err)
+	logs.Warn("history", "history is damaged", err)
 	stamp := time.Now().Format("2006-01-02-150405")
 	for _, end := range []string{"", "-wal", "-shm"} {
 		os.Rename(path+end, path+".damaged-"+stamp+end)
@@ -66,8 +73,11 @@ func Open(dir string) (s *Store, repaired string, err error) {
 	return s, "The history file was damaged and there was no copy, so the history starts again.", err
 }
 
+// Synchronous is how careful SQLite writes. Tests do not wait for the disk.
+var Synchronous = "NORMAL"
+
 func tryStore(dir, path string) (*Store, error) {
-	db, err := sql.Open("sqlite3", "file:"+path+"?_journal_mode=WAL&_synchronous=NORMAL&_busy_timeout=5000")
+	db, err := sql.Open("sqlite3", "file:"+path+"?_journal_mode=WAL&_busy_timeout=5000&_synchronous="+Synchronous)
 	if err != nil {
 		return nil, err
 	}
@@ -89,23 +99,80 @@ func tryStore(dir, path string) (*Store, error) {
 	return &Store{DB: db, Dir: dir}, nil
 }
 
+// weeksOff is how long Porchlight may be off before we ask if the clock is wrong.
+const weeksOff = 7 * 24 * 3600
+
+// tick looks at the clock before a check is remembered. Some computers start in 1970, and
+// some jump to a far year. That must not delete a history or stop a new one.
+func (s *Store) tick(now time.Time) error {
+	s.clock.Lock()
+	defer s.clock.Unlock()
+	t := now.Unix()
+	if s.last == 0 {
+		for _, moment := range []struct {
+			into *int64
+			to   int64
+		}{{&s.last, t}, {&s.ahead, math.MaxInt64}} {
+			var last sql.NullInt64
+			if err := s.DB.QueryRow(newest, StepRaw, moment.to).Scan(&last); err != nil {
+				return err
+			}
+			*moment.into = last.Int64
+		}
+		if s.ahead <= t {
+			s.ahead = 0
+		}
+	}
+	defer func() { s.last = t }()
+	if s.last == 0 {
+		return nil
+	}
+	if t < s.last-60 {
+		if s.leap != 0 && t < s.leap {
+			// The far year was wrong, so what we wrote there goes away.
+			if err := s.flush(); err != nil {
+				return err
+			}
+			// The blocks of the moment before it were not finished either.
+			if _, err := s.DB.Exec("DELETE FROM history WHERE t >= ? OR step > 0 AND t > ? - step", s.leap, s.leapt); err != nil {
+				return err
+			}
+		} else {
+			s.ahead = s.last
+		}
+		s.leap = 0
+		s.forgetBlocks()
+		return nil
+	}
+	if t-s.last <= max(90, 3*s.Often) {
+		return nil
+	}
+	// No check came for a while, so Porchlight itself was off.
+	from := s.last
+	if s.ahead != 0 && s.ahead < t {
+		from = s.ahead // the clock was behind for a moment
+		s.forgetBlocks()
+	}
+	s.ahead = 0
+	if t-from > weeksOff {
+		s.leap, s.leapt = t, from
+	}
+	_, err := s.DB.Exec("INSERT OR REPLACE INTO gap VALUES (?, ?, 0)", from, t)
+	return err
+}
+
+func (s *Store) forgetBlocks() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.blocks = nil
+}
+
 // Add remembers one check. The rows wait in memory and go to the disk together every five
 // minutes, or as soon as someone looks. One row at a time would write 500 MB a day.
 func (s *Store) Add(now time.Time, results map[string]check.Result) error {
-	if s.last == 0 {
-		var last sql.NullInt64
-		if err := s.DB.QueryRow("SELECT max(t) FROM history WHERE step = 0").Scan(&last); err != nil {
-			return err
-		}
-		s.last = last.Int64
+	if err := s.tick(now); err != nil {
+		return err
 	}
-	// No check came for a while, so Porchlight itself was off.
-	if s.last != 0 && now.Unix()-s.last > max(90, 3*s.Often) {
-		if _, err := s.DB.Exec("INSERT OR REPLACE INTO gap VALUES (?, ?, 0)", s.last, now.Unix()); err != nil {
-			return err
-		}
-	}
-	s.last = now.Unix()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, r := range results {
@@ -176,8 +243,37 @@ func (s *Store) Close() error {
 	return errors.Join(s.write(), s.DB.Close())
 }
 
+// finished is the moment where the blocks of a step end. After it, only smaller steps know more.
+func (s *Store) finished(step int) int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if last := s.blocks[step]; last != 0 {
+		return last + int64(step)
+	}
+	return 0
+}
+
+// The rows are sorted by step, thing and time. So a question about one moment of all things
+// would read everything. names jumps from one thing to the next, and then SQLite finds the
+// moment of each thing directly. With years of history this is many times faster.
+const names = `WITH RECURSIVE names(thing) AS (
+	SELECT min(thing) FROM history WHERE step = ?1
+	UNION ALL
+	SELECT (SELECT min(thing) FROM history WHERE step = ?1 AND thing > names.thing) FROM names WHERE names.thing IS NOT NULL
+) `
+
+const newest = names + "SELECT max((SELECT max(t) FROM history WHERE step = ?1 AND thing = names.thing AND t <= ?2)) FROM names"
+
+// old removes the rows of one size that are older than a moment.
+func old(step int) string {
+	return strings.ReplaceAll(names, "?1", strconv.Itoa(step)) + "DELETE FROM history WHERE step = " + strconv.Itoa(step) +
+		" AND thing IN (SELECT thing FROM names WHERE thing IS NOT NULL) AND t < ?"
+}
+
 // Squeeze turns finished blocks of small steps into one bigger step, then removes what is too old.
 func (s *Store) Squeeze(now time.Time, keepDays int) error {
+	s.clock.Lock()
+	defer s.clock.Unlock()
 	if err := s.flush(); err != nil {
 		return err
 	}
@@ -185,12 +281,14 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 		blocks := map[int]int64{}
 		for _, step := range []int{StepFive, StepHour} {
 			var last sql.NullInt64
-			if err := s.DB.QueryRow("SELECT max(t) FROM history WHERE step = ?", step).Scan(&last); err != nil {
+			if err := s.DB.QueryRow(newest, step, now.Unix()).Scan(&last); err != nil {
 				return err
 			}
 			blocks[step] = last.Int64
 		}
+		s.mu.Lock()
 		s.blocks = blocks
+		s.mu.Unlock()
 	}
 	for _, step := range []struct{ from, to int }{{StepRaw, StepFive}, {StepFive, StepHour}} {
 		size := int64(step.to)
@@ -201,18 +299,25 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 		if start >= end {
 			continue
 		}
-		_, err := s.DB.Exec(`INSERT OR REPLACE INTO history
-			SELECT ?, thing, t / ? * ?, avg(ms), avg(cpu), avg(memory), avg(disk), avg(heat)
-			FROM history WHERE step = ? AND t >= ? AND t < ? GROUP BY thing, t / ?`,
-			step.to, step.to, step.to, step.from, start, end, step.to)
+		_, err := s.DB.Exec(names+`INSERT OR REPLACE INTO history
+			SELECT ?2, h.thing, h.t / ?2 * ?2, avg(ms), avg(cpu), avg(memory), avg(disk), avg(heat)
+			FROM names CROSS JOIN history h ON h.step = ?1 AND h.thing = names.thing AND h.t >= ?3 AND h.t < ?4
+			GROUP BY h.thing, h.t / ?2`,
+			step.from, step.to, start, end)
 		if err != nil {
 			return err
 		}
+		s.mu.Lock()
 		s.blocks[step.to] = end - size
+		s.mu.Unlock()
 	}
-	// Looking for old rows reads everything, so a few times a day is enough.
-	if now.Sub(s.swept) < 6*time.Hour {
+	// A few times a day is enough for old rows. After weeks of nothing, wait a day: maybe
+	// only the clock is wrong, and then everything would look old.
+	if since := now.Sub(s.swept); since >= 0 && since < 6*time.Hour || s.leap != 0 && now.Unix()-s.leap < 24*3600 {
 		return nil
+	}
+	if s.last == 0 {
+		return nil // no check came yet, so nobody looked at the clock
 	}
 	s.swept = now
 	days := func(n int) int64 { return now.AddDate(0, 0, -n).Unix() }
@@ -220,9 +325,9 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 		query string
 		days  int
 	}{
-		{"DELETE FROM history WHERE step = 0 AND t < ?", 2},
-		{"DELETE FROM history WHERE step = 300 AND t < ?", 9},
-		{"DELETE FROM history WHERE step = 3600 AND t < ?", keepDays},
+		{old(StepRaw), 2},
+		{old(StepFive), 9},
+		{old(StepHour), keepDays},
 		{"DELETE FROM outage WHERE end IS NOT NULL AND end < ?", keepDays},
 		{"DELETE FROM note WHERE t < ?", keepDays},
 		{"DELETE FROM gap WHERE end < ?", 31},

@@ -59,7 +59,8 @@ export function pinButton(app, what, things, range) {
     }
     const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16);
     const mine = { id, what, range, things: ids, warn: false, side: 'above', limit: 0, pin: true, quick: true };
-    return save([...before, mine], 'Now on your Overview', ['Show it', () => app.go('/', { main: true })]);
+    const words = things.length > MOST ? `The ${MOST} hottest are on your Overview now` : 'Now on your Overview';
+    return save([...before, mine], words, ['Show it', () => app.go('/', { main: true })]);
   };
   button.addEventListener('click', press);
   show();
@@ -99,6 +100,9 @@ export function pinsPart(app) {
           ...lines.map((l) =>
             h('span', { style: `color: ${l.color}` }, l.name, ' ', h('b', { class: 'strong' }, number(l))),
           ),
+          ...(g.things.length > lines.length
+            ? [h('span', { class: 'soft' }, `${g.things.length - lines.length} more`)]
+            : []),
         );
       }),
     );

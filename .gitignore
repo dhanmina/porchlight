@@ -1,3 +1,4 @@
 data/
 porchlight
 *.zip
+__pycache__/

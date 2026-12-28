@@ -1,0 +1,57 @@
+/* Lists of servers and websites. */
+.list {
+  background: var(--card);
+  border-radius: 14px;
+  overflow: clip;
+}
+.row {
+  display: grid;
+  grid-template-columns: 34fr 18fr 16fr 16fr 16fr;
+  align-items: center;
+  padding: 14px 0;
+  border-top: 1px solid var(--line);
+  text-decoration: none;
+}
+.row.site {
+  grid-template-columns: 34fr 18fr 16fr 32fr;
+  min-height: 56px;
+}
+.row > * {
+  padding: 0 20px;
+  min-width: 0;
+}
+.row:first-child {
+  border-top: 0;
+}
+.row.names {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--soft);
+}
+.row:focus-visible {
+  outline-offset: -3px;
+  border-radius: 14px;
+}
+.row .status {
+  font-weight: 500;
+}
+.row .chevron,
+.row .short {
+  display: none;
+}
+.meter {
+  height: 4px;
+  margin-top: 6px;
+  border-radius: 2px;
+  background: var(--line);
+  overflow: hidden;
+}
+.meter i {
+  display: block;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--bar);
+}
+.meter i.high {
+  background: var(--bad);
+}

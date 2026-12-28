@@ -4,11 +4,13 @@ import (
 	"cmp"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -26,6 +28,7 @@ func (a *App) change(edit func(*model.Settings) error) error {
 		return err
 	}
 	a.settings = next
+	logs.In(next.Location())
 	a.judgeDown(time.Now())
 	nudge(a.tell)
 	return nil
@@ -138,7 +141,9 @@ func (a *App) changeThing(w http.ResponseWriter, r *http.Request) (any, error) {
 		return nil, err
 	}
 	now, _ := a.settings.Thing(id)
-	if now.OkayOff != old.OkayOff || now.Address != old.Address {
+	if now.OkayOff == old.OkayOff && now.Address != old.Address && a.state(id).Down {
+		nudge(a.hurry) // still down until the new address answers, or the message would say too much
+	} else if now.OkayOff != old.OkayOff || now.Address != old.Address {
 		// Start fresh, so an old answer does not count for the new settings.
 		if err := a.store.EndOutage(id, time.Now()); err != nil {
 			return nil, err
@@ -194,6 +199,10 @@ func (a *App) remove(id string) error {
 	}
 	delete(a.states, id)
 	delete(a.reports, id)
+	delete(a.health, id)
+	delete(a.askedHealth, id)
+	delete(a.ips, id)
+	maps.DeleteFunc(a.over, func(key string, _ time.Time) bool { return strings.HasPrefix(key, id+" ") })
 	if _, ok := a.secrets.Reports[id]; ok {
 		delete(a.secrets.Reports, id)
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
@@ -211,13 +220,18 @@ func (a *App) reorder(w http.ResponseWriter, r *http.Request) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return done, a.change(func(s *model.Settings) error {
-		slices.SortStableFunc(s.Things, func(x, y model.Thing) int {
-			i, j := slices.Index(ids, x.ID), slices.Index(ids, y.ID)
-			if i < 0 || j < 0 {
-				return 0
+		place := make(map[string]int, len(ids))
+		for i, id := range ids {
+			place[id] = i
+		}
+		// What was added in the meantime goes to the end.
+		where := func(t model.Thing) int {
+			if i, ok := place[t.ID]; ok {
+				return i
 			}
-			return cmp.Compare(i, j)
-		})
+			return len(ids)
+		}
+		slices.SortStableFunc(s.Things, func(x, y model.Thing) int { return cmp.Compare(where(x), where(y)) })
 		return nil
 	})
 }
@@ -287,6 +301,7 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		s.Seen, s.NoLink, s.ToldUpdate = keep.Seen, keep.NoLink, keep.ToldUpdate
 		s.Form, s.Docker, s.Found, s.SavedAt, s.Restored, s.HoldUntil = keep.Form, keep.Docker, keep.Found, keep.SavedAt, keep.Restored, keep.HoldUntil
 		s.AutoBackup, s.Trying, s.Move = keep.AutoBackup, keep.Trying, keep.Move
+		s.Share, s.HadCode = keep.Share, keep.HadCode
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
@@ -307,6 +322,7 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		Backup   []string // these need no backup
 		Found    bool     // the owner saw what we found
 		Restored bool     // and what came back
+		Code     bool     // the code at sign-in stays off after a move
 	}
 	if err := read(r, &in); err != nil {
 		return nil, err
@@ -326,6 +342,9 @@ func (a *App) noThanks(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 		if in.Found {
 			s.Found = nil
+		}
+		if in.Code {
+			s.HadCode = false
 		}
 		if in.Restored {
 			s.Restored, s.HoldUntil = nil, 0
@@ -369,6 +388,9 @@ func (a *App) clearHistory(w http.ResponseWriter, r *http.Request) (any, error) 
 func (a *App) forgetDrive(w http.ResponseWriter, r *http.Request) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if _, ok := a.settings.Thing(r.PathValue("id")); !ok {
+		return nil, errGone
+	}
 	return done, a.tookOut(r.PathValue("id"), []string{r.PathValue("drive")}, time.Now())
 }
 

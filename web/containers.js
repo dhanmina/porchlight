@@ -6,10 +6,10 @@ import { choice, toggle } from './rows.js';
 export const containersOf = (s) => s.things.filter((t) => t.kind === 'container');
 // They came back from a backup, but Docker does not have them on this server yet.
 export const awayOf = (s) => containersOf(s).filter((t) => t.status === 'away');
-export const isBroken = (t) => t.status === 'down' || t.status === 'trying';
+const isBroken = (t) => t.status === 'down' || t.status === 'trying';
 
 // "12 are running", or "11 of 12 are running". What is okay to be off does not count as missing.
-export function countWords(all) {
+function countWords(all) {
   const away = all.filter((t) => t.status === 'away').length;
   const here = all.filter((t) => t.status !== 'away');
   if (!away) return runningWords(here);

@@ -3,7 +3,6 @@ package app
 import (
 	"cmp"
 	"context"
-	"log"
 	"net"
 	"net/http"
 	"slices"
@@ -13,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -106,7 +106,7 @@ func (a *App) firstLook(ctx context.Context) {
 		return nil
 	})
 	if err != nil {
-		log.Println("could not add what runs here:", err)
+		logs.Warn("docker", "could not add what runs here", err)
 		a.settings.Docker.First = false
 		return
 	}

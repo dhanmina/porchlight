@@ -2,11 +2,11 @@ package app
 
 import (
 	"context"
-	"log"
 	"math"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -43,7 +43,7 @@ func (a *App) askDomains(ctx context.Context, tried map[string]time.Time, now ti
 		tried[host] = now
 		found, err := check.AskDomain(ctx, host)
 		if err != nil {
-			log.Printf("Could not ask when %s ends: %v", host, err)
+			logs.Warn("domains", "could not ask when "+host+" ends", err)
 			continue
 		}
 		a.mu.Lock()

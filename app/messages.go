@@ -5,16 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -376,9 +375,7 @@ func (a *App) noteWay(name string, err error, now time.Time) {
 		*w = WayState{Last: now.Unix(), rang: w.rang}
 		return
 	}
-	if w.Error != err.Error() {
-		log.Println(err)
-	}
+	logs.Warn("messages", "could not send with "+name, err)
 	w.Error = err.Error()
 	var refused *check.Refused
 	if errors.As(err, &refused) && refused.After > 0 {
@@ -621,6 +618,11 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 // tellAll sends one quiet message with every way, and gives where it went. A message in old
 // changes, and only when that does not work there is a new one.
 func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]string) map[string]string {
+	return a.tellWith(ctx, m, old, "porchlight-update", true)
+}
+
+// tellWith does the same, with or without a sound. Messages with the same tag replace each other.
+func (a *App) tellWith(ctx context.Context, m model.Message, old map[string]string, tag string, quiet bool) map[string]string {
 	a.mu.Lock()
 	ways := a.connected()
 	if a.settings.Trying {
@@ -638,16 +640,23 @@ func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]strin
 			sent[ways[i]] = first
 			continue
 		}
-		id, err := send(ctx, m, first, "porchlight-update", true)
+		id, err := send(ctx, m, first, tag, quiet)
 		var refused *check.Refused
 		if first != "" && errors.As(err, &refused) && refused.Code != 429 { // somebody deleted it
-			id, err = send(ctx, m, "", "porchlight-update", true)
+			id, err = send(ctx, m, "", tag, quiet)
 		}
 		if err != nil {
-			log.Println(strings.TrimSpace(ways[i] + ": " + err.Error()))
+			logs.Warn("messages", "could not send a message with "+ways[i], err)
 			continue
 		}
 		sent[ways[i]] = cmp.Or(id, first)
 	}
 	return sent
+}
+
+// ntfyName is what the owner types into the ntfy app.
+func (a *App) ntfyName(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return map[string]string{"name": a.secrets.Ntfy.Topic}, nil
 }

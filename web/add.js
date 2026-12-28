@@ -35,7 +35,7 @@ export function addPage(app, way) {
         h('h1', { class: 'head' }, 'What do you want to watch?'),
         h(
           'nav',
-          { class: 'ways' },
+          { class: 'ways', 'aria-label': 'What to watch' },
           WAYS.map(([id, shape, name, text]) =>
             h(
               'a',
@@ -464,7 +464,7 @@ function findApps(app) {
 function proxmox(app) {
   const el = h('div');
   const connected = async () => {
-    el.replaceChildren(h('p', { class: 'soft' }, 'Asking Proxmox what it has…'));
+    el.replaceChildren(h('p', { class: 'soft' }, 'Asking Proxmox what it has.'));
     try {
       const guests = await ask('GET', 'proxmox');
       const have = new Set(app.state.things.filter((t) => t.kind === 'proxmox').map((t) => t.address));
@@ -604,7 +604,7 @@ function script(app) {
     run('One moment', async () => {
       const [id] = await ask('POST', 'things', [{ kind: 'script', name: name.value, about: about.value }]);
       const { key } = await ask('POST', `things/${id}/script`);
-      const waiting = h('p', { class: 'strong', role: 'status' }, 'Waiting for its first numbers…');
+      const waiting = h('p', { class: 'strong', role: 'status' }, 'Waiting for its first numbers.');
       el.replaceChildren(
         h(
           'div',

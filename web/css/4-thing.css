@@ -1,0 +1,175 @@
+/* One server or website. */
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  margin: 4px 0 24px;
+}
+.title p {
+  margin-top: 4px;
+}
+.beside {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 392px;
+  gap: 24px;
+  align-items: start;
+}
+.panel {
+  padding: 0 20px 8px;
+}
+.panel-top {
+  padding-top: 14px;
+}
+/* The settings of one thing: groups, and one line for each setting. */
+.group {
+  padding: 4px 0 8px;
+}
+.group + .group {
+  border-top: 1px solid var(--line);
+}
+.group h3 {
+  padding: 12px 0 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.group .choice {
+  min-height: 58px;
+  padding: 7px 0;
+  border: 0;
+}
+.links {
+  display: flex;
+  gap: 24px;
+}
+.links .link {
+  font-size: 15px;
+}
+.graph-more .links {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+}
+.graph-more .links .link {
+  display: inline-flex;
+  align-items: center;
+}
+/* What the graph says, and the button that puts it on the Overview. */
+.graph-foot {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px 16px;
+  margin-top: 8px;
+}
+.graph-foot p {
+  flex: 1 1 260px;
+  margin: 0;
+}
+@media (min-width: 700px) {
+  .graph-foot .pin-button {
+    margin-left: auto;
+  }
+}
+.group .choice.tall {
+  padding-bottom: 12px;
+}
+.group select.field {
+  max-width: 165px;
+}
+.field::placeholder {
+  color: var(--soft);
+  font-weight: 400;
+}
+.choice.line {
+  flex-wrap: nowrap;
+}
+.choice.line > .words {
+  min-width: 0;
+}
+.choice.line > .field {
+  flex: 0 0 62%;
+  width: 62%;
+}
+.choice.line > textarea.field {
+  resize: none;
+  overflow: hidden;
+}
+@media (min-width: 761px) {
+  .panel {
+    position: sticky;
+    top: 24px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .panel-top {
+    position: sticky;
+    z-index: 3;
+    top: 0;
+    background: var(--card);
+  }
+}
+.panel-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  gap: 12px;
+}
+.panel-top .square {
+  margin-right: -12px;
+  background: none;
+}
+.graph {
+  padding: 16px 0;
+  border-top: 1px solid var(--line);
+}
+.graph:first-child {
+  border-top: 0;
+}
+.graph-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-weight: 600;
+  margin-bottom: 8px;
+}
+.graph-top b {
+  font-size: 20px;
+  font-weight: 600;
+}
+.graph p {
+  margin-top: 6px;
+  font-size: 14px;
+  color: var(--soft);
+}
+.event {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 0;
+  border-top: 1px solid var(--line);
+}
+.event:first-child {
+  border-top: 0;
+}
+.event span:last-child {
+  color: var(--soft);
+  text-align: right;
+  flex: none;
+}
+.chart {
+  display: block;
+  width: 100%;
+  touch-action: pan-y;
+}
+.chart text {
+  font:
+    500 13px Figtree,
+    system-ui,
+    sans-serif;
+  fill: var(--soft);
+}

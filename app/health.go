@@ -2,12 +2,12 @@ package app
 
 import (
 	"io"
-	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -35,7 +35,7 @@ func (a *App) record(thing, drive string) *model.Record {
 
 func (a *App) saveRecord(thing, drive string) {
 	if err := a.store.SaveHealth(thing, drive, a.record(thing, drive)); err != nil {
-		log.Println("could not save the health of a drive:", err)
+		logs.Error("drives", "could not save the health of a drive", err)
 	}
 }
 

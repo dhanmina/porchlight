@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net"
 	"net/http"
 	"os"
@@ -15,6 +14,8 @@ import (
 	_ "time/tzdata"
 
 	"github.com/dhanmina/porchlight/backup"
+	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -23,15 +24,23 @@ var Version = "dev"
 
 // Serve runs until someone stops it.
 func Serve(dir, listen string) error {
+	leave, err := onlyOne(dir)
+	if err != nil {
+		return err
+	}
+	defer leave()
+	keepCrash(dir)
 	if restored, err := backup.Take(dir); err != nil {
 		return err
 	} else if restored {
-		log.Println("Everything from the backup is back.")
+		logs.Info("backup", "everything from the backup is back")
 	}
 	app, err := newApp(dir)
 	if err != nil {
 		return err
 	}
+	logs.In(app.settings.Location())
+	app.waking = wakingUntil(check.Uptime(), time.Now())
 	if err := app.makeUpdaterKey(); err != nil {
 		return err
 	}
@@ -46,9 +55,10 @@ func Serve(dir, listen string) error {
 	go app.study(ctx)
 	go app.watchDomains(ctx)
 	go app.lookAround(ctx)
+	go lookForLeaks(ctx)
 
 	restarts := false
-	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
+	server := &http.Server{Addr: listen, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10, ErrorLog: logs.Old("page")}
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -65,9 +75,9 @@ func Serve(dir, listen string) error {
 	if err != nil {
 		return err
 	}
-	log.Println("Porchlight", Version, "is on", listen)
+	logs.Info("start", "Porchlight "+Version+" is on "+listen)
 	if app.secrets.Password == "" && app.doorClosed() == "" {
-		log.Println("It has no password yet. Open the page to choose one.")
+		logs.Info("start", "it has no password yet, so open the page to choose one")
 	}
 	if err := server.Serve(&fairListener{Listener: door, open: map[string]int{}}); !errors.Is(err, http.ErrServerClosed) {
 		return err
@@ -75,7 +85,7 @@ func Serve(dir, listen string) error {
 	app.mu.Lock()
 	defer app.mu.Unlock()
 	if err := app.takeNewPassword(); err != nil {
-		log.Println("could not take the new password:", err)
+		logs.Warn("sign-in", "could not take the new password", err)
 	}
 	if len(app.secrets.Watchers) > 0 {
 		app.files.SaveSecrets(app.secrets)
@@ -109,6 +119,9 @@ func NewPassword(files model.Files) error {
 		fmt.Println("Done. Now start Porchlight and sign in.")
 	} else {
 		fmt.Println("Done. Sign in with the new password. Every device was signed out.")
+		if secrets.Second != nil {
+			fmt.Println("The code at sign-in is off now. Turn it on again in Settings, Password and backup.")
+		}
 	}
 	return nil
 }

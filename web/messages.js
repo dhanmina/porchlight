@@ -264,7 +264,7 @@ function buttonsChoice(app, state) {
           { class: 'bad' },
           'No buttons, because another program uses this bot too. Give Porchlight its own bot.',
         )
-      : 'Press “I know” or “Remind me” right in Telegram.';
+      : 'Press "I know" or "Remind me" right in Telegram.';
   return h(
     'div',
     { class: 'way-more' },

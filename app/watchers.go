@@ -2,11 +2,14 @@ package app
 
 import (
 	"cmp"
+	"io"
 	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/dhanmina/porchlight/logs"
 )
 
 // Another device can watch Porchlight with watch.sh. It asks /healthz every minute
@@ -89,4 +92,25 @@ func (a *App) watchers(now time.Time) []WatcherView {
 	}
 	slices.SortFunc(list, func(x, y WatcherView) int { return cmp.Compare(x.Name, y.Name) })
 	return list
+}
+
+// stopped tells if the checks do not go on. The caller holds the lock.
+func (a *App) stopped(now time.Time) bool {
+	often := time.Duration(a.settings.Often) * time.Second
+	return !a.checked.IsZero() && now.Sub(a.checked) > often+2*time.Minute
+}
+
+// healthy is for Docker and for other devices: does Porchlight still check?
+func (a *App) healthy(w http.ResponseWriter, r *http.Request) {
+	a.mu.Lock()
+	stopped := a.stopped(time.Now())
+	a.mu.Unlock()
+	if stopped {
+		http.Error(w, "the checks stopped", 503)
+		return
+	}
+	if err := a.noteWatcher(r, time.Now()); err != nil {
+		logs.Error("page", "could not save who watches", err)
+	}
+	io.WriteString(w, "ok\n")
 }

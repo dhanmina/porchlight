@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"io"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -39,45 +39,24 @@ type backupLink struct {
 
 // askBackup checks the password and gives a link. A normal download is the only way that
 // works for big files on every device.
-func (a *App) askBackup(wrong *guesses) handler {
-	return func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct {
-			Password string
-			Anyway   bool // also with an easy password
-		}
-		if err := read(r, &in); err != nil {
-			return nil, err
-		}
-		if err := a.checkPassword(wrong, r, in.Password); err != nil {
-			return nil, err
-		}
-		if !in.Anyway && strength(in.Password) < good {
-			return map[string]bool{"weak": true}, nil
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		a.link = backupLink{id: model.NewID(16), password: in.Password, until: time.Now().Add(linkLasts)}
-		return map[string]string{"link": "/api/backup/" + a.link.id}, nil
+func (a *App) askBackup(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Password string
+		Anyway   bool // also with an easy password
 	}
-}
-
-func (a *App) checkPassword(wrong *guesses, r *http.Request, password string) error {
-	if !wrong.allow(r.RemoteAddr, time.Now()) {
-		return errTries
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	if err := a.checkPassword(r, in.Password); err != nil {
+		return nil, err
+	}
+	if !in.Anyway && strength(in.Password) < good {
+		return map[string]bool{"weak": true}, nil
 	}
 	a.mu.Lock()
-	hash := a.secrets.Password
-	a.mu.Unlock()
-	free, ok := hashSlot()
-	if !ok {
-		return errTries
-	}
-	defer free()
-	if !rightPassword(password, hash) {
-		return bad("That is not the password.")
-	}
-	wrong.forget(r.RemoteAddr)
-	return nil
+	defer a.mu.Unlock()
+	a.link = backupLink{id: model.NewID(16), password: in.Password, until: time.Now().Add(linkLasts)}
+	return map[string]string{"link": "/api/backup/" + a.link.id}, nil
 }
 
 func (a *App) sendBackup(w http.ResponseWriter, r *http.Request) (any, error) {
@@ -107,13 +86,13 @@ func (a *App) sendBackup(w http.ResponseWriter, r *http.Request) (any, error) {
 		err = backup.Write(lock, backup.About{Version: Version, At: now.Unix()}, paths)
 	}
 	if err != nil {
-		log.Println("could not send the backup:", err)
+		logs.Warn("backup", "could not send the backup", err)
 		panic(http.ErrAbortHandler) // so the browser knows that the file is not complete
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.change(func(s *model.Settings) error { s.SavedAt = now.Unix(); return nil }); err != nil {
-		log.Println("could not remember the backup:", err)
+		logs.Error("backup", "could not remember the backup", err)
 	}
 	return nil, nil
 }
@@ -133,71 +112,69 @@ func (a *App) mayRestore(r *http.Request) bool {
 }
 
 // restore checks a backup and says what is in it.
-func (a *App) restore(wrong *guesses) handler {
-	return func(w http.ResponseWriter, r *http.Request) (any, error) {
-		if !a.mayRestore(r) {
-			return nil, problemFor{401, "Sign in first."}
-		}
-		if !wrong.allow(r.RemoteAddr, time.Now()) {
-			return nil, errTries
-		}
-		if !a.restoring.TryLock() {
-			return nil, bad("Another backup is on its way. Wait a moment.")
-		}
-		defer a.restoring.Unlock()
-		http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime))
-		http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadTime))
-		password, file, err := readUpload(r)
-		if err != nil {
-			return nil, err
-		}
-		dir := filepath.Join(a.files.Dir, backup.Folder)
-		if err := errors.Join(os.RemoveAll(dir), os.Mkdir(dir, 0o700)); err != nil {
-			return nil, err
-		}
-		keep := false
-		defer func() {
-			if !keep {
-				os.RemoveAll(dir)
-			}
-		}()
-		a.mu.Lock()
-		a.waiting = waiting{}
-		a.mu.Unlock()
-		free, ok := hashSlot()
-		if !ok {
-			return nil, errTries
-		}
-		open, err := backup.Open(file, password)
-		free()
-		var about backup.About
-		if err == nil {
-			about, err = backup.Unpack(open, dir)
-		}
-		for _, known := range []error{backup.ErrOther, backup.ErrLock, backup.ErrHalf} {
-			if errors.Is(err, known) {
-				return nil, bad(known.Error())
-			}
-		}
-		if err != nil {
-			return nil, err
-		}
-		if check.IsNewer(about.Version, Version) {
-			return nil, bad("This backup is from " + about.Version + ", and this is " + Version + ". Update this Porchlight first.")
-		}
-		what, err := a.prepare(dir, password, about.At)
-		if err != nil {
-			return nil, err
-		}
-		keep = true
-		wrong.forget(r.RemoteAddr)
-		one := waiting{id: model.NewID(16), until: time.Now().Add(waitLasts)}
-		a.mu.Lock()
-		a.waiting = one
-		a.mu.Unlock()
-		time.AfterFunc(waitLasts, func() { a.forgetBackup(one.id) })
-		return map[string]any{"id": one.id, "at": what.At, "things": what.Things, "containers": what.Containers}, nil
+func (a *App) restore(w http.ResponseWriter, r *http.Request) (any, error) {
+	if !a.mayRestore(r) {
+		return nil, problemFor{401, "Sign in first."}
 	}
+	if !a.mayTry(r, time.Now()) {
+		return nil, errTries
+	}
+	if !a.restoring.TryLock() {
+		return nil, bad("Another backup is on its way. Wait a moment.")
+	}
+	defer a.restoring.Unlock()
+	http.NewResponseController(w).SetReadDeadline(time.Now().Add(uploadTime))
+	http.NewResponseController(w).SetWriteDeadline(time.Now().Add(uploadTime))
+	password, file, err := readUpload(r)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(a.files.Dir, backup.Folder)
+	if err := errors.Join(os.RemoveAll(dir), os.Mkdir(dir, 0o700)); err != nil {
+		return nil, err
+	}
+	keep := false
+	defer func() {
+		if !keep {
+			os.RemoveAll(dir)
+		}
+	}()
+	a.mu.Lock()
+	a.waiting = waiting{}
+	a.mu.Unlock()
+	free, ok := hashSlot()
+	if !ok {
+		return nil, errTries
+	}
+	open, err := backup.Open(file, password)
+	free()
+	var about backup.About
+	if err == nil {
+		about, err = backup.Unpack(open, dir)
+	}
+	for _, known := range []error{backup.ErrOther, backup.ErrLock, backup.ErrHalf} {
+		if errors.Is(err, known) {
+			return nil, bad(known.Error())
+		}
+	}
+	if err != nil {
+		return nil, err
+	}
+	if check.IsNewer(about.Version, Version) {
+		return nil, bad("This backup is from " + about.Version + ", and this is " + Version + ". Update this Porchlight first.")
+	}
+	what, err := a.prepare(dir, password, about.At)
+	if err != nil {
+		return nil, err
+	}
+	keep = true
+	a.tried(r)
+	one := waiting{id: model.NewID(16), until: time.Now().Add(waitLasts)}
+	a.mu.Lock()
+	a.waiting = one
+	a.mu.Unlock()
+	time.AfterFunc(waitLasts, func() { a.forgetBackup(one.id) })
+	return map[string]any{"id": one.id, "at": what.At, "things": what.Things, "containers": what.Containers}, nil
 }
 
 // forgetBackup removes one that nobody wanted, because it has secrets in it.
@@ -317,6 +294,7 @@ func (a *App) undoRestore(w http.ResponseWriter, r *http.Request) (any, error) {
 	// The helper and its updates belong to this server.
 	secrets.UpdateKey, secrets.Helper, secrets.Updating = now.UpdateKey, now.Helper, nil
 	secrets.LastUpdate, secrets.UpdateNote = now.LastUpdate, now.UpdateNote
+	secrets.Second, secrets.Known = now.Second, now.Known
 	newCookie(w, r, &secrets)
 	next := backup.Kept{At: time.Now().Unix(), Undone: !kept.Undone}
 	if err := cmp.Or(store.Settle(files.Dir, time.Unix(kept.At, 0)), files.SaveSettings(settings), files.SaveSecrets(secrets), backup.Undo(a.files.Dir, next)); err != nil {
@@ -349,7 +327,7 @@ func (a *App) dropBefore(now time.Time) {
 	a.mu.Unlock()
 	if drop {
 		if err := os.RemoveAll(filepath.Join(a.files.Dir, backup.BeforeFolder)); err != nil {
-			log.Println("could not remove what was here before the restore:", err)
+			logs.Warn("backup", "could not remove what was here before the restore", err)
 		}
 	}
 }
@@ -420,6 +398,10 @@ func (a *App) prepare(dir, password string, at int64) (what model.Restored, err 
 	settings.Docker.Host, settings.Docker.First, settings.Found = "", false, nil // maybe it is another server
 	a.mu.Lock()
 	secrets.UpdateKey, secrets.Helper = a.secrets.UpdateKey, a.secrets.Helper
+	// The code at sign-in belongs to this server and its owner, and never comes from a file.
+	secrets.Second, secrets.Known = a.secrets.Second, a.secrets.Known
+	secrets.Devices = map[string]model.Device{}
+	settings.HadCode = settings.HadCode && secrets.Second == nil
 	a.mu.Unlock()
 	return what, cmp.Or(files.SaveSettings(settings), files.SaveSecrets(secrets))
 }

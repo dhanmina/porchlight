@@ -2,13 +2,13 @@ package app
 
 import (
 	"fmt"
-	"log"
 	"math"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -25,17 +25,19 @@ func (a *App) problem(thing, kind, graph string) *model.Problem {
 func (a *App) openProblem(p *model.Problem) *model.Problem {
 	a.problems = append(a.problems, p)
 	a.save(p)
+	logs.Info("problem", p.Title(a.settings.Look))
 	return p
 }
 
 func (a *App) endProblem(p *model.Problem, now time.Time) {
 	p.End = now.Unix()
 	a.save(p)
+	logs.Info("problem", p.Title(a.settings.Look))
 }
 
 func (a *App) save(p *model.Problem) {
 	if err := a.store.SaveProblem(p); err != nil {
-		log.Println("could not save a problem:", err)
+		logs.Error("history", "could not save a problem", err)
 	}
 }
 

@@ -19,10 +19,13 @@ import {
 import { containerRows, containersOf } from './containers.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
+import { noteHint } from './share.js';
 import { heading, pointed, sorted, titles } from './sort.js';
 import {
+  backupCanWait,
   backups,
   cameBack,
+  codeGone,
   freshGuests,
   links,
   lookingAround,
@@ -194,16 +197,14 @@ function build(app, again, peek, togglePeek) {
         'div',
         { class: 'trouble' },
         s.problems.map((p) => problemCard(app, p)),
+        noteHint(s),
       ),
     cameBack(app),
     lookingAround(app),
     pauses(app),
-    notice(app),
-    backups(app),
-    freshGuests(app),
-    unsaved(app),
+    !backupCanWait(app) && backups(app),
     oldHealth(app),
-    links(app),
+    hints(app, again),
   ];
   const rest = [
     servers.length > 0 && [
@@ -240,7 +241,7 @@ function build(app, again, peek, togglePeek) {
     !servers.length &&
       !sites.length &&
       !boxes.length &&
-      h('p', { class: 'card soft' }, search.text ? `Nothing is called “${search.text}”.` : 'Nothing here.'),
+      h('p', { class: 'card soft' }, search.text ? `Nothing is called "${search.text}".` : 'Nothing here.'),
     s.settings.overview.lately && s.lately.length > 0 && !search.text && search.show === 'all' && lately(s),
     away.length > 0 &&
       h(
@@ -253,6 +254,39 @@ function build(app, again, peek, togglePeek) {
       peek && [h('h2', { class: 'section' }, 'Hidden'), h('div', { class: 'list hidden-list' }, away.map(hiddenRow))],
   ];
   return [first.flat().filter(Boolean), rest.flat().filter(Boolean)];
+}
+
+// These can wait, so only the first one is open. The others would push your servers away.
+let allHints = false;
+function hints(app, again) {
+  const list = [
+    notice(app),
+    freshGuests(app),
+    codeGone(app),
+    backupCanWait(app) && backups(app),
+    unsaved(app),
+    links(app),
+  ].filter(Boolean);
+  if (list.length < 2) return list;
+  const toggle = () => {
+    allHints = !allHints;
+    again();
+  };
+  const words = allHints ? 'Show less' : `Show ${list.length - 1} more`;
+  return [
+    ...(allHints ? list : list.slice(0, 1)),
+    h(
+      'button',
+      {
+        class: 'link quiet more-hints',
+        type: 'button',
+        'data-key': 'hints',
+        'aria-expanded': String(allHints),
+        onclick: toggle,
+      },
+      words,
+    ),
+  ];
 }
 
 // The last things that happened, so you know what went on while you slept.

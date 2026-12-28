@@ -39,6 +39,7 @@ type Swapper struct {
 	Data     string
 	Version  string // of the new one, which is this program
 	Patience time.Duration
+	pause    time.Duration // between two looks at it, shorter in a test
 	http     *http.Client
 }
 
@@ -211,7 +212,11 @@ func (s *Swapper) Recover(ctx context.Context) error {
 			if new, err := s.inspect(ctx, name); err == nil {
 				next = new.ID
 			}
-			_, err = os.Stat(filepath.Join(s.Data, safeDir, "ready"))
+			safe := filepath.Join(s.Data, safeDir)
+			if _, err := os.Stat(filepath.Join(safe, "done")); err == nil && next != "" {
+				return s.finish(ctx, c.ID, old.Image, next)
+			}
+			_, err = os.Stat(filepath.Join(safe, "ready"))
 			return s.goBack(ctx, name, c.ID, next, err == nil, errors.New("The server restarted in the middle of the update."))
 		}
 	}
@@ -219,10 +224,17 @@ func (s *Swapper) Recover(ctx context.Context) error {
 }
 
 func (s *Swapper) finish(ctx context.Context, old, oldImage, next string) error {
+	// The new version works. After this mark nobody goes back, also when Docker or the
+	// power goes away now.
+	safe := filepath.Join(s.Data, safeDir)
+	if err := model.WriteFile(filepath.Join(safe, "done"), nil); err != nil {
+		return err
+	}
 	if err := s.call(ctx, "DELETE", "/containers/"+old, nil, nil); err != nil {
 		fmt.Fprintln(os.Stderr, "could not remove the old container:", err)
+		return nil // Recover does it later, and needs the mark
 	}
-	os.RemoveAll(filepath.Join(s.Data, safeDir))
+	os.RemoveAll(safe)
 	// The new image and the one before it stay, older ones of Porchlight go.
 	now, err := s.inspect(ctx, next)
 	if err != nil {
@@ -262,11 +274,12 @@ func (s *Swapper) goBack(ctx context.Context, name, old, next string, data bool,
 	}
 	os.RemoveAll(filepath.Join(s.Data, safeDir))
 	c, err := s.inspect(ctx, old)
-	if err == nil && c.name() != name {
-		err = s.rename(ctx, old, name)
-	}
+	// The name comes last. Until then Recover knows that something is not finished.
 	if err == nil && !c.State.Running {
 		err = s.call(ctx, "POST", "/containers/"+old+"/start", nil, nil)
+	}
+	if err == nil && c.name() != name {
+		err = s.rename(ctx, old, name)
 	}
 	return errors.Join(reason, err)
 }
@@ -413,7 +426,7 @@ func (s *Swapper) start(ctx context.Context, id string) error {
 	end := time.Now().Add(cmp.Or(s.Patience, 90*time.Second))
 	good := 0
 	for time.Now().Before(end) {
-		time.Sleep(time.Second)
+		time.Sleep(cmp.Or(s.pause, time.Second))
 		c, err := s.inspect(ctx, id)
 		if err != nil {
 			return err
@@ -520,7 +533,7 @@ func (s *Swapper) returnData() error {
 		}
 	}
 	for _, file := range kept {
-		if file.Name() == "ready" {
+		if file.Name() == "ready" || file.Name() == "done" {
 			continue
 		}
 		if err := copyFile(filepath.Join(safe, file.Name()), filepath.Join(s.Data, file.Name())); err != nil {

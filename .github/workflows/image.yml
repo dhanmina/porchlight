@@ -11,13 +11,43 @@ permissions:
 env:
   IMAGE: ghcr.io/${{ github.repository }}
 
+# Two versions at the same moment wait for each other.
+concurrency: image
+
 jobs:
-  test:
+  # An old tag that comes along by mistake must not build an old version again.
+  newest:
     runs-on: ubuntu-latest
+    outputs:
+      yes: ${{ steps.look.outputs.yes }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: look
+        run: |
+          newest=$(git tag --list | grep -xE 'v[0-9]+(\.[0-9]+)*' | sort -V | tail -n 1)
+          [ "$newest" = "$GITHUB_REF_NAME" ] && echo "yes=true" >>"$GITHUB_OUTPUT" || echo "$GITHUB_REF_NAME is older than $newest, so nothing is built."
+
+  # On both kinds of computer, because a Raspberry Pi is not like a normal server.
+  test:
+    needs: newest
+    if: needs.newest.outputs.yes == 'true'
+    strategy:
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable # the same as in the Dockerfile
       - run: go vet ./... && go test ./...
       - run: sh tools/check.sh
+      # It only warns, because a new hole can be known before there is a fix for it.
+      - name: Known holes in Go and in what we use
+        continue-on-error: true
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   # Every kind of computer builds its own image, because pretending to be another one is slow.
   build:
@@ -46,6 +76,20 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.licenses=Apache-2.0
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=${{ matrix.kind }}
+          cache-to: type=gha,scope=${{ matrix.kind }},mode=max
+      # The finished image must really start on this kind of computer, before anybody gets it.
+      - name: Try it
+        run: |
+          docker run -d --name try -p 8060:8060 "$IMAGE@$DIGEST"
+          for second in $(seq 30); do
+            curl -fsS http://127.0.0.1:8060/healthz && exit 0
+            sleep 1
+          done
+          docker logs try
+          exit 1
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
       # The next job needs only the number of the image.
       - run: mkdir digests && touch "digests/${DIGEST#sha256:}"
         env:
@@ -77,7 +121,7 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - name: Give the image its version
         run: |
-          newest=$(git tag --list 'v*' | sort -V | tail -n 1)
+          newest=$(git tag --list | grep -xE 'v[0-9]+(\.[0-9]+)*' | sort -V | tail -n 1)
           tags="-t $IMAGE:$GITHUB_REF_NAME"
           # An older version must never become the one that new people get.
           [ "$newest" = "$GITHUB_REF_NAME" ] && tags="$tags -t $IMAGE:latest"

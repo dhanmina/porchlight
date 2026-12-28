@@ -1,8 +1,8 @@
 // The colors of the lines, and the picker for them.
 import { h } from './ui.js';
 
-// These have one version for light and one for dark, in style.css.
-export const READY = {
+// These have one version for light and one for dark, in css/1-base.css.
+const READY = {
   c1: 'Blue',
   c2: 'Orange',
   c3: 'Green',

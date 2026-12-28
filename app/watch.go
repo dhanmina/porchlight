@@ -3,13 +3,13 @@ package app
 
 import (
 	"context"
-	"log"
 	"slices"
 	"sync"
 	"time"
 
 	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -62,12 +62,32 @@ type App struct {
 	counting    sync.Mutex                          // one at a time finds out how big a backup is
 	whole       int64                               // and this is the answer
 	around      chan struct{}                       // a new Porchlight has to look around
-	learn       chan struct{}                       // Proxmox may know something new
+	tries       guesses                             // of the password
+	crowd       guesses                             // all that come through the same proxy
+	tickets     map[string]*ticket                  // the password was right, now the code
+	trySecond   *model.Second                       // the owner is turning on the code at sign-in
+	tryUntil    time.Time
+	side        sync.WaitGroup // messages that go out while somebody waits for an answer
+	shared      sharedCopy     // the page for other people
+	learn       chan struct{}  // Proxmox may know something new
+	waking      time.Time      // until then, what did not work yet may still be starting
+}
+
+// wakes is how long things may take to start after the whole server started.
+const wakes = 5 * time.Minute
+
+// wakingUntil is empty when the server runs for a while already.
+func wakingUntil(uptime time.Duration, now time.Time) time.Time {
+	if uptime <= 0 || uptime >= wakes {
+		return time.Time{}
+	}
+	return now.Add(wakes - uptime)
 }
 
 // State is what we know about one thing right now.
 type State struct {
 	Known     bool
+	Worked    bool // at least once since Porchlight started
 	Unknown   bool // nobody could tell this time
 	Off       bool // turned off in Proxmox
 	Why       string
@@ -103,6 +123,7 @@ func newApp(dir string) (*App, error) {
 		files: files, settings: settings, secrets: secrets, store: history,
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
+		crowd: guesses{most: 60}, tickets: map[string]*ticket{},
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
 		askedHealth: map[string]time.Time{}, domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), backupNow: make(chan struct{}, 1), around: make(chan struct{}, 1),
 	}
@@ -113,7 +134,7 @@ func newApp(dir string) (*App, error) {
 		auto.Weak = false // v1.15 said it about good ones too, so ask for the password again
 	}
 	if repaired != "" {
-		log.Println(repaired)
+		logs.Error("history", repaired, nil)
 		history.AddNote(model.InternetID, repaired, time.Now())
 	}
 	if a.problems, err = history.OpenProblems(); err != nil {
@@ -226,10 +247,13 @@ func (a *App) round(ctx context.Context) {
 	}
 	for _, t := range things {
 		if t.Kind == model.KindHere {
-			results[t.ID] = a.here.Read()
+			r := a.here.Read()
 			if !docker.At.IsZero() && !docker.Fits { // a backup came to a server where we cannot see them
-				results[t.ID] = check.Result{Unknown: true, Why: "Porchlight cannot read the numbers of this server."}
+				r = check.Result{Unknown: true, Why: "Porchlight cannot read the numbers of this server."}
 			}
+			lock.Lock() // the checks before this one already run
+			results[t.ID] = r
+			lock.Unlock()
 		}
 		if t.IsServer() || t.Kind == model.KindContainer {
 			continue
@@ -257,13 +281,14 @@ func (a *App) round(ctx context.Context) {
 	a.judge(results, now)
 	a.checked = now
 	a.judgeSpace(now)
+	a.tidyNote(now)
 	if err := a.takeNewPassword(); err != nil {
-		log.Println("could not take the new password:", err)
+		logs.Warn("sign-in", "could not take the new password", err)
 	}
 	nudge(a.tell)
 	a.store.Often = int64(a.settings.Often)
 	if err := a.store.Add(now, results); err != nil {
-		log.Println("could not save the history:", err)
+		logs.Error("history", "could not save the history", err)
 	}
 }
 
@@ -336,9 +361,10 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 			st.Recent = append(slices.DeleteFunc(st.Recent, old), sample{now, *r.MS})
 		}
 		if r.OK {
+			st.Worked = true
 			if st.Down {
 				if err := a.store.EndOutage(t.ID, now); err != nil {
-					log.Println("could not save the history:", err)
+					logs.Error("history", "could not save the history", err)
 				}
 			}
 			if !st.FirstFail.IsZero() {
@@ -352,11 +378,14 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 		}
 		st.Fails++
 		after := time.Duration(model.Or(t.Own.After, a.settings.Alerts.After)) * time.Second
+		if !st.Worked && now.Before(a.waking) {
+			continue // after a power cut everything starts, and some things need longer than we do
+		}
 		if !st.Down && st.Fails >= 2 && now.Sub(st.FirstFail) >= after-5*time.Second {
 			st.Down = true
 			if !t.OkayOff {
 				if err := a.store.StartOutage(t.ID, st.FirstFail); err != nil {
-					log.Println("could not save the history:", err)
+					logs.Error("history", "could not save the history", err)
 				}
 			}
 		}
@@ -378,7 +407,7 @@ func (a *App) applyPauses(now time.Time) {
 		st := a.state(t.ID)
 		if st.Down {
 			if err := a.store.EndOutage(t.ID, now); err != nil {
-				log.Println("could not save the history:", err)
+				logs.Error("history", "could not save the history", err)
 			}
 		}
 		st.Down, st.FirstFail, st.Fails = false, time.Time{}, 0
@@ -408,7 +437,7 @@ func (a *App) judgeBlind(results map[string]check.Result, now time.Time) {
 		blind.FirstFail = now
 	}
 	blind.Fails++
-	blind.Down = blind.Fails >= 2 && now.Sub(blind.FirstFail) >= time.Duration(a.settings.Alerts.After-5)*time.Second
+	blind.Down = blind.Fails >= 2 && !now.Before(a.waking) && now.Sub(blind.FirstFail) >= time.Duration(a.settings.Alerts.After-5)*time.Second
 	for id, r := range results {
 		if t, _ := a.settings.Thing(id); !overNetwork(t) {
 			continue
@@ -426,6 +455,7 @@ func overNetwork(t model.Thing) bool {
 // nightly makes the copy at 2:30 and keeps the history small.
 func (a *App) nightly(ctx context.Context) {
 	var squeezed int64
+	var failed time.Time // the last copy that did not work, like on a full disk
 	for {
 		a.mu.Lock()
 		now := time.Now().In(a.settings.Location())
@@ -435,13 +465,14 @@ func (a *App) nightly(ctx context.Context) {
 		if block := now.Unix() / store.StepFive; block != squeezed {
 			squeezed = block
 			if err := a.store.Squeeze(now, keep); err != nil {
-				log.Println("could not make the history smaller:", err)
+				logs.Error("history", "could not make the history smaller", err)
 			}
 		}
 		a.dropBefore(now)
-		if due {
+		if due && now.Sub(failed) > time.Hour {
 			if err := a.store.Copy(now); err != nil {
-				log.Println("could not make the nightly copy:", err)
+				failed = now
+				logs.Error("history", "could not make the nightly copy", err)
 			} else {
 				a.mu.Lock()
 				a.copied = "history-" + now.Format("2006-01-02") + ".db"

@@ -41,31 +41,17 @@ type ThingView struct {
 	model.Numbers
 }
 
-func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
+// recently is how far back the page counts how often something was down.
+const recently = 30 * 24 * time.Hour
+
+func (a *App) viewOf(t model.Thing, outages []store.Outage, now time.Time) ThingView {
 	st := a.state(t.ID)
 	v := ThingView{Thing: t, Server: t.IsServer(), Host: t.IsHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, How: st.How, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
-	v.PausedBy = a.pausedBy(t.ID, now)
-	_, waits := a.waitsFor(t.ID, now)
-	switch {
-	case v.PausedBy != "":
+	if v.PausedBy = a.pausedBy(t.ID, now); v.PausedBy != "" {
 		v.Status = "paused"
 		v.PausedTill = a.settings.Paused[strings.TrimPrefix(v.PausedBy, "all")]
-	case t.OkayOff && !st.FirstFail.IsZero():
-		v.Status = "off"
-	case a.isAway(t, now), st.Unknown && waits:
-		v.Status = "away"
-	case st.Unknown && a.asksDocker(t.ID, now):
-		v.Status = "new"
-	case st.Unknown:
-		v.Status = "unknown"
-	case !st.Known:
-		v.Status = "new"
-	case st.Down:
-		v.Status = "down"
-	case !st.FirstFail.IsZero():
-		v.Status = "trying"
-	default:
-		v.Status = "working"
+	} else {
+		v.Status = a.statusOf(t, now)
 	}
 	if v.Status != "working" && (v.Status != "paused" || st.Asleep) {
 		v.MS, v.Numbers = nil, model.Numbers{}
@@ -73,11 +59,7 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 	if d, ok := a.domains[domainHost(t)]; ok {
 		v.Domain = &d
 	}
-	since := now.AddDate(0, 0, -30)
-	outages, err := a.store.Outages(t.ID, since)
-	if err != nil {
-		return v, err
-	}
+	since := now.Add(-recently)
 	v.Since = t.Since()
 	v.Shown = a.settings.Show(t, v.Numbers)
 	if v.Heat != nil && *v.Heat > float64(model.Or(t.Own.Heat, a.settings.Alerts.Heat)) {
@@ -106,7 +88,30 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 		v.Downs++
 		v.DownFor += end - max(o.Start, since.Unix())
 	}
-	return v, nil
+	return v
+}
+
+// statusOf says how a thing is, also while it is paused.
+func (a *App) statusOf(t model.Thing, now time.Time) string {
+	st := a.state(t.ID)
+	_, waits := a.waitsFor(t.ID, now)
+	switch {
+	case t.OkayOff && !st.FirstFail.IsZero():
+		return "off"
+	case a.isAway(t, now), st.Unknown && waits:
+		return "away"
+	case st.Unknown && a.asksDocker(t.ID, now):
+		return "new"
+	case st.Unknown:
+		return "unknown"
+	case !st.Known:
+		return "new"
+	case st.Down:
+		return "down"
+	case !st.FirstFail.IsZero():
+		return "trying"
+	}
+	return "working"
 }
 
 type ProblemView struct {
@@ -121,13 +126,13 @@ func (a *App) view() (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	now := time.Now()
-	things := []ThingView{}
-	for _, t := range a.settings.Things {
-		v, err := a.viewOf(t, now)
-		if err != nil {
-			return nil, err
-		}
-		things = append(things, v)
+	outages, err := a.store.AllOutages(now.Add(-recently))
+	if err != nil {
+		return nil, err
+	}
+	things := make([]ThingView, len(a.settings.Things))
+	for i, t := range a.settings.Things {
+		things[i] = a.viewOf(t, outages[t.ID], now)
 	}
 	problems := []ProblemView{}
 	for _, p := range a.problems {
@@ -157,15 +162,16 @@ func (a *App) view() (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	settings := model.CopyOf(a.settings)
-	settings.Things = nil
+	settings := a.settings
+	settings.Things = nil // they are in the list already
+	settings = model.CopyOf(settings)
 	ways := a.wayViews()
 	return map[string]any{
 		"now": now.Unix(), "checked": a.checked.Unix(), "version": Version,
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
 		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "oldHealth": a.oldHealth(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now), "second": a.secondView(),
 	}, nil
 }
 
@@ -177,10 +183,11 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if !ok {
 		return nil, errGone
 	}
-	v, err := a.viewOf(t, now)
+	recent, err := a.store.Outages(id, now.Add(-recently))
 	if err != nil {
 		return nil, err
 	}
+	v := a.viewOf(t, recent, now)
 	graphs := map[string][]*float64{}
 	name := cmp.Or(r.URL.Query().Get("range"), "day")
 	if name != "hour" && name != "day" {

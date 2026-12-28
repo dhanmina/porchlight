@@ -191,7 +191,7 @@ export function comparePage(app, id) {
     const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
     full.textContent = '';
     if (on && others >= MOST_PINNED) {
-      full.textContent = `The Overview has space for ${MOST_PINNED} graphs. Take one away first.`;
+      full.textContent = `Your Overview has space for ${MOST_PINNED} graphs. Take one off first.`;
       return;
     }
     const was = g.pin;
@@ -476,8 +476,6 @@ export function comparePage(app, id) {
       .filter((l) => !g.things.includes(l.id))
       .sort((a, b) => Number(a.status === 'off') - Number(b.status === 'off'));
     const single = g.things.length === 1;
-    const moreOpen = panel.querySelector('details')?.open ?? false;
-    const canMark = g.warn || alertLine() > 0;
     panel.replaceChildren(
       ...[
         h('div', { class: 'panel-top' }, h('h2', {}, 'This graph'), word),
@@ -548,65 +546,76 @@ export function comparePage(app, id) {
           }),
           message(),
         ),
-        h(
-          'details',
-          { class: 'group more', open: moreOpen },
-          h('summary', {}, 'More'),
-          isPercent(g.what) &&
-            choice({
-              name: 'Scale',
-              field: segments(
-                'Scale',
-                [
-                  ['', 'Fit the lines'],
-                  ['all', '0 to 100%'],
-                ],
-                g.scale ?? '',
-                (scale) => set({ scale }),
-              ),
-            }),
-          choice({
-            name: 'Line',
-            field: segments(
-              'Line',
-              [
-                ['thin', 'Thin'],
-                ['', 'Normal'],
-                ['thick', 'Thick'],
-              ],
-              g.thick ?? '',
-              (thick) => set({ thick }),
-            ),
-          }),
-          canMark &&
-            choice({
-              name: 'Show the alert line',
-              field: toggle('Show the alert line', g.mark ?? g.warn, (mark) => set({ mark })),
-            }),
-        ),
-        h(
-          'div',
-          { class: 'group panel-end' },
-          old
-            ? h(
-                'button',
-                {
-                  class: 'link bad',
-                  type: 'button',
-                  onclick: async () => {
-                    clearTimeout(timer);
-                    timer = null;
-                    if (await save(state().settings.graphs.filter((x) => x.id !== id))) app.back('/graphs');
-                  },
-                },
-                'Remove',
-              )
-            : h('button', { class: 'button main', type: 'button', onclick: keep }, 'Save'),
-          back,
-        ),
+        moreGroup(),
+        endGroup(),
       ].filter(Boolean),
     );
     if (focus) panel.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
+  }
+
+  // What few people need stays closed.
+  function moreGroup() {
+    const moreOpen = panel.querySelector('details')?.open ?? false;
+    const canMark = g.warn || alertLine() > 0;
+    return h(
+      'details',
+      { class: 'group more', open: moreOpen },
+      h('summary', {}, 'More'),
+      isPercent(g.what) &&
+        choice({
+          name: 'Scale',
+          field: segments(
+            'Scale',
+            [
+              ['', 'Fit the lines'],
+              ['all', '0 to 100%'],
+            ],
+            g.scale ?? '',
+            (scale) => set({ scale }),
+          ),
+        }),
+      choice({
+        name: 'Line',
+        field: segments(
+          'Line',
+          [
+            ['thin', 'Thin'],
+            ['', 'Normal'],
+            ['thick', 'Thick'],
+          ],
+          g.thick ?? '',
+          (thick) => set({ thick }),
+        ),
+      }),
+      canMark &&
+        choice({
+          name: 'Show the alert line',
+          field: toggle('Show the alert line', g.mark ?? g.warn, (mark) => set({ mark })),
+        }),
+    );
+  }
+
+  function endGroup() {
+    return h(
+      'div',
+      { class: 'group panel-end' },
+      old
+        ? h(
+            'button',
+            {
+              class: 'link bad',
+              type: 'button',
+              onclick: async () => {
+                clearTimeout(timer);
+                timer = null;
+                if (await save(state().settings.graphs.filter((x) => x.id !== id))) app.back('/graphs');
+              },
+            },
+            'Remove',
+          )
+        : h('button', { class: 'button main', type: 'button', onclick: keep }, 'Save'),
+      back,
+    );
   }
 
   // A message with your own number. It needs a way to send it.

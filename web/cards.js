@@ -1,5 +1,5 @@
 // The graphs on the page of one server or website.
-import { WHAT, big, h, heat, lighter, lookNow, s, say, span, usedOf } from './ui.js';
+import { WHAT, big, h, heat, knowsGraphs, lighter, lookNow, s, say, span, usedOf } from './ui.js';
 import { draw, missing, secondsAt, timeAt } from './chart.js';
 import { paintOf } from './colors.js';
 
@@ -33,6 +33,7 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
   chart.addEventListener('pointermove', point);
   chart.addEventListener('pointerdown', point);
   chart.addEventListener('pointerleave', () => {
+    knowsGraphs();
     chart.classList.remove('pointing');
     note.textContent = calm;
     draw(chart, view);
@@ -49,7 +50,7 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
 }
 
 // The heat of the CPU and of every drive in one graph. Point at a name, and the others fade.
-export function heatCard(lines, t, data, range, height, pin) {
+export function heatCard(lines, t, data, range, height, pin, rest) {
   const chart = s('svg', { class: 'chart', height }); // the height is known before the lines are
   const count = lines[0].values.length;
   let at = null;
@@ -121,6 +122,12 @@ export function heatCard(lines, t, data, range, height, pin) {
         ),
       ),
     ),
+    rest > 0 &&
+      h(
+        'p',
+        { class: 'small soft' },
+        `These are the ${lines.length} hottest. The other ${rest === 1 ? 'one is' : rest + ' are'} in the list of drives.`,
+      ),
     h('div', { class: 'graph-foot' }, pin.button),
     pin.full,
   );

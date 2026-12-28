@@ -74,7 +74,28 @@ Porchlight is made for a home network or a VPN. On a server that everybody can r
 docker compose run --rm porchlight password
 ```
 
-Put it behind something that adds https too. With http, someone on the same network can read your password while you sign in.
+Then do these three things:
+
+- Put it behind something that adds https. With http, someone on the same network can read your password while you sign in.
+- Turn on the code at sign-in, in Settings, Password and backup. After your password, Porchlight then also asks for a code from your phone.
+- Let your proxy write the address of the visitor into `X-Forwarded-For`, like Caddy, nginx and most tunnels do. Then a stranger who guesses passwords cannot lock you out.
+
+### Show others if things work
+
+In Settings, "A page to share" makes a page for family, friends or users. They see names and whether they work, and nothing else. It has its own link and needs no password.
+
+You can keep Porchlight itself at home, and let only this page out. Everything it needs is under `/status/`. With Caddy:
+
+```
+status.example.com {
+	handle /status/* {
+		reverse_proxy 192.168.1.5:8060
+	}
+	respond 404
+}
+```
+
+With nginx it is `location /status/ { proxy_pass http://192.168.1.5:8060; }`, and with a Cloudflare tunnel the path `^/status/`. Then put your own name in front of the last part of the link, like `https://status.example.com/status/...`.
 
 ## Connect things
 
@@ -93,6 +114,8 @@ Everything is on the page, with the commands to copy:
 
 Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a copy of that folder.
 
+Something does not work? Look in [help](docs/help.md).
+
 Forgot the password?
 
 ```
@@ -103,7 +126,7 @@ It works while Porchlight runs, and signs out every device.
 
 ## Work on it
 
-Porchlight is Go and plain JavaScript, with SQLite as its only package. You need Go 1.25 and a C compiler.
+Porchlight is Go and plain JavaScript, with SQLite as its only package. You need Go 1.25 or newer and a C compiler.
 
 ```
 go test ./...
@@ -117,7 +140,19 @@ sh build.sh
 - `model` has the things, the settings and the words.
 - `web` is the page, and `scripts` runs on your other devices.
 - `backup` puts everything into one locked file, and takes it back.
+- `logs` writes what happens, without secrets, and the same line only once.
 - `swap` is the helper: it puts a new version in the place of the old one, and back when it does not work. It also listens to Docker.
+
+`tools/try` has a whole pretend home, so you need no server to try something. You need Python, and Playwright for `pages.py`, `press.py` and `refuse.py`:
+
+```
+python3 tools/try/home.py ./porchlight              # a home with a year of history, to look at
+python3 tools/try/pages.py ./porchlight pictures    # every page, on a Mac and an iPhone
+python3 tools/try/press.py ./porchlight             # presses random buttons
+python3 tools/try/refuse.py ./porchlight            # a press that did not work must say so
+python3 tools/try/attack.py ./porchlight            # what a stranger could do
+python3 tools/try/old.py ./porchlight               # data from every old version
+```
 
 The page has no build step. `sh tools/check.sh` looks for typing mistakes in it with TypeScript.
 

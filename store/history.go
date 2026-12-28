@@ -160,8 +160,8 @@ func (s *Store) Lines(thing string, whats []string, span Span, now time.Time) (m
 		average += ", avg(" + Columns[what] + ")"
 		into = append(into, &values[i])
 	}
-	fill := func(step int) error {
-		rows, err := s.DB.Query("SELECT t / ?"+average+" FROM history WHERE step = ? AND thing = ? AND t >= ? AND t < ? GROUP BY 1", span.Step, step, thing, start, end)
+	fill := func(step int, from int64) error {
+		rows, err := s.DB.Query("SELECT t / ?"+average+" FROM history WHERE step = ? AND thing = ? AND t >= ? AND t < ? GROUP BY 1", span.Step, step, thing, from, end)
 		if err != nil {
 			return err
 		}
@@ -184,10 +184,16 @@ func (s *Store) Lines(thing string, whats []string, span Span, now time.Time) (m
 		return rows.Err()
 	}
 	// The newest block is not finished yet, so read it from the smaller steps too.
-	steps := map[int][]int{StepRaw: {StepRaw}, StepFive: {StepFive, StepRaw}, StepHour: {StepHour, StepFive, StepRaw}}
-	for _, step := range steps[span.From] {
-		if err := fill(step); err != nil {
+	from := start
+	for _, step := range []int{StepHour, StepFive, StepRaw} {
+		if step > span.From {
+			continue
+		}
+		if err := fill(step, from); err != nil {
 			return nil, err
+		}
+		if done := s.finished(step); done != 0 {
+			from = max(from, done)
 		}
 	}
 	for _, what := range whats {
@@ -280,6 +286,25 @@ func (s *Store) Outages(thing string, since time.Time) ([]Outage, error) {
 			return nil, err
 		}
 		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
+// AllOutages is Outages for everything at once, because the overview needs them all.
+func (s *Store) AllOutages(since time.Time) (map[string][]Outage, error) {
+	rows, err := s.DB.Query("SELECT thing, start, end FROM outage WHERE end IS NULL OR end > ? ORDER BY start DESC", since.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]Outage{}
+	for rows.Next() {
+		var id string
+		var o Outage
+		if err := rows.Scan(&id, &o.Start, &o.End); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], o)
 	}
 	return out, rows.Err()
 }

@@ -1,0 +1,379 @@
+/* Your graphs on the Overview, two beside each other when there is space. */
+.pins {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.pins[hidden] {
+  display: none;
+}
+.pin {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 18px 20px;
+  color: inherit;
+  text-decoration: none;
+}
+.pin .graph-top {
+  gap: 12px;
+  margin: 0;
+}
+.pin-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pin-now[hidden] {
+  display: none;
+}
+.pin-now {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  min-height: 1.4em;
+}
+
+/* Settings and Add. */
+.sides {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+}
+.menu {
+  display: grid;
+  gap: 4px;
+}
+.pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 14px;
+  border-radius: 10px;
+  text-decoration: none;
+  font-weight: 500;
+}
+.pick[aria-current] {
+  background: var(--press);
+  font-weight: 600;
+}
+.pick .hint,
+.menu .chevron {
+  display: none;
+}
+.card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.card-top h2 {
+  font-size: 22px;
+}
+.card-top + p {
+  margin: 4px 0 10px;
+  color: var(--soft);
+}
+.ways {
+  background: var(--card);
+  border-radius: 14px;
+  overflow: clip;
+}
+.ways .pick {
+  min-height: 76px;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  gap: 16px;
+}
+.ways .pick:first-child {
+  border-top: 0;
+}
+.ways .pick:focus-visible {
+  outline-offset: -3px;
+}
+.ways .pick > span:not(.chevron) {
+  flex: 1;
+  font-weight: 600;
+}
+.ways .chevron {
+  color: var(--bar);
+}
+.ways .pick small {
+  display: block;
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--soft);
+}
+.found {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+.found:first-child {
+  border-top: 0;
+}
+.found > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.found small {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--soft);
+}
+.mover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.mover {
+  background: var(--card);
+}
+.mover.moving {
+  position: relative;
+  z-index: 2;
+  margin: 0 -12px;
+  padding-left: 12px;
+  padding-right: 12px;
+  border-radius: 10px;
+  border-color: transparent;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 6px 20px rgb(0 0 0 / 0.2);
+}
+.grip {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -11px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  cursor: grab;
+  touch-action: none;
+}
+.moving .grip {
+  cursor: grabbing;
+}
+.mover:first-child {
+  border-top: 0;
+}
+.mover > span {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+}
+.mover.away > span {
+  color: var(--soft);
+}
+.mover .switch {
+  margin-left: 8px;
+}
+
+.login {
+  max-width: 380px;
+  margin: 0 auto;
+  padding: 14vh 24px 40px;
+}
+.login h1 {
+  margin: 28px 0 8px;
+}
+@media (min-width: 480px) {
+  .login h1 {
+    white-space: nowrap;
+  }
+}
+.login form {
+  margin-top: 24px;
+}
+.card .backup-form {
+  max-width: 420px;
+  padding: 6px 0 18px;
+}
+.strength {
+  margin: 6px 0 0;
+}
+.strength.easy b,
+.strength.weak b {
+  color: var(--bad);
+}
+.strength.good b,
+.strength.strong b {
+  color: var(--good);
+}
+.file-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.file-name {
+  overflow-wrap: anywhere;
+  font-size: 15px;
+}
+
+.holder {
+  position: relative;
+  display: inline-block;
+}
+.popup {
+  position: absolute;
+  z-index: 5;
+  top: 50px;
+  right: 0;
+  display: grid;
+  min-width: 190px;
+  padding: 6px;
+  border-radius: 12px;
+  background: var(--card);
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 8px 28px rgb(0 0 0 / 0.18);
+}
+.problem .popup {
+  right: auto;
+  left: 0;
+}
+.popup.other-side,
+.problem .popup.other-side {
+  right: 0;
+  left: auto;
+}
+.popup button {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  text-align: left;
+  font-weight: 500;
+}
+.popup button:hover {
+  background: var(--press);
+}
+dialog {
+  width: min(420px, calc(100vw - 32px));
+  padding: 24px;
+  border: 0;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+dialog p {
+  margin: 8px 0 20px;
+  color: var(--soft);
+}
+dialog .buttons {
+  justify-content: flex-end;
+}
+
+/* The code at sign-in, and the page to share. */
+.field.code {
+  max-width: 220px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+.form label > span > .field {
+  font-weight: 400;
+}
+.qr {
+  display: block;
+  width: 180px;
+  height: 180px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.steps {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 12px 0 18px;
+}
+.steps .form,
+.steps .command {
+  width: 100%;
+  max-width: 420px;
+}
+.steps .command {
+  margin: 0;
+}
+.steps .form {
+  margin-top: 8px;
+}
+.steps .command.spare pre {
+  columns: 2;
+  line-height: 1.8;
+}
+.share-link {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+  margin: 16px 0 8px;
+}
+.share-link .command {
+  margin: 0 0 8px;
+}
+.share-link .buttons,
+.share-start .buttons {
+  margin-top: 14px;
+}
+.share-start {
+  margin: 12px 0 8px;
+}
+.link.note-hint {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  margin: 0;
+}
+.names-head {
+  margin: 24px 0 4px;
+}
+.field-wide .strong {
+  display: block;
+  margin: 12px 0 6px;
+}
+.field-wide .field,
+.form textarea {
+  width: 100%;
+}
+.choice.shared {
+  padding: 6px 0;
+}
+.choice.shared .field {
+  flex: 1;
+  max-width: 340px;
+}
+.share-link .steps {
+  padding: 0;
+}
+.inside > .link.quiet {
+  margin: 8px 0;
+  padding: 0;
+}
+@media (max-width: 760px) {
+  .share-link {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .share-link .qr {
+    order: 1;
+  }
+}

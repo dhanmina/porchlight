@@ -195,7 +195,7 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
         async (v, f) => {
           // The normal number means: like all the others, also when that one changes.
           const mine = v === show(normal[key]) ? null : read(v);
-          if (await save({ [key]: mine }, f)) again();
+          return (await save({ [key]: mine }, f)) && again();
         },
         300,
       ),

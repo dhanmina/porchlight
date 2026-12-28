@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"maps"
 	"net/url"
 	"os"
@@ -15,9 +14,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dhanmina/porchlight/backup"
+	"github.com/dhanmina/porchlight/logs"
 )
 
 // Kinds of things Porchlight can watch.
@@ -182,12 +183,17 @@ type Settings struct {
 	NoAskSave  bool             `json:"noAskSave,omitempty"` // do not say that the last backup is old
 	Trying     bool             `json:"trying,omitempty"`    // there is a real Porchlight somewhere else, so this one stays silent
 	Move       *Move            `json:"move,omitempty"`      // until everything arrived
+	Share      *SharePage       `json:"share,omitempty"`     // the page for other people
+	HadCode    bool             `json:"hadCode,omitempty"`   // the code at sign-in was on before the move
 }
 
 // Secrets is everything in secrets.json. It is never sent to a page or a copy.
 type Secrets struct {
 	Password string            `json:"password"`
-	Sessions map[string]int64  `json:"sessions"` // hash of the cookie, last day it works
+	Sessions map[string]int64  `json:"sessions"`          // hash of the cookie, last day it works
+	Devices  map[string]Device `json:"devices,omitempty"` // the same hash, what we know about that device
+	Known    map[string]int64  `json:"known,omitempty"`   // hash of another cookie: devices that signed in once
+	Second   *Second           `json:"second,omitempty"`  // the code at sign-in
 	Proxmox  string            `json:"proxmox"`
 	Telegram string            `json:"telegram"`
 	Reports  map[string]string `json:"reports"`            // thing, key of its script
@@ -206,6 +212,13 @@ type Secrets struct {
 	Email   EmailLink `json:"email,omitzero"`
 
 	BackupKey *backup.Key `json:"backupKey,omitempty"` // locks the backups that go out by themselves
+}
+
+// Device is one that is signed in.
+type Device struct {
+	Name  string `json:"name"`
+	Last  int64  `json:"last"`            // the day it was here
+	Known string `json:"known,omitempty"` // its other cookie
 }
 
 // Updating is an update that the helper is busy with. It is on the disk, because the new
@@ -254,6 +267,18 @@ type EmailLink struct {
 	Password string `json:"password,omitempty"`
 }
 
+// hide keeps all of it out of the log.
+func (s Secrets) hide() {
+	words := []string{s.Proxmox, s.Telegram, s.Discord, s.WatchKey, s.UpdateKey, s.Ntfy.Topic, s.Ntfy.Token, s.Email.Password}
+	for _, key := range s.Reports {
+		words = append(words, key)
+	}
+	if s.Second != nil {
+		words = append(words, s.Second.Key)
+	}
+	logs.Hide(words...)
+}
+
 func NormalSettings() Settings {
 	return Settings{
 		Things:   []Thing{{ID: InternetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
@@ -277,9 +302,9 @@ func (s Settings) Installed() int64 {
 }
 
 func (s Settings) Thing(id string) (Thing, bool) {
-	for _, t := range s.Things {
-		if t.ID == id {
-			return t, true
+	for i := range s.Things {
+		if s.Things[i].ID == id {
+			return s.Things[i], true
 		}
 	}
 	return Thing{}, false
@@ -310,11 +335,18 @@ func Or(own *int, normal int) int {
 	return normal
 }
 
+// zones remembers the time zones, because reading one takes longer than everything around it.
+var zones sync.Map
+
 func (s Settings) Location() *time.Location {
+	if known, ok := zones.Load(s.Zone); ok {
+		return known.(*time.Location)
+	}
 	zone, err := time.LoadLocation(s.Zone)
 	if err != nil {
 		return time.UTC
 	}
+	zones.Store(s.Zone, zone)
 	return zone
 }
 
@@ -386,6 +418,11 @@ func (s *Settings) Check() error {
 		t := &s.Things[i]
 		if t.RunsOn != "" && (!seen[t.RunsOn] || slices.Contains(s.Parents(t.ID), t.ID)) {
 			t.RunsOn = ""
+		}
+	}
+	if s.Share != nil {
+		if err := s.Share.check(s.Things); err != nil {
+			return err
 		}
 	}
 	if !isVersion.MatchString(s.Skip) {
@@ -514,8 +551,15 @@ func (f Files) Load() (settings Settings, secrets Secrets, known bool, err error
 	if err != nil {
 		return settings, secrets, known, err
 	}
+	secrets.hide()
 	if secrets.Sessions == nil {
 		secrets.Sessions = map[string]int64{}
+	}
+	if secrets.Devices == nil {
+		secrets.Devices = map[string]Device{}
+	}
+	if secrets.Known == nil {
+		secrets.Known = map[string]int64{}
 	}
 	if secrets.Reports == nil {
 		secrets.Reports = map[string]string{}
@@ -528,6 +572,7 @@ func (f Files) SaveSettings(s Settings) error {
 }
 
 func (f Files) SaveSecrets(s Secrets) error {
+	s.hide()
 	return writeJSON(filepath.Join(f.Dir, "secrets.json"), s)
 }
 
@@ -545,7 +590,7 @@ func loadJSON[T any](path string, normal func() T) (value T, found bool, err err
 		}
 		if readErr == nil {
 			if name != path {
-				log.Println(filepath.Base(path), "was damaged or gone, so Porchlight uses the spare one.")
+				logs.Error("settings", filepath.Base(path)+" was damaged or gone, so Porchlight uses the spare one", nil)
 				os.Rename(path, path+".damaged")
 				return value, true, WriteFile(path, data)
 			}

@@ -1,5 +1,5 @@
 // The graphs of everything. Each server or website has its own row, and what changed comes first.
-import { focusKey, STATUS, WHAT, big, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
+import { focusKey, STATUS, WHAT, big, graphHint, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
 import { draw, follow, missing, secondsAt, sides, timeAt } from './chart.js';
 import { changeOf } from './changes.js';
 import { paintOf } from './colors.js';
@@ -228,7 +228,7 @@ function browsePage(app) {
     const show = (at) => {
       moment.replaceChildren(
         at === null
-          ? (matchMedia('(hover: hover)').matches ? 'Move over' : 'Touch') + ' the graph to see each moment.'
+          ? graphHint('the graph')
           : timeAt(at, values.length, end, step) +
               ': ' +
               (values[at] === null

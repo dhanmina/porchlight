@@ -78,39 +78,43 @@ func Newest(ctx context.Context, mine string) (Release, error) {
 	}
 	// Without the news, the version alone is still worth telling.
 	if data, err = download(ctx, NewsPage+"/"+out.Version+"/NEWS.md", ""); err == nil {
-		out.News = newsSince(string(data), mine)
+		out.News = NewsSince(string(data), mine, out.Version)
 	}
 	return out, nil
 }
 
-const mostNews = 4
+const mostNews = 60
 
-// newsSince gives the newest lines. Someone who skipped many versions gets the first ones
-// and a count of the others.
-func newsSince(page, mine string) []string {
-	news := []string{}
-	fresh := false
-	more := 0
+// Fixed is in front of a line about something that was wrong. The other lines are new things.
+const Fixed = "Fixed: "
+
+// NewsSince reads NEWS.md and gives all lines that came after the version "mine", up to the
+// version "until". First what is new, then what is fixed.
+func NewsSince(page, mine, until string) []string {
+	news, fixed := []string{}, []string{}
+	fresh, isFixed := false, false
 	for line := range strings.Lines(page) {
 		line = strings.TrimSpace(line)
 		if version, ok := strings.CutPrefix(line, "## "); ok {
-			fresh = IsNewer(version, mine)
-		} else if text, ok := strings.CutPrefix(line, "- "); ok && fresh {
-			if len(news) == mostNews {
-				more++
-				continue
+			fresh, isFixed = IsNewer(version, mine) && !IsNewer(version, until), false
+		} else if name, ok := strings.CutPrefix(line, "### "); ok {
+			isFixed = name == "Fixed"
+		} else if text, ok := strings.CutPrefix(line, "- "); ok && fresh && len(news)+len(fixed) < mostNews {
+			if isFixed {
+				fixed = append(fixed, Fixed+cut(text, 240))
+			} else {
+				news = append(news, cut(text, 240))
 			}
-			news = append(news, cut(text, 240))
 		}
 	}
-	switch more {
-	case 0:
-	case 1:
-		news = append(news, "And 1 smaller change")
-	default:
-		news = append(news, fmt.Sprintf("And %d smaller changes", more))
-	}
-	return news
+	return append(news, fixed...)
+}
+
+// NewsOf gives the lines of one version.
+func NewsOf(page, version string) []string {
+	_, rest, _ := strings.Cut("\n"+page, "\n## "+version+"\n")
+	part, _, _ := strings.Cut(rest, "\n## ")
+	return NewsSince("## "+version+"\n"+part, "v0", version)
 }
 
 func download(ctx context.Context, address, token string) ([]byte, error) {

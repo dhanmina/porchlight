@@ -6,13 +6,13 @@ import (
 	"crypto/subtle"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 )
 
@@ -115,7 +115,7 @@ func (a *App) updateAtNight(now time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err := a.orderUpdate(true, now); err != nil {
-		log.Println("Could not start the update:", err)
+		logs.Warn("update", "could not start the update", err)
 	}
 }
 
@@ -165,7 +165,7 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	// Once an hour is enough for the disk, when nothing else changed.
 	if !asks && word != "docker" || now.Unix()/3600 != known/3600 {
 		if err := a.files.SaveSecrets(a.secrets); err != nil {
-			log.Println("Could not save what the helper said:", err)
+			logs.Error("update", "could not save what the helper said", err)
 		}
 	}
 	a.mu.Unlock()
@@ -222,6 +222,9 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 		why = why[:300]
 	}
 	a.secrets.Updating = nil
+	if good {
+		job.News = changesSince(job.From, job.News)
+	}
 	a.secrets.LastUpdate = &model.UpdateResult{Version: version, From: job.From, OK: good, Why: why, At: now.Unix(), Auto: job.Auto, News: job.News}
 	m := model.Message{Title: "Porchlight updated itself to " + version, Lines: newsLines(job.News)}
 	if !good {
@@ -276,7 +279,7 @@ func (a *App) lostUpdate(ctx context.Context, now time.Time) {
 	}
 	tell := a.endUpdate(job.Version, Version == job.Version, "The helper on your server did not say why.", now)
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
-		log.Println("Could not save how the update went:", err)
+		logs.Error("update", "could not save how the update went", err)
 	}
 	a.mu.Unlock()
 	if tell != nil {

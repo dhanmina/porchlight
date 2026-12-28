@@ -3,7 +3,6 @@ package app
 import (
 	"context"
 	"fmt"
-	"log"
 	"net"
 	"net/url"
 	"slices"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -133,23 +133,33 @@ func (a *App) learnAddresses(ctx context.Context) {
 	}
 }
 
-// serverAt finds the server that has an address. The caller holds the lock.
-func (a *App) serverAt(host string) string {
-	if ip := a.names[host]; ip != "" {
-		host = ip
-	}
-	for _, t := range a.settings.Things {
-		if t.IsServer() && slices.Contains(a.ips[t.ID], host) {
-			return t.ID
+// servers tells which server is at an address. The caller holds the lock.
+func (a *App) servers() func(host string) string {
+	at, on := map[string]string{}, map[string]bool{}
+	for i := range a.settings.Things {
+		t := &a.settings.Things[i]
+		if !t.IsServer() {
+			continue
+		}
+		on[t.ID] = true
+		for _, ip := range a.ips[t.ID] {
+			if at[ip] == "" {
+				at[ip] = t.ID
+			}
 		}
 	}
 	// Something else on that address may already say where it runs.
 	for _, t := range a.settings.Things {
-		if on, ok := a.settings.Thing(t.RunsOn); ok && on.IsServer() && check.HostOf(t) == host {
-			return on.ID
+		if host := check.HostOf(t); host != "" && on[t.RunsOn] && at[host] == "" {
+			at[host] = t.RunsOn
 		}
 	}
-	return ""
+	return func(host string) string {
+		if ip := a.names[host]; ip != "" {
+			host = ip
+		}
+		return at[host]
+	}
 }
 
 // Link is a guess: this app runs on that server.
@@ -159,13 +169,13 @@ type Link struct {
 }
 
 func (a *App) links() []Link {
-	out := []Link{}
+	out, serverAt := []Link{}, a.servers()
 	for _, t := range a.settings.Things {
 		if t.IsServer() || t.RunsOn != "" || slices.Contains(a.settings.NoLink, t.ID) {
 			continue
 		}
 		if host := check.HostOf(t); host != "" {
-			if server := a.serverAt(host); server != "" {
+			if server := serverAt(host); server != "" {
 				out = append(out, Link{t.ID, server})
 			}
 		}
@@ -186,7 +196,7 @@ func (a *App) learnPast(ctx context.Context, tried map[string]time.Time) {
 		}
 		tried[t.ID] = time.Now()
 		if err := a.pastOf(ctx, link, secret, t, guests[i]); err != nil {
-			log.Println("could not read the past of", t.Name+":", err)
+			logs.Warn("proxmox", "could not read the past of "+t.Name, err)
 		}
 	}
 }
@@ -236,7 +246,7 @@ func (a *App) fillGaps(ctx context.Context, now time.Time) {
 				continue
 			}
 			if err := a.store.FillGap(t.ID, g, past, every); err != nil {
-				log.Println("could not fill a gap:", err)
+				logs.Warn("proxmox", "could not fill a gap", err)
 			}
 		}
 	}

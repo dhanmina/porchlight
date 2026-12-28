@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/dhanmina/porchlight/backup"
 	"github.com/dhanmina/porchlight/check"
+	"github.com/dhanmina/porchlight/logs"
 	"github.com/dhanmina/porchlight/model"
 	"github.com/dhanmina/porchlight/store"
 )
@@ -111,8 +111,8 @@ func (a *App) sendTo(ctx context.Context, ways []string, less int, now time.Time
 	defer forget()
 	if err != nil {
 		if !errors.Is(err, errNoSpace) {
-			log.Println("could not make the backup:", err)
-			err = errors.New("Porchlight could not make the backup. The log has more about it.")
+			logs.Error("backup", "could not make the backup", err)
+			err = errors.New("Porchlight could not make the backup. See why in Settings, Updates.")
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -308,7 +308,7 @@ func (a *App) noteRoom(way string, most int64, file readyBackup) {
 		return nil
 	})
 	if err != nil {
-		log.Println("could not remember the size:", err)
+		logs.Error("backup", "could not remember the size", err)
 	}
 }
 
@@ -318,7 +318,7 @@ func (a *App) noteBackup(way string, file readyBackup, now time.Time, err error)
 		return // turned off in the meantime
 	}
 	if err != nil {
-		log.Println("No backup for "+way+":", err)
+		logs.Warn("backup", "could not send one with "+way, err)
 	}
 	saved := a.change(func(s *model.Settings) error {
 		sent := s.AutoBackup.Of(way)
@@ -345,7 +345,7 @@ func (a *App) noteBackup(way string, file readyBackup, now time.Time, err error)
 		return nil
 	})
 	if saved != nil {
-		log.Println("could not remember the backup:", saved)
+		logs.Error("backup", "could not remember the backup", saved)
 	}
 }
 
@@ -414,82 +414,80 @@ func (a *App) typedPassword(password string, isNew bool) {
 		}))
 	}
 	if err != nil {
-		log.Println("could not get the backups ready:", err)
+		logs.Error("backup", "could not get the backups ready", err)
 	}
 	nudge(a.backupNow)
 }
 
 // setAutoBackup turns it on or changes it. Only turning it on needs the password.
-func (a *App) setAutoBackup(wrong *guesses) handler {
-	return func(w http.ResponseWriter, r *http.Request) (any, error) {
-		var in struct {
-			Password, Every string
-			To              []string
-			Anyway          bool
-			Day, Hour       int
-		}
-		if err := read(r, &in); err != nil {
+func (a *App) setAutoBackup(w http.ResponseWriter, r *http.Request) (any, error) {
+	var in struct {
+		Password, Every string
+		To              []string
+		Anyway          bool
+		Day, Hour       int
+	}
+	if err := read(r, &in); err != nil {
+		return nil, err
+	}
+	in.To = slices.DeleteFunc(slices.Clone(fileWays), func(way string) bool { return !slices.Contains(in.To, way) })
+	if len(in.To) == 0 {
+		return nil, bad("Choose where to send it.")
+	}
+	if in.Every != model.EveryWeek && in.Every != model.EveryMonth {
+		return nil, bad("Choose every week or every month.")
+	}
+	a.mu.Lock()
+	hash, needs := a.secrets.Password, a.settings.AutoBackup == nil || a.secrets.BackupKey == nil
+	a.mu.Unlock()
+	var key *backup.Key
+	if needs {
+		if err := a.checkPassword(r, in.Password); err != nil {
 			return nil, err
 		}
-		in.To = slices.DeleteFunc(slices.Clone(fileWays), func(way string) bool { return !slices.Contains(in.To, way) })
-		if len(in.To) == 0 {
-			return nil, bad("Choose where to send it.")
+		switch s := strength(in.Password); {
+		case s < good:
+			return map[string]bool{"weak": true}, nil
+		case s < strong && !in.Anyway: // the owner decides
+			return map[string]bool{"good": true}, nil
 		}
-		if in.Every != model.EveryWeek && in.Every != model.EveryMonth {
-			return nil, bad("Choose every week or every month.")
+		made, err := backup.MakeKey(in.Password)
+		if err != nil {
+			return nil, err
 		}
-		a.mu.Lock()
-		hash, needs := a.secrets.Password, a.settings.AutoBackup == nil || a.secrets.BackupKey == nil
-		a.mu.Unlock()
-		var key *backup.Key
-		if needs {
-			if err := a.checkPassword(wrong, r, in.Password); err != nil {
-				return nil, err
+		key = &made
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if slices.ContainsFunc(in.To, func(way string) bool { return !a.hasWay(way) }) {
+		return nil, bad("Connect it first, in Messages.")
+	}
+	if a.secrets.Password != hash || key == nil && a.secrets.BackupKey == nil {
+		return nil, bad("Something changed in the meantime. Try again.")
+	}
+	if key != nil {
+		a.secrets.BackupKey = key
+		if err := a.files.SaveSecrets(a.secrets); err != nil {
+			return nil, err
+		}
+	}
+	defer nudge(a.backupNow)
+	return done, a.change(func(s *model.Settings) error {
+		if s.AutoBackup == nil {
+			s.AutoBackup = &model.AutoBackup{}
+		}
+		b := s.AutoBackup
+		b.To, b.Every, b.Day, b.Hour, b.Weak = in.To, in.Every, in.Day, in.Hour, false
+		for way := range b.Sent {
+			if !slices.Contains(b.To, way) {
+				delete(b.Sent, way)
 			}
-			switch s := strength(in.Password); {
-			case s < good:
-				return map[string]bool{"weak": true}, nil
-			case s < strong && !in.Anyway: // the owner decides
-				return map[string]bool{"good": true}, nil
-			}
-			made, err := backup.MakeKey(in.Password)
-			if err != nil {
-				return nil, err
-			}
-			key = &made
-		}
-		a.mu.Lock()
-		defer a.mu.Unlock()
-		if slices.ContainsFunc(in.To, func(way string) bool { return !a.hasWay(way) }) {
-			return nil, bad("Connect it first, in Messages.")
-		}
-		if a.secrets.Password != hash || key == nil && a.secrets.BackupKey == nil {
-			return nil, bad("Something changed in the meantime. Try again.")
 		}
 		if key != nil {
-			a.secrets.BackupKey = key
-			if err := a.files.SaveSecrets(a.secrets); err != nil {
-				return nil, err
-			}
+			b.Again() // so the owner sees that it works
 		}
-		defer nudge(a.backupNow)
-		return done, a.change(func(s *model.Settings) error {
-			if s.AutoBackup == nil {
-				s.AutoBackup = &model.AutoBackup{}
-			}
-			b := s.AutoBackup
-			b.To, b.Every, b.Day, b.Hour, b.Weak = in.To, in.Every, in.Day, in.Hour, false
-			for way := range b.Sent {
-				if !slices.Contains(b.To, way) {
-					delete(b.Sent, way)
-				}
-			}
-			if key != nil {
-				b.Again() // so the owner sees that it works
-			}
-			return nil
-		})
-	}
+		return nil
+	})
 }
 
 func (a *App) stopAutoBackup(w http.ResponseWriter, r *http.Request) (any, error) {

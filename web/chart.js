@@ -1,5 +1,5 @@
 // Draws the graphs. Every line is a list of values, where null means "no answer".
-import { s, say, clock, day, moment, hourName, toHeat, fromHeat } from './ui.js';
+import { s, say, clock, knowsGraphs, day, moment, hourName, toHeat, fromHeat } from './ui.js';
 
 const LEFT = 48;
 const RIGHT = 8;
@@ -139,7 +139,9 @@ export function draw(svg, data) {
     svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
     svg.setAttribute('height', height);
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', label || '');
+    // Without words it is only a picture, and the number stands beside it.
+    if (label) svg.setAttribute('aria-label', label);
+    else svg.setAttribute('aria-hidden', 'true');
     const parts = [];
     const ticks = [];
     const fills = []; // under the light lines
@@ -261,5 +263,8 @@ export function follow(chart, show) {
   const point = (e) => chart.at && show(chart.at(e.clientX - chart.getBoundingClientRect().left));
   chart.addEventListener('pointermove', point);
   chart.addEventListener('pointerdown', point);
-  chart.addEventListener('pointerleave', () => show(null));
+  chart.addEventListener('pointerleave', () => {
+    knowsGraphs();
+    show(null);
+  });
 }

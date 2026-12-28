@@ -87,7 +87,7 @@ func (a *App) look(w http.ResponseWriter, r *http.Request) (any, error) {
 
 func (a *App) serverFor(ctx context.Context, host string) string {
 	a.mu.Lock()
-	server := a.serverAt(host)
+	server := a.servers()(host)
 	a.mu.Unlock()
 	if server != "" {
 		return server
@@ -98,5 +98,26 @@ func (a *App) serverFor(ctx context.Context, host string) string {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.serverAt(ips[0].String())
+	return a.servers()(ips[0].String())
+}
+
+// try looks at something once, before the owner adds it.
+func (a *App) try(w http.ResponseWriter, r *http.Request) (any, error) {
+	var t model.Thing
+	if err := read(r, &t); err != nil {
+		return nil, err
+	}
+	t.Name = cmp.Or(t.Name, "try")
+	if err := t.Check(); err != nil {
+		return nil, bad(err.Error())
+	}
+	res := check.Thing(r.Context(), t)
+	out := map[string]any{"ok": res.OK, "why": res.Why, "ms": res.MS, "address": t.Address}
+	if t.Kind == model.KindWebsite && res.OK {
+		out["title"] = check.PageTitle(r.Context(), t.Address)
+	}
+	a.mu.Lock()
+	out["server"] = a.servers()(check.HostOf(t))
+	a.mu.Unlock()
+	return out, nil
 }

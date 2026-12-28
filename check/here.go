@@ -46,11 +46,18 @@ func (h *Here) Read() Result {
 		out.Disk = model.Share(out.DiskUsed, out.DiskTotal)
 	}
 	out.Heat = cpuHeat()
-	if data, err := os.ReadFile(systemFiles + "/uptime"); err == nil {
-		up, _ := strconv.ParseFloat(strings.Fields(string(data) + " 0")[0], 64)
-		out.Uptime = int64(up)
-	}
+	out.Uptime = int64(Uptime().Seconds())
 	return out
+}
+
+// Uptime is how long this server runs, or 0 when nobody knows.
+func Uptime() time.Duration {
+	data, err := os.ReadFile(systemFiles + "/uptime")
+	if err != nil {
+		return 0
+	}
+	seconds, _ := strconv.ParseFloat(strings.Fields(string(data) + " 0")[0], 64)
+	return time.Duration(seconds * float64(time.Second))
 }
 
 // Fits tells if our numbers are the ones of Docker's server. Inside a Proxmox container Linux

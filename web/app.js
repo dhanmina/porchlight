@@ -1,5 +1,5 @@
 // Starts the page, keeps it fresh, and shows the right part for each address.
-import { h, icon, mark, moodOf, moodWords, ask, setLook } from './ui.js';
+import { h, icon, mark, moodOf, moodWords, ask, setLook, Refused } from './ui.js';
 import { loginPage } from './login.js';
 import { overviewPage } from './overview.js';
 import { thingPage } from './thing.js';
@@ -28,6 +28,13 @@ const NOTICES = { ready: 'Update ready', updated: 'Updated', failed: 'Update fai
 
 addEventListener('signed-out', () => {
   if (app.state) start();
+});
+// A press that did not work must say so, also where nobody thought of it.
+addEventListener('unhandledrejection', (e) => {
+  if (!(e.reason instanceof Refused)) return;
+  e.preventDefault();
+  if (e.reason.status !== 401) toast(e.reason.message, null, 6);
+  if (e.reason.status === 404) refresh();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden || !app.state) return;
@@ -68,7 +75,7 @@ function show() {
         h('a', { class: 'logo', href: '/' }, mark(26), 'orchlight'),
         h(
           'nav',
-          { class: 'tabs' },
+          { class: 'tabs', 'aria-label': 'Pages' },
           TABS.slice(0, 2).map(([name, link]) =>
             h('a', { class: 'tab', href: link, 'aria-current': here(link) }, name),
           ),
@@ -95,7 +102,7 @@ function show() {
     ),
     h(
       'nav',
-      { class: 'bottom' },
+      { class: 'bottom', 'aria-label': 'Pages' },
       TABS.map(([name, link, shape]) =>
         h(
           'a',
