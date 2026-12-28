@@ -12,10 +12,11 @@ import {
   fromHeat,
   heatUnit,
   isPhone,
+  passwordBox,
 } from './ui.js';
 import { backLink, cameFrom } from './nav.js';
 import { sortable } from './drag.js';
-import { saver, choice, select, toggle, number, openers, AFTER, wordFor, sameWidth } from './rows.js';
+import { saver, choice, select, toggle, number, oneAtATime, AFTER, wordFor, sameWidth } from './rows.js';
 import { watchRows } from './watch.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
 import { lookAgain, moveSteps, updateMood, updatesPart } from './updates.js';
@@ -23,7 +24,7 @@ import { draw } from './chart.js';
 import { colorHint, paintOf, picker } from './colors.js';
 import { stylePicker } from './compare.js';
 import { dayAndTime, restoreForm, saveForm, undoRestore } from './backup.js';
-import { autoRow } from './autobackup.js';
+import { autoRow, dayName } from './autobackup.js';
 import { strengthLine } from './strength.js';
 
 const SECTIONS = [
@@ -41,6 +42,7 @@ const SECTIONS = [
 let saveNow = false;
 export const openSave = () => (saveNow = true);
 
+const EVERYTHING = 'Everything in one file: settings, history and connections';
 const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
 
 // Nobody sees a page for something they do not have.
@@ -534,109 +536,83 @@ const PARTS = {
   },
 
   safety(app) {
-    const saved = app.state.settings.savedAt;
-    const savePlace = h('div');
-    const saving = openers(savePlace, 'Cancel', 'button');
-    const openPlace = h('div');
-    const opening = openers(openPlace, 'Cancel', 'button');
-    const change = h('div');
-    const { opener, close } = openers(change, 'Cancel', 'button');
-    const form = () => {
-      const old = h('input', { class: 'field', type: 'password', autocomplete: 'current-password', required: true });
-      const next = h('input', {
-        class: 'field',
-        type: 'password',
-        autocomplete: 'new-password',
-        required: true,
-      });
+    const page = oneAtATime('Password and backup');
+    const row = (name, help, word, open) => {
+      const press = (e) => open(e.currentTarget);
+      return choice({ name, help, field: h('button', { class: 'button', type: 'button', onclick: press }, word) });
+    };
+    // next goes on with what needed another password.
+    const passwordForm = (next) => {
+      const { input: old, box: oldBox } = passwordBox({ autocomplete: 'current-password' });
+      const { input: fresh, box: freshBox } = passwordBox({ autocomplete: 'new-password' });
       const bad = h('p', { class: 'wrong-text', role: 'alert' });
+      const button = h('button', { class: 'button main' }, 'Change password');
+      const send = async (e) => {
+        e.preventDefault();
+        button.disabled = true;
+        bad.textContent = '';
+        try {
+          await ask('POST', 'password', { old: old.value, new: fresh.value });
+          await app.refresh();
+          if (next) next(fresh.value);
+          else page.back('Changed. Other devices have to sign in again.');
+        } catch (err) {
+          bad.textContent = err.message;
+        }
+        button.disabled = false;
+      };
       return h(
         'form',
-        {
-          class: 'form',
-          style: 'padding: 6px 0 18px',
-          onsubmit: async (e) => {
-            e.preventDefault();
-            try {
-              await ask('POST', 'password', { old: old.value, new: next.value });
-              await app.refresh();
-              close(
-                h(
-                  'p',
-                  { class: 'right-text', style: 'padding-bottom: 15px' },
-                  'Changed. Other devices have to sign in again.',
-                ),
-              );
-            } catch (err) {
-              bad.textContent = err.message;
-            }
-          },
-        },
-        h('label', {}, h('span', {}, 'Old password'), old),
-        h('label', {}, h('span', {}, 'New password'), next, strengthLine(next)),
+        { class: 'form', onsubmit: send },
+        h('label', {}, h('span', {}, 'Old password'), oldBox),
+        h('label', {}, h('span', {}, 'New password'), freshBox, strengthLine(fresh)),
         bad,
-        h('div', {}, h('button', { class: 'button main' }, 'Change password')),
+        h('div', {}, button),
       );
     };
-    const changeButton = opener('Change', form);
-    const saveButton = saving.opener('Save a backup', () =>
-      saveForm(
-        () =>
-          saving.close(
-            h(
-              'p',
-              { class: 'right-text', style: 'padding-bottom: 15px' },
-              'Look in your downloads. Keep the file somewhere else than on this server.',
-            ),
-          ),
-        () => {
-          saving.close();
-          changeButton.click();
-        },
-      ),
-    );
+    const change = (next, button) =>
+      page.open('Change your password', 'Other devices have to sign in again.', () => passwordForm(next), button);
+    const saved = () => page.back('Look in your downloads. Keep the file somewhere else than on this server.');
+    const save = (typed, button) =>
+      page.open('Save a backup', EVERYTHING, () => saveForm(saved, () => change(save), typed), button);
     if (saveNow) {
       saveNow = false;
-      requestAnimationFrame(() => saveButton.click());
+      requestAnimationFrame(() => save());
     }
-    return [
-      choice({
-        name: 'Password',
-        help: 'To sign in to Porchlight',
-        field: changeButton,
-      }),
-      change,
-      choice({
-        name: 'Backup',
-        help: saved
-          ? 'Last saved ' + new Date(saved * 1000).toLocaleDateString([], { month: 'long', day: 'numeric' })
-          : 'Everything in one file: settings, history and connections',
-        field: saveButton,
-      }),
-      savePlace,
-      ...autoRow(app, () => changeButton.click()),
-      choice({
-        name: 'Get everything back',
-        help: 'From a backup that you saved, also from another server',
-        field: opening.opener('Open a backup', () => restoreForm(false)),
-      }),
-      openPlace,
-      app.state.before && undoRow(app),
-      choice({
-        name: 'This device',
-        help: 'You are signed in here',
-        field: h(
-          'button',
-          {
-            class: 'button',
-            onclick: async () => {
-              await ask('POST', 'logout');
-              location.href = '/';
-            },
-          },
-          'Sign out',
+    const { savedAt } = app.state.settings;
+    page.list.append(
+      ...[
+        row('Password', 'To sign in to Porchlight', 'Change', (b) => change(null, b)),
+        row('Backup', savedAt ? 'Last saved ' + dayName(savedAt) : EVERYTHING, 'Save a backup', (b) => save('', b)),
+        autoRow(app, page, change),
+        row('Get everything back', 'From a backup that you saved, also from another server', 'Open a backup', (b) =>
+          page.open(
+            'Get everything back',
+            'From a backup that you saved, also from another server.',
+            () => restoreForm(false),
+            b,
+          ),
         ),
-      }),
-    ];
+        app.state.before && undoRow(app),
+        choice({
+          name: 'This device',
+          help: 'You are signed in here',
+          field: h(
+            'button',
+            {
+              class: 'button',
+              onclick: async () => {
+                await ask('POST', 'logout');
+                location.href = '/';
+              },
+            },
+            'Sign out',
+          ),
+        }),
+      ]
+        .flat()
+        .filter(Boolean),
+    );
+    return [page.el];
   },
 };

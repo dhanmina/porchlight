@@ -56,6 +56,8 @@ type App struct {
 	news      chan struct{} // Docker said something
 	backupNow chan struct{} // a backup by itself may be due
 	sending   bool          // it is on its way
+	counting  sync.Mutex    // one at a time finds out how big a backup is
+	whole     int64         // and this is the answer
 	around    chan struct{} // a new Porchlight has to look around
 	learn     chan struct{} // Proxmox may know something new
 }
@@ -103,6 +105,9 @@ func newApp(dir string) (*App, error) {
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
+	}
+	if auto := a.settings.AutoBackup; auto != nil && a.secrets.BackupKey == nil {
+		auto.Weak = false // v1.15 said it about good ones too, so ask for the password again
 	}
 	if repaired != "" {
 		log.Println(repaired)

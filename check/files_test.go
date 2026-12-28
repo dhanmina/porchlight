@@ -211,7 +211,7 @@ func TestFileByEmail(t *testing.T) {
 		path, data := someFile(t, size)
 		server, got := mailServer(t, 0, "250 ok")
 		link := model.EmailLink{From: "me@example.com", To: "you@example.com", Server: server}
-		if err := SendEmailFile(context.Background(), link, fileWords, path); err != nil {
+		if _, err := SendEmailFile(context.Background(), link, fileWords, path); err != nil {
 			t.Fatal(size, err)
 		}
 		m, err := mail.ReadMessage(strings.NewReader(*got))
@@ -243,7 +243,7 @@ func TestFileByEmail(t *testing.T) {
 	path, _ := someFile(t, 400_000)
 	send := func(limit int, answer string) error {
 		server, got := mailServer(t, limit, answer)
-		err := SendEmailFile(context.Background(), model.EmailLink{From: "me@example.com", To: "me@example.com", Server: server}, fileWords, path)
+		_, err := SendEmailFile(context.Background(), model.EmailLink{From: "me@example.com", To: "me@example.com", Server: server}, fileWords, path)
 		if limit > 0 && *got != "" {
 			t.Fatal("it sent it anyway")
 		}

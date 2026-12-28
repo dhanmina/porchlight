@@ -98,7 +98,7 @@ func readyHouse(t *testing.T) (*house, *chat, *browser) {
 
 func (b *browser) turnOn(ways ...string) {
 	b.t.Helper()
-	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": ways, "every": "week"}, 200)
+	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": ways, "every": "week", "day": 1, "hour": 3}, 200)
 }
 
 func opens(t *testing.T, file []byte, password string) error {
@@ -114,9 +114,9 @@ func opens(t *testing.T, file []byte, password string) error {
 func TestWeeklyBackup(t *testing.T) {
 	h, c, b := readyHouse(t)
 	a, ctx := h.app, context.Background()
-	b.call("PUT", "/api/backup/auto", map[string]any{"password": "wrong", "to": []string{"telegram"}, "every": "week"}, 400)
-	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": []string{"ntfy"}, "every": "week"}, 400)
-	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": []string{"email"}, "every": "week"}, 400)
+	b.call("PUT", "/api/backup/auto", map[string]any{"password": "wrong", "to": []string{"telegram"}, "every": "week", "day": 1, "hour": 3}, 400)
+	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": []string{"ntfy"}, "every": "week", "day": 1, "hour": 3}, 400)
+	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": []string{"email"}, "every": "week", "day": 1, "hour": 3}, 400)
 	b.call("PUT", "/api/backup/auto", map[string]any{"password": strongWord, "to": []string{"telegram"}, "every": "day"}, 400)
 	if a.settings.AutoBackup != nil || a.secrets.BackupKey != nil {
 		t.Fatal("a mistake turned it on")
@@ -140,7 +140,7 @@ func TestWeeklyBackup(t *testing.T) {
 		t.Fatal("it does not count as a backup")
 	}
 	// Not again before a week is over, and then once, at night.
-	a.backupRound(ctx, now.AddDate(0, 0, 5))
+	a.backupRound(ctx, now.Add(20*time.Hour))
 	if c.count("telegram") != 1 {
 		t.Fatal("too early")
 	}
@@ -239,13 +239,24 @@ func TestBackupAndPasswords(t *testing.T) {
 	if files := c.files["telegram"]; len(files) != 4 || opens(t, files[3], strongWord) != nil {
 		t.Fatal(len(files))
 	}
-	// One that is not strong enough stops it, and says so.
+	// One that is only good goes on. To turn it on, the owner has to say yes to that.
 	b.call("POST", "/api/password", map[string]string{"old": strongWord, "new": "lampshade77"}, 200)
-	if a.secrets.BackupKey != nil || a.backupView(time.Now()).Stops != "weak" {
-		t.Fatal("it goes on with a password that is easy to guess")
+	if a.secrets.BackupKey == nil || a.backupView(time.Now()).Stops != "" {
+		t.Fatal("it stops with a good password")
 	}
-	if text := b.call("PUT", "/api/backup/auto", map[string]any{"password": "lampshade77", "to": []string{"telegram"}, "every": "week"}, 200); !strings.Contains(text, "weak") {
+	b.call("DELETE", "/api/backup/auto", nil, 200)
+	in := map[string]any{"password": "lampshade77", "to": []string{"telegram"}, "every": "week", "day": 1, "hour": 3}
+	if text := b.call("PUT", "/api/backup/auto", in, 200); !strings.Contains(text, "good") || a.settings.AutoBackup != nil {
 		t.Fatal(text)
+	}
+	in["anyway"] = true
+	if b.call("PUT", "/api/backup/auto", in, 200); a.secrets.BackupKey == nil {
+		t.Fatal("yes is yes")
+	}
+	// An old and weak one never works, also not with yes.
+	a.typedPassword("password1", true)
+	if a.secrets.BackupKey != nil && !a.settings.AutoBackup.Weak || a.backupView(time.Now()).Stops != "weak" {
+		t.Fatal("it goes on with a password that is easy to guess")
 	}
 	// From the Terminal nobody tells us the password, so it waits for the next sign in.
 	hash, _ := hashPassword(next)
@@ -257,6 +268,56 @@ func TestBackupAndPasswords(t *testing.T) {
 	a.backupRound(ctx, time.Now())
 	if files := c.files["telegram"]; len(files) != 5 || opens(t, files[4], next) != nil {
 		t.Fatal(len(files))
+	}
+}
+
+// The message explains only what is new, and the page tells before a file gets too big.
+func TestBackupWordsAndRoom(t *testing.T) {
+	h, c, b := readyHouse(t)
+	a, ctx := h.app, context.Background()
+	if text := b.call("GET", "/api/backup/size", nil, 200); a.whole < 500 || !strings.Contains(text, fmt.Sprint(a.whole)) {
+		t.Fatal(text)
+	}
+	send := func() string {
+		b.call("POST", "/api/backup/auto/now", nil, 200)
+		a.backupRound(ctx, time.Now())
+		return c.words[len(c.words)-1]
+	}
+	b.turnOn("discord")
+	a.backupRound(ctx, time.Now())
+	if words := c.words[0]; !strings.Contains(words, "Open a backup") || !strings.Contains(words, ".porch") {
+		t.Fatal(words)
+	}
+	if words := send(); strings.Contains(words, "Open a backup") || !strings.Contains(words, "Weekly backup") {
+		t.Fatal("it says the same every week:", words)
+	}
+	b.call("POST", "/api/password", map[string]string{"old": strongWord, "new": "seven green ladders at noon"}, 200)
+	a.backupRound(ctx, time.Now())
+	if words := c.words[len(c.words)-1]; !strings.Contains(words, "your new password") {
+		t.Fatal(words)
+	}
+	if words := send(); strings.Contains(words, "new password") {
+		t.Fatal(words)
+	}
+	auto := a.settings.AutoBackup
+	if v := a.backupView(time.Now()); v.Size != auto.Whole || auto.Whole == 0 || len(v.Tight) != 0 {
+		t.Fatal(v)
+	}
+	auto.Whole = auto.Sent["discord"].Most * 95 / 100
+	if v := a.backupView(time.Now()); len(v.Tight) != 1 {
+		t.Fatal(v)
+	}
+	b.call("POST", "/api/backup/auto/okay", nil, 200)
+	if v := a.backupView(time.Now()); len(v.Tight) != 0 {
+		t.Fatal(v)
+	}
+	if send(); a.settings.AutoBackup.Sent["discord"].Told {
+		t.Fatal("it fits again, so next time it has to say it again")
+	}
+	a.settings.AutoBackup.Every, a.settings.AutoBackup.Sent["discord"].Less = model.EveryMonth, store.OnlyHour
+	first, second := a.backupWords("discord", store.NoGraphs), a.backupWords("discord", store.OnlyHour)
+	if !strings.HasSuffix(first.Title, ", without the graphs") || !strings.HasPrefix(first.Title, "Monthly") || len(first.Lines) != 1 || len(second.Lines) != 0 {
+		t.Fatal(first, second)
 	}
 }
 
@@ -314,15 +375,22 @@ func TestNextBackup(t *testing.T) {
 		}
 		return v
 	}
-	for _, one := range []struct{ every, last, now, want string }{
-		{"week", "2026-12-28 22:10", "2026-12-28 22:11", "2027-01-04 02:45"},
-		{"week", "2027-03-21 02:45", "2027-03-22 02:45", "2027-03-28 03:45"}, // that hour does not exist
-		{"month", "2027-01-31 02:45", "2027-02-01 00:00", "2027-02-28 02:45"},
-		{"month", "2026-12-28 02:45", "2027-01-01 00:00", "2027-01-28 02:45"},
-		{"week", "2027-05-01 02:45", "2026-12-28 22:11", "2026-12-28 22:11"}, // the clock was wrong
+	for _, one := range []struct {
+		every           string
+		day             int
+		last, now, want string
+	}{
+		{"week", 1, "2026-12-28 12:06", "2026-12-28 12:07", "2027-01-04 03:15"},
+		{"week", 7, "2026-12-28 12:06", "2026-12-28 12:07", "2027-01-03 03:15"},
+		{"week", 2, "2026-12-28 22:00", "2026-12-28 22:07", "2027-01-05 03:15"}, // tomorrow is too soon
+		{"week", 1, "2027-01-02 12:00", "2027-01-02 12:01", "2027-01-04 03:15"}, // sent by hand, the day stays
+		{"week", 7, "2027-03-21 03:15", "2027-03-22 02:45", "2027-03-28 03:15"}, // summer time begins that night
+		{"month", 28, "2027-01-28 03:15", "2027-02-01 00:00", "2027-02-28 03:15"},
+		{"month", 1, "2026-12-28 02:45", "2027-01-01 00:00", "2027-01-01 03:15"},
+		{"week", 1, "2027-05-01 02:45", "2026-12-28 22:11", "2026-12-28 22:11"}, // the clock was wrong
 	} {
-		b := model.AutoBackup{Every: one.every, Sent: map[string]*model.SentBackup{"telegram": {At: at(one.last).Unix()}}}
-		if got := b.Next("telegram", 45, at(one.now)); !got.Equal(at(one.want)) {
+		b := model.AutoBackup{Every: one.every, Day: one.day, Hour: 3, Sent: map[string]*model.SentBackup{"telegram": {At: at(one.last).Unix()}}}
+		if got := b.Next("telegram", 15, at(one.now)); !got.Equal(at(one.want)) {
 			t.Errorf("%+v: got %v", one, got)
 		}
 	}

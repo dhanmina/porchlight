@@ -194,43 +194,46 @@ func MailFile(most int64) int64 { return max(0, (most-4096)/78*mailLine) }
 // fullBox is how mail servers say that nothing fits any more. A smaller file does not help then.
 var fullBox = regexp.MustCompile(`(?i)5\.2\.2|full|quota`)
 
-func SendEmailFile(ctx context.Context, l model.EmailLink, m model.Message, path string) error {
+// SendEmailFile also gives the biggest file that this server takes, or 0 when it did not say.
+func SendEmailFile(ctx context.Context, l model.EmailLink, m model.Message, path string) (most int64, err error) {
 	file, err := os.Open(path)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer file.Close()
 	info, err := file.Stat()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ctx, body, stop := startMoving(ctx, file)
 	defer stop()
 	var big *TooBig
 	err = postFor(ctx, l, func(c *smtp.Client) error {
-		most := int64(mailFile)
+		whole := int64(mailFile)
 		if ok, words := c.Extension("SIZE"); ok {
 			if n, err := strconv.ParseInt(strings.TrimSpace(words), 10, 64); err == nil && n > 0 {
-				most = n
+				whole = n
 			}
 		}
-		if mailSize(info.Size()) > most {
-			big = &TooBig{MailFile(most)}
+		most = MailFile(whole)
+		if mailSize(info.Size()) > whole {
+			big = &TooBig{most}
 			return big
 		}
 		return writeMail(c, l, m, filepath.Base(path), body)
 	})
 	if big != nil {
-		return big
+		return most, big
 	}
 	var no *Refused
 	if errors.As(err, &no) && no.Code == 552 && !fullBox.MatchString(no.Text) { // too big after all
-		return &TooBig{MailFile(mailSize(info.Size()) / 2)}
+		most = info.Size() / 2
+		return most, &TooBig{most}
 	}
 	if err != nil && ctx.Err() != nil {
-		return errors.New("Porchlight could not send the file by email. " + errStuck.Error())
+		return most, errors.New("Porchlight could not send the file by email. " + errStuck.Error())
 	}
-	return err
+	return most, err
 }
 
 func writeMail(c *smtp.Client, l model.EmailLink, m model.Message, name string, file io.Reader) error {

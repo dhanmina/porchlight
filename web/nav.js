@@ -37,6 +37,7 @@ export function go(path, { main = false, instead = false } = {}) {
   const old = now();
   const next = path.split('?')[0];
   if (path === here()) {
+    if (old.inside && document.querySelector('.inside:not([hidden])')) return history.back();
     scrollTo(0, 0);
     if (!main) return;
   }

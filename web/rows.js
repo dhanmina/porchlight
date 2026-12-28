@@ -1,5 +1,5 @@
 // Rows with a name on the left and a choice on the right. Every change is saved right away.
-import { h } from './ui.js';
+import { h, icon } from './ui.js';
 
 export function saver(send) {
   const word = h('span', { class: 'saved', role: 'status' });
@@ -168,3 +168,52 @@ export const AFTER = [
   [1800, '30 minutes'],
 ];
 export const wordFor = (options, value) => options.find(([v]) => v === value)?.[1] ?? String(value);
+
+// One thing at a time: what opens takes the place of the list, with its own title and a way back.
+// It is a step in the browser's history, so swiping back on a phone goes to the list too.
+let after = null; // what to say in the list when it is here again
+export function oneAtATime(backTo) {
+  const list = h('div');
+  const inside = h('div', { class: 'inside', tabindex: '-1', hidden: true });
+  const el = h('div', { class: 'one' }, list, inside);
+  const isOpen = () => !inside.hidden;
+  let row = -1;
+  const buttons = () => [...list.querySelectorAll('.choice .button')];
+  const back = (words = '') => {
+    if (!isOpen()) return;
+    after = { backTo, row, words };
+    history.back(); // the page draws itself again, with the list
+  };
+  const open = (title, help, make, button) => {
+    if (button) row = buttons().indexOf(button);
+    if (!isOpen()) {
+      const now = history.state || {};
+      history.pushState({ ...now, n: (now.n || 0) + 1, inside: true }, '');
+    }
+    list.hidden = true;
+    inside.hidden = false;
+    inside.replaceChildren(
+      h('button', { class: 'back', type: 'button', onclick: () => back() }, icon('back', 20), backTo),
+      h('h2', {}, title),
+      help && h('p', { class: 'soft' }, help),
+      ...[make()].flat().filter(Boolean),
+    );
+    el.closest('.card')?.scrollTo(0, 0);
+    if (el.getBoundingClientRect().top < 0) scrollTo(0, 0);
+    // Without a box to type in, the keys still have to arrive here.
+    const box = inside.querySelector('form input:not([type=checkbox], [type=file], [hidden])');
+    (box || inside).focus({ preventScroll: true });
+  };
+  inside.addEventListener('keydown', (e) => e.key === 'Escape' && back());
+  if (after?.backTo === backTo) {
+    const { words, row: last } = after;
+    requestAnimationFrame(() => {
+      const button = buttons()[last];
+      button?.focus({ preventScroll: true });
+      if (words)
+        (button?.closest('.choice') || list.lastChild).after(h('p', { class: 'right-text', role: 'status' }, words));
+    });
+  }
+  after = null;
+  return { el, list, open, back, isOpen };
+}

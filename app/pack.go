@@ -67,7 +67,7 @@ func backupName(server string, at time.Time) string {
 	} else {
 		server = ""
 	}
-	return "porchlight-" + server + at.Format("2006-01-02-150405") + ".backup"
+	return "porchlight-" + server + at.Format("2006-01-02-150405") + ".porch"
 }
 
 // serverName is what the owner calls the server that Porchlight runs on, or nothing. The caller

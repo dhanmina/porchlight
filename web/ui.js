@@ -419,3 +419,18 @@ export const fromProxmox = (g) => ({
 });
 
 export const isPhone = () => matchMedia('(max-width: 760px)').matches;
+
+// A box for a password. With "Show" you see what you typed, or what the browser filled in.
+export function passwordBox(props = {}) {
+  const input = h('input', { class: 'field', type: 'password', name: 'password', required: true, ...props });
+  const show = (on) => {
+    input.type = on ? 'text' : 'password';
+    button.textContent = on ? 'Hide' : 'Show';
+    button.setAttribute('aria-label', on ? 'Hide the password' : 'Show the password');
+  };
+  const button = h('button', { class: 'show', type: 'button', onclick: () => show(input.type === 'password') });
+  show(false);
+  // Hidden again when it goes out, and then the browser also offers to save it.
+  setTimeout(() => input.form?.addEventListener('submit', () => show(false), { capture: true }));
+  return { input, box: h('span', { class: 'secret' }, input, button) };
+}

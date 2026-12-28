@@ -10,8 +10,11 @@ import (
 type AutoBackup struct {
 	To    []string               `json:"to"`
 	Every string                 `json:"every"`
-	Weak  bool                   `json:"weak,omitempty"` // the password is not strong enough for it
-	Sent  map[string]*SentBackup `json:"sent"`           // for each way
+	Day   int                    `json:"day"` // Monday is 1 and Sunday 7, or a day of the month up to 28
+	Hour  int                    `json:"hour"`
+	Weak  bool                   `json:"weak,omitempty"`  // the password is too easy to guess for it
+	Whole int64                  `json:"whole,omitempty"` // how big the last one with everything was
+	Sent  map[string]*SentBackup `json:"sent"`            // for each way
 }
 
 const (
@@ -25,6 +28,10 @@ type SentBackup struct {
 	Size int64 `json:"size,omitempty"`
 	Less int   `json:"less,omitempty"` // what is not in it, see store.CopyTo
 
+	Most int64 `json:"most,omitempty"` // the biggest file that fits there
+	Told bool  `json:"told,omitempty"` // the owner knows that it gets too big
+	Word bool  `json:"word,omitempty"` // the next one opens with a new password
+
 	Now    bool   `json:"now,omitempty"`    // do not wait for the next one
 	Error  string `json:"error,omitempty"`  // why the last try did not work
 	Since  int64  `json:"since,omitempty"`  // and since when it does not
@@ -32,8 +39,8 @@ type SentBackup struct {
 	Refuse bool   `json:"refuse,omitempty"` // trying again does not help, the owner has to do something
 }
 
-// Next is when the next one goes out. Everybody has an own minute between 2:00 and 4:00, so
-// not every Porchlight in the world sends at the same time.
+// Next is when the next one goes out. The minute is different for everybody, so not every
+// Porchlight in the world sends at the same time.
 func (b AutoBackup) Next(way string, minute int, now time.Time) time.Time {
 	sent := b.Sent[way]
 	if sent == nil {
@@ -42,14 +49,13 @@ func (b AutoBackup) Next(way string, minute int, now time.Time) time.Time {
 	next, last := now, time.Unix(sent.At, 0).In(now.Location())
 	// A last one from tomorrow means that the clock was wrong.
 	if !sent.Now && sent.At != 0 && last.Before(now.AddDate(0, 0, 1)) {
-		day := last.AddDate(0, 0, 7)
-		if b.Every == EveryMonth {
-			day = last.AddDate(0, 1, 0)
-			if day.Day() != last.Day() { // January 31 becomes the last day of February
-				day = day.AddDate(0, 0, -day.Day())
+		// Never two within a day, like when it is turned on in the evening before.
+		for day := 0; ; day++ {
+			next = time.Date(last.Year(), last.Month(), last.Day()+day, b.Hour, minute, 0, 0, now.Location())
+			if b.isDay(next) && next.Sub(last) > 23*time.Hour {
+				break
 			}
 		}
-		next = time.Date(day.Year(), day.Month(), day.Day(), 2, minute, 0, 0, now.Location())
 	}
 	if retry := time.Unix(sent.Retry, 0); retry.After(next) && retry.Before(now.AddDate(0, 0, 2)) {
 		return retry.In(now.Location())
@@ -57,9 +63,34 @@ func (b AutoBackup) Next(way string, minute int, now time.Time) time.Time {
 	return next
 }
 
+func (b AutoBackup) isDay(t time.Time) bool {
+	if b.Every == EveryMonth {
+		return t.Day() == b.Day
+	}
+	return weekday(t) == b.Day
+}
+
+func weekday(t time.Time) int { return (int(t.Weekday())+6)%7 + 1 }
+
+// NormalDay is the day of today, so somebody who chooses nothing gets something that makes sense.
+func NormalDay(every string, today time.Time) int {
+	if every == EveryMonth {
+		return min(today.Day(), 28)
+	}
+	return weekday(today)
+}
+
 // Due lists the ways that get one now.
 func (b AutoBackup) Due(minute int, now time.Time) []string {
 	return slices.DeleteFunc(slices.Clone(b.To), func(way string) bool { return b.Next(way, minute, now).After(now) })
+}
+
+// Tight lists the ways where a file with everything has almost no room any more, or none.
+func (b AutoBackup) Tight() []string {
+	return slices.DeleteFunc(slices.Clone(b.To), func(way string) bool {
+		sent := b.Sent[way]
+		return sent == nil || sent.Told || sent.Most == 0 || b.Whole < sent.Most*9/10
+	})
 }
 
 // Of gives what we know about one way, to change it.
@@ -93,6 +124,22 @@ type Move struct {
 func (b *AutoBackup) clean() {
 	if b.Every != EveryMonth {
 		b.Every = EveryWeek
+	}
+	most := 7
+	if b.Every == EveryMonth {
+		most = 28
+	}
+	if b.Day < 1 || b.Day > most {
+		day := time.Now()
+		for _, sent := range b.Sent {
+			if sent != nil && sent.At > 0 {
+				day = time.Unix(sent.At, 0) // v1.15 went by the last one
+			}
+		}
+		b.Day, b.Hour = NormalDay(b.Every, day), 3
+	}
+	if b.Hour < 0 || b.Hour > 23 {
+		b.Hour = 3
 	}
 	known := func(way string) bool { return way == Telegram || way == Email || way == Discord }
 	b.To = slices.DeleteFunc(b.To, func(way string) bool { return !known(way) })

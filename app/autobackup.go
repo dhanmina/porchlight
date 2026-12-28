@@ -48,7 +48,7 @@ func (a *App) sendBackups(ctx context.Context) {
 }
 
 // ownMinute is different for each Porchlight, and stays the same. The caller holds the lock.
-func (a *App) ownMinute() int { return int(a.settings.Installed() % 120) }
+func (a *App) ownMinute() int { return int(a.settings.Installed() % 20) }
 
 // backupStops says why no backup can go out: "", "password", "weak", "where", "trying" or
 // "wait". The caller holds the lock.
@@ -99,10 +99,10 @@ func (a *App) backupRound(ctx context.Context, now time.Time) {
 
 // readyBackup is one file that can go out.
 type readyBackup struct {
-	path  string
-	about model.Message
-	key   *backup.Key
-	less  int
+	path string
+	size int64
+	key  *backup.Key
+	less int
 }
 
 // sendTo makes one file and sends it to some ways. It gives those that need a smaller one.
@@ -124,12 +124,13 @@ func (a *App) sendTo(ctx context.Context, ways []string, less int, now time.Time
 	var group sync.WaitGroup
 	for _, way := range ways {
 		a.mu.Lock()
-		send := a.fileSender(way)
+		send, about := a.fileSender(way), a.backupWords(way, less)
 		a.mu.Unlock()
 		group.Go(func() {
-			err := send(ctx, file.about, file.path)
+			most, err := send(ctx, about, file.path)
 			a.mu.Lock()
 			defer a.mu.Unlock()
+			a.noteRoom(way, most, file)
 			var big *check.TooBig
 			switch {
 			case ctx.Err() != nil: // Porchlight stops, so the next start sends it
@@ -151,8 +152,7 @@ func (a *App) lockedBackup(now time.Time, less int) (file readyBackup, forget fu
 			err = errNoSpace
 		}
 	}()
-	// It needs room for a second history, and for the file.
-	if free, ok := freeSpace(a.files.Dir); ok && free < 2*a.store.Size()+lowSpace/2 {
+	if !a.roomForBackup() {
 		return file, func() {}, errNoSpace
 	}
 	paths, forget, err := a.packBackup(now, less)
@@ -163,9 +163,6 @@ func (a *App) lockedBackup(now time.Time, less int) (file readyBackup, forget fu
 	auto, name := a.settings.AutoBackup, a.serverName()
 	file.key, file.less = a.secrets.BackupKey, less
 	file.path = filepath.Join(filepath.Dir(paths[backup.Files[0]]), backupName(name, now.In(a.settings.Location())))
-	if auto != nil {
-		file.about = backupWords(name, auto.Every, less)
-	}
 	a.mu.Unlock()
 	if auto == nil || file.key == nil {
 		return file, forget, errors.New("it was turned off")
@@ -178,7 +175,61 @@ func (a *App) lockedBackup(now time.Time, less int) (file readyBackup, forget fu
 	for _, copied := range paths {
 		os.Remove(copied)
 	}
+	if info, err := os.Stat(file.path); err == nil {
+		file.size = info.Size()
+	}
 	return file, forget, err
+}
+
+// roomForBackup looks for space for a second history, and for the file.
+func (a *App) roomForBackup() bool {
+	free, ok := freeSpace(a.files.Dir)
+	return !ok || free >= 2*a.store.Size()+lowSpace/2
+}
+
+// counter only counts.
+type counter int64
+
+func (c *counter) Write(p []byte) (int, error) {
+	*c += counter(len(p))
+	return len(p), nil
+}
+
+// backupSize says how big a file with everything is, before the first one goes out. A guess
+// can be wrong by half, so it makes one and throws it away.
+func (a *App) backupSize(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.counting.Lock()
+	defer a.counting.Unlock()
+	a.mu.Lock()
+	size := a.whole
+	if auto := a.settings.AutoBackup; auto != nil && auto.Whole > 0 {
+		size = auto.Whole
+	}
+	a.mu.Unlock()
+	if size > 0 {
+		return map[string]int64{"size": size}, nil
+	}
+	if !a.roomForBackup() {
+		return nil, bad(errNoSpace.Error())
+	}
+	paths, forget, err := a.packBackup(time.Now(), store.Whole)
+	defer forget()
+	if err != nil {
+		return nil, err
+	}
+	key := backup.Key{Salt: make([]byte, 16), Raw: make([]byte, 32)} // nobody gets this file
+	var count counter
+	lock, err := backup.LockWith(&count, key)
+	if err == nil {
+		err = backup.Write(lock, backup.About{Version: Version, At: time.Now().Unix()}, paths)
+	}
+	if err != nil {
+		return nil, err
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.whole = int64(count)
+	return map[string]int64{"size": a.whole}, nil
 }
 
 func lockFile(path string, key backup.Key, about backup.About, paths map[string]string) error {
@@ -204,24 +255,61 @@ func lockFile(path string, key backup.Key, about backup.About, paths map[string]
 	return backup.Verify(open, paths)
 }
 
-// backupWords is the message with the file. Somebody may find it in two years, so it says how
-// to use it.
-func backupWords(server, every string, less int) model.Message {
+// backupWords is the message with the file. It explains only what is new since the last one.
+// The caller holds the lock.
+func (a *App) backupWords(way string, less int) model.Message {
 	m := model.Message{Title: "Weekly backup"}
-	if every == model.EveryMonth {
+	auto := a.settings.AutoBackup
+	if auto == nil {
+		return m
+	}
+	if auto.Every == model.EveryMonth {
 		m.Title = "Monthly backup"
 	}
-	if server != "" {
-		m.Title += " of " + server
+	if name := a.serverName(); name != "" {
+		m.Title += " of " + name
 	}
-	switch less {
-	case store.OnlyHour:
-		m.Lines = []string{"The graphs in it have one number for each hour, because the whole file is too big to send here."}
-	case store.NoGraphs:
-		m.Lines = []string{"It is without the graphs, because the whole file is too big to send here."}
+	m.Title += []string{"", ", with simpler graphs", ", without the graphs"}[less]
+	var last model.SentBackup
+	if sent := auto.Sent[way]; sent != nil {
+		last = *sent
 	}
-	m.Lines = append(m.Lines, "To use it, install Porchlight and press \"I have a backup\". It opens with your Porchlight password from today.")
+	if less > last.Less {
+		m.Lines = append(m.Lines, "The whole file is too big for "+wayNames[way]+". To get all of it, press \"Save a backup\" in Porchlight's settings.")
+	}
+	switch {
+	case last.At == 0:
+		m.Lines = append(m.Lines, "To use it, press \"Open a backup\" in Porchlight's settings. You need today's password.")
+	case last.Word:
+		m.Lines = append(m.Lines, "It opens with your new password.")
+	}
 	return m
+}
+
+var wayNames = map[string]string{model.Telegram: "Telegram", model.Email: "your email", model.Discord: "Discord"}
+
+// noteRoom remembers how much fits into one way. The caller holds the lock.
+func (a *App) noteRoom(way string, most int64, file readyBackup) {
+	auto := a.settings.AutoBackup
+	if auto == nil || !slices.Contains(auto.To, way) {
+		return
+	}
+	err := a.change(func(s *model.Settings) error {
+		b, sent := s.AutoBackup, s.AutoBackup.Of(way)
+		if file.less == store.Whole {
+			b.Whole = file.size
+		}
+		if most > 0 {
+			sent.Most = most
+		}
+		if b.Whole < sent.Most*8/10 {
+			sent.Told = false // it fits again, so say it again when it does not
+		}
+		return nil
+	})
+	if err != nil {
+		log.Println("could not remember the size:", err)
+	}
 }
 
 // noteBackup remembers how it went with one way. The caller holds the lock.
@@ -229,17 +317,15 @@ func (a *App) noteBackup(way string, file readyBackup, now time.Time, err error)
 	if a.settings.AutoBackup == nil || !slices.Contains(a.settings.AutoBackup.To, way) {
 		return // turned off in the meantime
 	}
-	var size int64
 	if err != nil {
 		log.Println("No backup for "+way+":", err)
-	} else if info, err := os.Stat(file.path); err == nil {
-		size = info.Size()
 	}
 	saved := a.change(func(s *model.Settings) error {
 		sent := s.AutoBackup.Of(way)
 		if err == nil {
 			// With a new password in the meantime, one more has to go out.
-			*sent = model.SentBackup{At: now.Unix(), Size: size, Less: file.less, Now: file.key != a.secrets.BackupKey}
+			again := file.key != a.secrets.BackupKey
+			*sent = model.SentBackup{At: now.Unix(), Size: file.size, Less: file.less, Most: sent.Most, Told: sent.Told, Now: again, Word: again}
 			s.SavedAt = max(s.SavedAt, now.Unix())
 			return nil
 		}
@@ -263,32 +349,33 @@ func (a *App) noteBackup(way string, file readyBackup, now time.Time, err error)
 	}
 }
 
-type fileFunc func(ctx context.Context, m model.Message, path string) error
+// fileFunc also gives the biggest file that fits there, or 0 when nobody knows.
+type fileFunc func(ctx context.Context, m model.Message, path string) (most int64, err error)
 
 // fileSender gives the function that sends a file. The caller holds the lock.
 func (a *App) fileSender(way string) fileFunc {
 	s, chat := a.secrets, a.settings.Telegram.Chat
-	return func(ctx context.Context, m model.Message, path string) error {
+	return func(ctx context.Context, m model.Message, path string) (int64, error) {
 		switch way {
 		case model.Telegram:
-			return check.SendTelegramFile(ctx, s.Telegram, chat, m, path)
+			return check.TelegramFile, check.SendTelegramFile(ctx, s.Telegram, chat, m, path)
 		case model.Discord:
-			return check.SendDiscordFile(ctx, s.Discord, m, path)
+			return check.DiscordFile, check.SendDiscordFile(ctx, s.Discord, m, path)
 		case model.Email:
 			return check.SendEmailFile(ctx, s.Email, m, path)
 		}
-		return fmt.Errorf("%s cannot keep a file", way)
+		return 0, fmt.Errorf("%s cannot keep a file", way)
 	}
 }
 
-// keepKey makes the key for a password that somebody just typed. An easy one is not enough: the
+// keepKey makes the key for a password that somebody just typed. A weak one is not enough: the
 // file lies in a chat for years, so there is a lot of time to guess.
 func keepKey(settings *model.Settings, secrets *model.Secrets, password string) error {
 	secrets.BackupKey = nil
 	if settings.AutoBackup == nil {
 		return nil
 	}
-	settings.AutoBackup.Weak = strength(password) < strong
+	settings.AutoBackup.Weak = strength(password) < good
 	if settings.AutoBackup.Weak {
 		return nil
 	}
@@ -304,7 +391,7 @@ func keepKey(settings *model.Settings, secrets *model.Secrets, password string) 
 func (a *App) typedPassword(password string, isNew bool) {
 	a.mu.Lock()
 	auto := a.settings.AutoBackup
-	needs := auto != nil && (isNew || a.secrets.BackupKey == nil) && !(auto.Weak && strength(password) < strong)
+	needs := auto != nil && (isNew || a.secrets.BackupKey == nil) && !(auto.Weak && strength(password) < good)
 	hash := a.secrets.Password
 	a.mu.Unlock()
 	if !needs {
@@ -319,6 +406,9 @@ func (a *App) typedPassword(password string, isNew bool) {
 		err = errors.Join(a.files.SaveSecrets(a.secrets), a.change(func(s *model.Settings) error {
 			if s.AutoBackup.Weak = settings.AutoBackup.Weak; !s.AutoBackup.Weak {
 				s.AutoBackup.Again()
+				for _, sent := range s.AutoBackup.Sent {
+					sent.Word = sent.Word || isNew
+				}
 			}
 			return nil
 		}))
@@ -335,6 +425,8 @@ func (a *App) setAutoBackup(wrong *guesses) handler {
 		var in struct {
 			Password, Every string
 			To              []string
+			Anyway          bool
+			Day, Hour       int
 		}
 		if err := read(r, &in); err != nil {
 			return nil, err
@@ -354,8 +446,11 @@ func (a *App) setAutoBackup(wrong *guesses) handler {
 			if err := a.checkPassword(wrong, r, in.Password); err != nil {
 				return nil, err
 			}
-			if strength(in.Password) < strong {
+			switch s := strength(in.Password); {
+			case s < good:
 				return map[string]bool{"weak": true}, nil
+			case s < strong && !in.Anyway: // the owner decides
+				return map[string]bool{"good": true}, nil
 			}
 			made, err := backup.MakeKey(in.Password)
 			if err != nil {
@@ -383,7 +478,7 @@ func (a *App) setAutoBackup(wrong *guesses) handler {
 				s.AutoBackup = &model.AutoBackup{}
 			}
 			b := s.AutoBackup
-			b.To, b.Every, b.Weak = in.To, in.Every, false
+			b.To, b.Every, b.Day, b.Hour, b.Weak = in.To, in.Every, in.Day, in.Hour, false
 			for way := range b.Sent {
 				if !slices.Contains(b.To, way) {
 					delete(b.Sent, way)
@@ -432,15 +527,32 @@ func changedWay(s *model.Settings, way string, connected bool) {
 	if !connected {
 		b.To = slices.DeleteFunc(b.To, func(x string) bool { return x == way })
 		delete(b.Sent, way)
-	} else if sent := b.Sent[way]; sent != nil && sent.Error != "" {
-		sent.Retry = 0
+	} else if sent := b.Sent[way]; sent != nil {
+		sent.Retry, sent.Most, sent.Told = 0, 0, false // maybe it is another server
 	}
+}
+
+// knowsSize is for "Okay" under the line that a file gets too big.
+func (a *App) knowsSize(w http.ResponseWriter, r *http.Request) (any, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return done, a.change(func(s *model.Settings) error {
+		if s.AutoBackup == nil {
+			return nil
+		}
+		for _, way := range s.AutoBackup.Tight() {
+			s.AutoBackup.Of(way).Told = true
+		}
+		return nil
+	})
 }
 
 // AutoBackupView is what the page needs beside the settings.
 type AutoBackupView struct {
-	Ways    []string `json:"ways"` // connected ones that can keep a file
-	Size    int64    `json:"size"` // about how big a file is
+	Ways    []string `json:"ways"`           // connected ones that can keep a file
+	Size    int64    `json:"size,omitempty"` // of a file with everything, when we know it
+	Most    any      `json:"most"`           // the biggest file for each way
+	Tight   []string `json:"tight"`          // where a file almost does not fit, or not any more
 	Sending bool     `json:"sending"`
 	Stops   string   `json:"stops,omitempty"`
 	Next    int64    `json:"next,omitempty"`
@@ -452,7 +564,8 @@ type AutoBackupView struct {
 func (a *App) backupView(now time.Time) AutoBackupView {
 	set, auto := a.settings, a.settings.AutoBackup
 	v := AutoBackupView{Ways: slices.DeleteFunc(slices.Clone(fileWays), func(w string) bool { return !a.hasWay(w) }), Fails: []string{}, Sending: a.sending}
-	v.Size = a.store.Size() / 3 // a history gets that much smaller
+	most := map[string]int64{model.Telegram: check.TelegramFile, model.Discord: check.DiscordFile}
+	v.Size, v.Most, v.Tight = a.whole, most, []string{}
 	if auto == nil {
 		last := max(set.SavedAt, set.Installed())
 		calm := !slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 })
@@ -460,6 +573,12 @@ func (a *App) backupView(now time.Time) AutoBackupView {
 		return v
 	}
 	v.Stops = a.backupStops(now)
+	if auto.Whole > 0 {
+		v.Size = auto.Whole
+	}
+	if v.Stops == "" {
+		v.Tight = auto.Tight()
+	}
 	var next time.Time
 	for _, way := range auto.To {
 		if at := auto.Next(way, a.ownMinute(), now.In(set.Location())); next.IsZero() || at.Before(next) {
@@ -469,8 +588,8 @@ func (a *App) backupView(now time.Time) AutoBackupView {
 		if sent == nil {
 			continue
 		}
-		if sent.Less == store.Whole && sent.Size > 0 {
-			v.Size = sent.Size
+		if sent.Most > 0 {
+			most[way] = sent.Most
 		}
 		if v.Stops == "" && sent.Error != "" && (sent.Refuse || now.Sub(time.Unix(sent.Since, 0)) > failsLong) {
 			v.Fails = append(v.Fails, way)

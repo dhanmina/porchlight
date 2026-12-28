@@ -2379,6 +2379,77 @@ a.card {
 .auto-row > .choice {
   border-top: 1px solid var(--line);
 }
+/* What is open stands alone in the card, with one way back. */
+.back:has(~ .sides .inside:not([hidden])) {
+  display: none;
+}
+.card:has(.inside:not([hidden])) > .card-top,
+.card:has(.inside:not([hidden])) > .card-top + p {
+  display: none;
+}
+.inside:focus {
+  outline: none;
+}
+.inside {
+  padding: 14px 0 6px;
+}
+.one .right-text {
+  padding-bottom: 15px;
+}
+.inside > .back {
+  margin: -6px 0 6px -8px;
+  border: 0;
+  background: none;
+  font-size: 16px;
+  cursor: pointer;
+}
+.inside > h2 {
+  font-size: 22px;
+}
+.inside > .soft {
+  margin: 4px 0 0;
+}
+.when-boxes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.inside > .way-form {
+  padding: 18px 0 0;
+}
+.card .inside > form {
+  max-width: none;
+  padding: 18px 0 0;
+}
+.inside form label {
+  display: block;
+  max-width: 520px;
+}
+.inside .auto-form .choice:first-child {
+  padding-top: 0;
+}
+.secret {
+  position: relative;
+  display: block;
+}
+.form label > .secret {
+  margin: 0;
+}
+.secret .field {
+  padding-right: 72px;
+}
+.secret .show {
+  position: absolute;
+  inset: 0 2px 0 auto;
+  min-width: 60px;
+  padding: 0 10px;
+  border: 0;
+  background: none;
+  color: var(--good);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
 .notice.ask > .buttons {
   margin-top: 6px;
 }

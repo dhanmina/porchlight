@@ -1,4 +1,4 @@
-import { h, mark, ask, command } from './ui.js';
+import { h, mark, ask, command, passwordBox } from './ui.js';
 import { restoreForm } from './backup.js';
 import { strengthLine } from './strength.js';
 
@@ -34,13 +34,7 @@ function closedPage() {
 
 export function loginPage({ new: isNew, closed }, done) {
   if (closed) return closedPage();
-  const field = h('input', {
-    class: 'field',
-    type: 'password',
-    name: 'password',
-    autocomplete: isNew ? 'new-password' : 'current-password',
-    required: true,
-  });
+  const { input: field, box } = passwordBox({ autocomplete: isNew ? 'new-password' : 'current-password' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, isNew ? 'Start' : 'Sign in');
   const send = async (e) => {
@@ -75,7 +69,7 @@ export function loginPage({ new: isNew, closed }, done) {
       'form',
       { class: 'form', onsubmit: send },
       h('input', { type: 'text', name: 'username', value: 'porchlight', autocomplete: 'username', hidden: true }),
-      h('label', {}, h('span', {}, 'Password'), field, isNew && strengthLine(field)),
+      h('label', {}, h('span', {}, 'Password'), box, isNew && strengthLine(field)),
       wrong,
       h('div', {}, button),
     ),

@@ -141,6 +141,18 @@ export function backups(app) {
       there('Open its settings', openAuto),
     );
   }
+  const [tight] = backup.tight;
+  if (tight) {
+    const over = backup.size > backup.most[tight];
+    const place = tight === 'email' ? 'your email' : WAYS[tight][0];
+    return card(
+      `Your backup is ${over ? '' : 'almost '}too big for ${place}.`,
+      over ? 'Some graphs are missing there.' : 'Soon some graphs will be missing there.',
+      there('Choose another place', openAuto),
+      h('a', { class: 'button', href: '/settings/checks' }, 'Keep less history'),
+      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'backup/auto/okay')) }, 'Okay'),
+    );
+  }
   if (!backup.old) return null;
   return card(
     settings.savedAt ? `Your last backup is from ${dayName(settings.savedAt)}.` : 'You have no backup yet.',

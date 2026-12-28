@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.15.1
+- Open one setting at a time: Password and backup and Messages show only what you opened, with a way back.
+- Choose the day and time of your backup: Like every Monday at 3 AM, in Settings, Password and backup.
+- See the password you type: Press "Show" in the box, so a typing mistake does not lock you out.
+- Know before a backup gets too big: Your Overview tells you, and a good password is enough to send one.
+
 ## v1.15
 - Get a backup every week by itself: Porchlight sends the locked file to your Telegram, email or Discord. Turn it on in Settings, Password and backup.
 - Finish a move to a new server: One page shows who still sends to the old one, and each line goes away when it works.

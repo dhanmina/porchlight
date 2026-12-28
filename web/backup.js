@@ -1,5 +1,5 @@
 // One file with everything, locked with the password of Porchlight.
-import { ask, clock, h, mark, sure } from './ui.js';
+import { ask, clock, h, mark, passwordBox, sure } from './ui.js';
 
 // "December 27, 10:58 PM, with 14 servers and websites"
 export function aboutBackup({ at, things, containers }) {
@@ -11,14 +11,8 @@ export function aboutBackup({ at, things, containers }) {
 }
 
 // The browser downloads it like any other file, so big ones work too.
-export function saveForm(finished, changePassword) {
-  const password = h('input', {
-    class: 'field',
-    type: 'password',
-    name: 'password',
-    autocomplete: 'current-password',
-    required: true,
-  });
+export function saveForm(finished, changePassword, typed = '') {
+  const { input: password, box } = passwordBox({ autocomplete: 'current-password', value: typed });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, 'Save the file');
   const warning = h('div');
@@ -71,7 +65,7 @@ export function saveForm(finished, changePassword) {
       {},
       h('span', {}, 'Your Porchlight password'),
       h('small', {}, 'It locks the file. You need it again to get everything back.'),
-      password,
+      box,
     ),
     wrong,
     warning,
@@ -84,7 +78,7 @@ export function saveForm(finished, changePassword) {
 export function restoreForm(isNew) {
   const words = isNew ? 'Get everything back' : 'Check the backup';
   const file = h('input', { type: 'file', hidden: true });
-  const name = h('span', { class: 'soft file-name' }, 'Its name begins with "porchlight"');
+  const name = h('span', { class: 'soft file-name' }, 'Its name ends with .porch, or .backup for older ones');
   const choose = h('button', { class: 'button', type: 'button', onclick: () => file.click() }, 'Choose the file');
   file.addEventListener('change', () => {
     if (!file.files[0]) return;
@@ -94,13 +88,7 @@ export function restoreForm(isNew) {
     wrong.textContent = '';
     password.focus();
   });
-  const password = h('input', {
-    class: 'field',
-    type: 'password',
-    name: 'password',
-    autocomplete: 'current-password',
-    required: true,
-  });
+  const { input: password, box } = passwordBox({ autocomplete: 'current-password' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, words);
   const send = async (e) => {
@@ -143,7 +131,7 @@ export function restoreForm(isNew) {
       {},
       h('span', {}, 'Password of the backup'),
       h('small', {}, 'Your Porchlight password from that day'),
-      password,
+      box,
     ),
     wrong,
     h('div', {}, button),

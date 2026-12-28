@@ -230,10 +230,12 @@ func (a *App) routes() http.Handler {
 	private("POST /api/problems/{id}/know", a.know)
 	private("PATCH /api/settings", a.changeSettings)
 	private("POST /api/backup", a.askBackup(wrong))
+	private("GET /api/backup/size", a.backupSize)
 	private("GET /api/backup/{id}", a.sendBackup)
 	private("PUT /api/backup/auto", a.setAutoBackup(wrong))
 	private("DELETE /api/backup/auto", a.stopAutoBackup)
 	private("POST /api/backup/auto/now", a.sendBackupNow)
+	private("POST /api/backup/auto/okay", a.knowsSize)
 	private("POST /api/move", a.goOn)
 	open("POST /api/restore/use", a.useBackup) // these two ask who you are by themselves
 	private("POST /api/restore/undo", a.undoRestore)

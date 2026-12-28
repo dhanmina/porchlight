@@ -1,6 +1,6 @@
 // Settings, Messages: Telegram, Discord, ntfy and email. More than one can be on.
 import { ask, command, h, moment, sure } from './ui.js';
-import { choice, openers } from './rows.js';
+import { choice, oneAtATime, openers } from './rows.js';
 
 export const WAYS = {
   telegram: ['Telegram', 'From your own bot, which is free', 'Use another bot'],
@@ -250,24 +250,13 @@ const FORMS = {
   },
 };
 
-function row(app, way, again, say) {
+function row(app, page, way) {
   const [name, about, other] = WAYS[way];
   const state = app.state.ways[way];
-  const place = h('div');
   const saved = async () => {
     await app.refresh();
-    again();
-    say('Saved');
+    page.back('Connected.');
   };
-  if (!state.connected) {
-    const button = openers(place, 'Cancel', 'button').opener('Set up', () => FORMS[way](app, saved));
-    button.classList.add('way-button');
-    if (wanted === way) {
-      wanted = '';
-      requestAnimationFrame(() => button.click());
-    }
-    return [choice({ name, help: about, field: button }), place];
-  }
   const manage = () => {
     const inner = h('div');
     const words = h('p', { class: 'small', role: 'status' });
@@ -287,7 +276,17 @@ function row(app, way, again, say) {
       await app.refresh();
     });
     const { opener } = openers(inner, 'Cancel', 'button');
+    const another = () => page.open(other, `Now it is ${state.about || name}`, () => FORMS[way](app, saved));
     const last = connected(app.state).length === 1;
+    const leave = async () => {
+      const text = last
+        ? 'Porchlight cannot tell you anything until you connect something again.'
+        : 'Your other ways stay on.';
+      if (!(await sure(`Disconnect ${name}?`, text, 'Disconnect'))) return;
+      await ask('DELETE', 'ways/' + way);
+      await app.refresh();
+      page.back('Disconnected.');
+    };
     return h(
       'div',
       { class: 'way-form' },
@@ -307,40 +306,44 @@ function row(app, way, again, say) {
               ),
             'Close',
           ),
-        opener(other, () => FORMS[way](app, saved)),
-        h(
-          'button',
-          {
-            class: 'button',
-            type: 'button',
-            onclick: async () => {
-              const text = last
-                ? 'Porchlight cannot tell you anything until you connect something again.'
-                : 'Your other ways stay on.';
-              if (!(await sure(`Disconnect ${name}?`, text, 'Disconnect'))) return;
-              await ask('DELETE', 'ways/' + way);
-              await app.refresh();
-              again();
-            },
-          },
-          'Disconnect',
-        ),
+        h('button', { class: 'button', type: 'button', onclick: another }, other),
+        h('button', { class: 'button', type: 'button', onclick: leave }, 'Disconnect'),
       ),
       words,
       inner,
     );
   };
-  const help = state.error
-    ? h('span', { class: 'bad' }, state.error)
-    : state.last
-      ? 'Working. Last message ' + moment(state.last)
-      : 'Working';
-  const button = openers(place, 'Close', 'button').opener('Change', manage);
-  button.classList.add('way-button');
-  return [
-    choice({ name, help: [help, state.about && h('span', { class: 'about-way' }, state.about)], field: button }),
-    place,
-  ];
+  const help = !state.connected
+    ? about
+    : [
+        state.error
+          ? h('span', { class: 'bad' }, state.error)
+          : state.last
+            ? 'Working. Last message ' + moment(state.last)
+            : 'Working',
+        state.about && h('span', { class: 'about-way' }, state.about),
+      ];
+  const open = () =>
+    page.open(
+      name,
+      state.connected ? state.about : about,
+      () => (state.connected ? manage() : FORMS[way](app, saved)),
+      button,
+    );
+  const button = h(
+    'button',
+    { class: 'button way-button', type: 'button', onclick: open },
+    state.connected ? 'Change' : 'Set up',
+  );
+  if (wanted === way) {
+    wanted = '';
+    if (!state.connected) requestAnimationFrame(open);
+  }
+  return choice({ name, help, field: button });
 }
 
-export const messagesPart = (app, save, again, say) => Object.keys(WAYS).map((way) => row(app, way, again, say));
+export function messagesPart(app) {
+  const page = oneAtATime('Messages');
+  page.list.append(...Object.keys(WAYS).map((way) => row(app, page, way)));
+  return page.el;
+}
