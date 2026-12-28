@@ -1,0 +1,27 @@
+{
+ "device": {
+  "name": "/dev/nvme0",
+  "protocol": "NVMe",
+  "type": "nvme"
+ },
+ "model_name": "SAMSUNG MZWLL3T2HAJQ-00005",
+ "nvme_smart_health_information_log": {
+  "critical_warning": 16,
+  "media_errors": 0,
+  "percentage_used": 0,
+  "unsafe_shutdowns": 4
+ },
+ "power_on_time": {
+  "hours": 18376
+ },
+ "smart_status": {
+  "passed": false
+ },
+ "smartctl": {
+  "exit_status": 8,
+  "version": [
+   7,
+   3
+  ]
+ }
+}

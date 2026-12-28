@@ -1,0 +1,14 @@
+{
+ "smartctl": {
+  "version": [
+   7,
+   0
+  ],
+  "messages": [
+   {
+    "string": "Smartctl open device: /dev/sda failed: \\\\.\\PhysicalDrive0: Open failed, Error=5"
+   }
+  ],
+  "exit_status": 2
+ }
+}

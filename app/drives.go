@@ -72,7 +72,11 @@ func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 			lines = nil
 		}
 		if p == nil {
-			a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: model.AllDrives, Drives: ids, Details: lines, Start: start.Unix(), Value: worst, Limit: limit, Fix: t.Fix})
+			clue := ""
+			if kind == model.IsGone {
+				clue = a.wasFailing(t.ID, ids)
+			}
+			a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: model.AllDrives, Drives: ids, Details: lines, Start: start.Unix(), Value: worst, Limit: limit, Fix: t.Fix, Clue: clue})
 			continue
 		}
 		// Small changes do not change the message. A new drive in it does.

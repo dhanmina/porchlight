@@ -38,6 +38,11 @@ func (p *Problem) Choices(now time.Time) []string {
 	switch p.Kind {
 	case IsGone:
 		return []string{DoKnow, DoOut, DoDay}
+	case IsHealth:
+		if p.Side == Failing {
+			return []string{DoKnow, DoDay} // a week is too late
+		}
+		return []string{DoKnow, DoDay, DoWeek}
 	case IsDisk, IsSpace, IsBackup:
 		return []string{DoKnow, DoDay, DoWeek}
 	case IsCert, IsDomain:
@@ -162,6 +167,12 @@ func (p *Problem) Answer(do string, look Look, zone *time.Location) string {
 		if p.LastDay() {
 			return "Okay. I will only write again the day before it ends."
 		}
+		if p.Kind == IsHealth && p.Side == Bad {
+			return "Okay. I will only write again if the drive says that it is failing."
+		}
+		if p.Kind == IsHealth && p.Side != Failing {
+			return "Okay. I will only write again if it starts to fail."
+		}
 		return "Okay, no more messages about it."
 	case DoHour, DoDay, DoWeek:
 		return "Okay, I will remind you " + p.RemindWords(look, zone) + "."
@@ -187,7 +198,7 @@ func (p *Problem) StillTitle(look Look) string {
 		if p.Side != Loops && p.Side != Sick {
 			return p.Name + " is still down"
 		}
-	case IsCert, IsDomain:
+	case IsCert, IsDomain, IsHealth:
 		return title
 	case IsSpace:
 		return "The disk of Porchlight is still almost full"
@@ -216,7 +227,7 @@ func (p *Problem) Still(s Settings, now time.Time) Message {
 	m := Message{Title: p.StillTitle(s.Look)}
 	switch p.Kind {
 	case IsCert:
-	case IsDomain, IsBackup:
+	case IsDomain, IsBackup, IsHealth:
 		m.Lines = p.Lines(s)
 	default:
 		m.Lines = []string{"For " + SpanWords(now.Sub(time.Unix(p.Start, 0))) + " now."}

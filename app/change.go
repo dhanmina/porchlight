@@ -379,6 +379,7 @@ func (a *App) tookOut(id string, drives []string, now time.Time) error {
 		if err := a.store.ForgetDrive(id, drive); err != nil {
 			return err
 		}
+		delete(a.health[id], drive)
 	}
 	st := a.state(id)
 	st.Drives = slices.DeleteFunc(slices.Clone(st.Drives), func(d model.Drive) bool { return d.Gone && slices.Contains(drives, d.ID) })

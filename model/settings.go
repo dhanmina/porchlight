@@ -91,6 +91,7 @@ type Alerts struct {
 	Domain   bool `json:"domain"`
 	Backup   int  `json:"backup"`  // days a backup may be old, 0 is off
 	Remind   int  `json:"remind"`  // minutes, 0 is off. 60 is once, longer repeats.
+	Health   bool `json:"health"`  // of the drives
 	Buttons  bool `json:"buttons"` // under the messages in Telegram
 }
 
@@ -256,7 +257,7 @@ type EmailLink struct {
 func NormalSettings() Settings {
 	return Settings{
 		Things:   []Thing{{ID: InternetID, Name: "Internet", Kind: KindInternet, Added: time.Now().Unix()}},
-		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Domain: true, Backup: 8, Remind: 60, Buttons: true},
+		Alerts:   Alerts{After: 60, Disk: 85, Memory: 90, Heat: 80, HeatNVMe: 70, HeatHDD: 55, Slow: true, Cert: true, Domain: true, Backup: 8, Remind: 60, Health: true, Buttons: true},
 		Quiet:    QuietHours{On: true, From: 23, Until: 6, Loud: []string{}},
 		Look:     Look{Theme: "auto", Clock: "auto", Heat: "c", Style: "soft", Color: "c1"},
 		Often:    20,

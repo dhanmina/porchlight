@@ -17,6 +17,7 @@ const (
 	IsGone   = "gone"
 	IsBackup = "backup"
 	IsDomain = "domain"
+	IsHealth = "health" // of a drive
 )
 
 // Problem is one thing to fix. One problem is always one message.
@@ -57,6 +58,15 @@ const (
 	Stopped = "stopped"
 	Loops   = "loops"
 	Sick    = "sick"
+)
+
+// Why a problem with the health of a drive is over.
+const (
+	EndGone  = "gone"
+	EndReads = "reads"
+	EndCalm  = "calm"
+	EndFine  = "fine" // the drive says so itself
+	EndOff   = "off"  // the owner does not want to know
 )
 
 // Ways to send a message.

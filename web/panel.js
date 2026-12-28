@@ -293,6 +293,7 @@ function scriptRow(app, t) {
     else if (!now.reported) state.textContent = 'No numbers from the script yet.';
     else if (age > 180) state.textContent = `It stopped sending ${span(age)} ago.`;
     else if (now.oldScript) state.textContent = 'It works, but it is an old one. Update it to see your drives.';
+    else if (now.noHealth) state.textContent = 'It works. Update it to see how healthy your drives are too.';
     else state.textContent = `It works. Last numbers ${span(age)} ago.`;
   };
   tell();

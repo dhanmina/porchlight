@@ -228,6 +228,8 @@ func (a *App) routes() http.Handler {
 	private("POST /api/order", a.reorder)
 	private("POST /api/pause", a.pause)
 	private("POST /api/problems/{id}/{do}", a.choose)
+	private("POST /api/health/okay", a.seeHealth)
+	private("POST /api/things/{id}/health", a.checkHealth)
 	private("PATCH /api/settings", a.changeSettings)
 	private("POST /api/backup", a.askBackup(wrong))
 	private("GET /api/backup/size", a.backupSize)
@@ -295,6 +297,7 @@ func (a *App) routes() http.Handler {
 	private("DELETE /api/watchers/{name}", a.forgetWatcher)
 
 	open("POST /api/report", a.takeReport)
+	open("POST /api/health", a.takeHealth)
 	mux.HandleFunc("GET /script/{key}", a.script)
 	mux.HandleFunc("GET /watch.sh", func(w http.ResponseWriter, r *http.Request) { giveScript(w, r, scripts.Watch, "") })
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {

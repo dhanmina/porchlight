@@ -208,6 +208,7 @@ func (a *App) judgeNumbers(now time.Time) {
 		}
 		number(model.IsCPU, cpu, 90, time.Duration(alerts.CPUFor)*time.Minute)
 		a.judgeDrives(t, st, now)
+		a.judgeHealth(t, st, now)
 
 		if t.Kind == model.KindWebsite || t.Kind == model.KindDNS {
 			a.judgeSlow(t, now)

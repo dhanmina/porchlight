@@ -58,6 +58,7 @@ const NORMAL = {
   disk: 85,
   memory: 90,
   heat: 80,
+  health: true,
   heatNvme: 70,
   heatHdd: 55,
   cpuFor: 0,
@@ -274,6 +275,14 @@ const PARTS = {
       hot && degrees('heat', 'CPU is hotter than'),
       drives.some((d) => d.kind !== 'hdd') && degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
       drives.some((d) => d.kind === 'hdd') && degrees('heatHdd', 'A hard drive is hotter than'),
+      things.some((t) => (t.drives || []).some((d) => d.kind !== 'storage')) &&
+        one(
+          'health',
+          'A drive gets worse',
+          'When it shows signs that it may fail',
+          () => 'on',
+          toggle('A drive gets worse', a.health, change('health')),
+        ),
       servers && list('cpuFor', 'CPU stays above 90%', CPU),
       sites &&
         one(

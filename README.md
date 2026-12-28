@@ -83,6 +83,7 @@ Everything is on the page, with the commands to copy:
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
 - **Docker containers:** Add, then "Docker containers". Only on the server where Porchlight runs.
 - **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
+- **The health of drives:** the same script asks each drive once a day, with `smartctl` from the package smartmontools. It only reads, and leaves a sleeping drive alone. It is made for Linux servers and Proxmox. Synology, TrueNAS, Unraid and QNAP should work too, but they are not tried yet.
 - **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email. In Telegram, each message has buttons like "I know" and "Remind me tomorrow".
 - **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
 

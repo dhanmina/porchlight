@@ -192,7 +192,10 @@ func (a *App) takeReport(w http.ResponseWriter, r *http.Request) (any, error) {
 	if first {
 		nudge(a.hurry)
 	}
-	return done, a.movedHere(id, "")
+	if err := a.movedHere(id, ""); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"done": true, "health": a.wantsHealth(id, in.Script, n.Drives, time.Now())}, nil
 }
 
 var plainHost = regexp.MustCompile(`^[A-Za-z0-9.\-:\[\]]+$`)

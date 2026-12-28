@@ -446,6 +446,10 @@ func TestEveryMessageWithEveryButton(t *testing.T) {
 		{Name: "Website", Kind: model.IsCert, Value: 1},
 		{Name: "example.com", Kind: model.IsDomain, Value: 20, Limit: 21},
 		{Name: "media: WD Red", Kind: model.IsGone, Graph: model.AllDrives, Drives: []string{"a"}},
+		{Name: "media: WD Red", Kind: model.IsHealth, Side: model.Bad, Graph: "a", Drives: []string{"a"}, Details: []string{"It has 24 places that it cannot read.", "Copy your files from it, then replace it."}},
+		{Name: "media: WD Red", Kind: model.IsHealth, Side: model.Failing, Graph: "a", Drives: []string{"a"}, Details: []string{"Copy your files from it today, then replace it."}},
+		{Name: "media: Samsung 980", Kind: model.IsHealth, Side: model.Worn, Graph: "a", Drives: []string{"a"}, Details: []string{"It used 90% of its life. Plan a new one."}},
+		{Name: "media: Samsung 980", Kind: model.IsHealth, Side: model.Used, Graph: "a", Drives: []string{"a"}, Details: []string{"It can go on working, but nobody knows how long. Keep a backup."}},
 		{Name: "2 drives in media", Kind: model.IsGone, Graph: model.AllDrives, Drives: []string{"a", "b"}, Details: []string{"WD Red", "Toshiba"}},
 	}
 	var book strings.Builder
@@ -505,7 +509,7 @@ func TestEveryMessageWithEveryButton(t *testing.T) {
 				}
 				if want == 1 {
 					show("3. Reminder", c.last())
-					if len(first.Keys) != 0 || len(c.last().Keys) != 3 && p.Kind != model.IsCert && p.Kind != model.IsDomain {
+					if len(first.Keys) != 0 || len(c.last().Keys) != 3 && p.Kind != model.IsCert && p.Kind != model.IsDomain && p.Side != model.Failing {
 						t.Fatal("the buttons are in the wrong place", p.Kind)
 					}
 				}

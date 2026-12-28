@@ -1,0 +1,22 @@
+{
+ "device": {
+  "name": "/dev/sdb",
+  "protocol": "SCSI",
+  "type": "scsi"
+ },
+ "power_on_time": {
+  "hours": 102880
+ },
+ "rotation_rate": 15015,
+ "scsi_grown_defect_list": 260,
+ "smart_status": {
+  "passed": true
+ },
+ "smartctl": {
+  "exit_status": 0,
+  "version": [
+   7,
+   4
+  ]
+ }
+}

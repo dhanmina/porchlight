@@ -20,7 +20,18 @@ import { containerRows, containersOf } from './containers.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
 import { heading, pointed, sorted, titles } from './sort.js';
-import { backups, cameBack, freshGuests, links, lookingAround, notice, pauses, press, unsaved } from './notices.js';
+import {
+  backups,
+  cameBack,
+  freshGuests,
+  links,
+  lookingAround,
+  notice,
+  oldHealth,
+  pauses,
+  press,
+  unsaved,
+} from './notices.js';
 
 export function overviewPage(app) {
   const el = h('div');
@@ -45,6 +56,7 @@ export function overviewPage(app) {
       s.links,
       s.fresh,
       s.unsaved,
+      s.oldHealth,
       s.lately,
       s.settings,
       s.settings.holdUntil > s.now, // messages start again
@@ -190,6 +202,7 @@ function build(app, again, peek, togglePeek) {
     backups(app),
     freshGuests(app),
     unsaved(app),
+    oldHealth(app),
     links(app),
   ];
   const rest = [

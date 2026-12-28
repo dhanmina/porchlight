@@ -1,6 +1,7 @@
 package model
 
 import (
+	"cmp"
 	"fmt"
 	"html"
 	"strings"
@@ -23,6 +24,8 @@ func (p *Problem) Title(look Look) string {
 			return p.Name + is + "okay to be off"
 		case p.Kind == IsDown:
 			return p.Name + is + "working again"
+		case p.Kind == IsHealth:
+			return p.Name + map[string]string{EndGone: " is gone", EndReads: " can read everything again", EndCalm: " did not get worse for 30 days", EndOff: " is not watched for this any more", EndFine: " says that it is fine again"}[cmp.Or(p.Why, EndFine)]
 		case p.Kind == IsGone:
 			return p.Name + is + "back"
 		case p.Kind == IsBackup:
@@ -68,6 +71,8 @@ func (p *Problem) Title(look Look) string {
 		return p.Name + is + "low on memory (" + value + " used)"
 	case IsGone:
 		return p.Name + is + "gone"
+	case IsHealth:
+		return p.Name + map[string]string{Worn: " is almost worn out", Used: " used all of its planned life", Bad: " may fail soon", Failing: " says that it is failing"}[p.Side]
 	case IsHeat:
 		return p.Name + is + "hot (" + HeatWords(p.Value, look) + ")"
 	case IsCPU:
@@ -106,11 +111,14 @@ func (p *Problem) Lines(s Settings) []string {
 	if p.Allowed {
 		return []string{"You will not hear about it when it is off."}
 	}
-	if p.Kind == IsBackup {
-		if p.End != 0 {
-			return nil
+	if p.Kind == IsBackup || p.Kind == IsHealth {
+		switch {
+		case p.End == 0:
+			return p.Details
+		case p.Why == EndReads || p.Why == EndCalm || cmp.Or(p.Why, EndFine) == EndFine && p.Side == Failing:
+			return []string{"Keep a backup. A drive that did this once can do it again."}
 		}
-		return p.Details
+		return nil
 	}
 	if p.Kind == IsDomain {
 		if p.End != 0 {
@@ -223,6 +231,8 @@ func (p *Problem) PastTitle(look Look) string {
 	open.End = 0
 	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ", " restarts ", " restarted ").Replace(open.Title(look))
 	switch p.Kind {
+	case IsHealth:
+		return p.Name + map[string]string{Worn: " was almost worn out", Used: " used all of its planned life", Bad: " got broken places", Failing: " said that it is failing"}[p.Side]
 	case IsBlind:
 		text = "Porchlight could not reach your network"
 	case IsDomain:

@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.17
+- Know before a drive dies: Porchlight asks your drives once a day how they are, and tells you when one gets worse.
+- See the health of each drive: Broken places, how much of its life is used and more. Open a drive on the page of its server.
+- Turn it on with one command: Run the command of the script once more on each server, in its settings.
+- Watch a NAS too: The script now stays after a restart on TrueNAS, Unraid and QNAP. It should work there, but it is not tried yet.
+
 ## v1.16
 - Answer a problem right in Telegram: "I know" stops the messages, and "Remind me" sends one more when you want it.
 - Get a reminder for slow things too: A full disk or an old backup can come back in a week, also from your Overview.

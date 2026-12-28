@@ -43,24 +43,26 @@ type App struct {
 	hears    bool      // the helper is new enough to tell about containers
 	here     check.Here
 
-	ears      ears
-	hurry     chan struct{} // check again now
-	tell      chan struct{} // messages may be waiting
-	closing   chan struct{} // Porchlight stops
-	order     chan struct{} // the helper has something to do
-	restart   chan struct{} // a restored backup is ready
-	link      backupLink    // a download that waits
-	waiting   waiting       // a checked backup that waits for a yes
-	restoring sync.Mutex    // one backup at a time
-	replacing bool          // everything here goes away in a moment
-	before    *backup.Kept  // what was here before the last restore
-	news      chan struct{} // Docker said something
-	backupNow chan struct{} // a backup by itself may be due
-	sending   bool          // it is on its way
-	counting  sync.Mutex    // one at a time finds out how big a backup is
-	whole     int64         // and this is the answer
-	around    chan struct{} // a new Porchlight has to look around
-	learn     chan struct{} // Proxmox may know something new
+	ears        ears
+	health      map[string]map[string]*model.Record // a thing, and its drives
+	askedHealth map[string]time.Time                // when its script was asked for that
+	hurry       chan struct{}                       // check again now
+	tell        chan struct{}                       // messages may be waiting
+	closing     chan struct{}                       // Porchlight stops
+	order       chan struct{}                       // the helper has something to do
+	restart     chan struct{}                       // a restored backup is ready
+	link        backupLink                          // a download that waits
+	waiting     waiting                             // a checked backup that waits for a yes
+	restoring   sync.Mutex                          // one backup at a time
+	replacing   bool                                // everything here goes away in a moment
+	before      *backup.Kept                        // what was here before the last restore
+	news        chan struct{}                       // Docker said something
+	backupNow   chan struct{}                       // a backup by itself may be due
+	sending     bool                                // it is on its way
+	counting    sync.Mutex                          // one at a time finds out how big a backup is
+	whole       int64                               // and this is the answer
+	around      chan struct{}                       // a new Porchlight has to look around
+	learn       chan struct{}                       // Proxmox may know something new
 }
 
 // State is what we know about one thing right now.
@@ -102,7 +104,7 @@ func newApp(dir string) (*App, error) {
 		states: map[string]*State{}, over: map[string]time.Time{}, reports: map[string]Report{},
 		hurry: make(chan struct{}, 1), tell: make(chan struct{}, 1), learn: make(chan struct{}, 1), order: make(chan struct{}, 1), closing: make(chan struct{}),
 		ways: map[string]*WayState{}, ips: map[string][]string{}, names: map[string]string{}, known: known,
-		domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), backupNow: make(chan struct{}, 1), around: make(chan struct{}, 1),
+		askedHealth: map[string]time.Time{}, domains: map[string]check.Domain{}, here: check.Here{Dir: dir}, news: make(chan struct{}, 1), restart: make(chan struct{}, 1), backupNow: make(chan struct{}, 1), around: make(chan struct{}, 1),
 	}
 	if err := a.takeNewPassword(); err != nil {
 		return nil, err
@@ -115,6 +117,9 @@ func newApp(dir string) (*App, error) {
 		history.AddNote(model.InternetID, repaired, time.Now())
 	}
 	if a.problems, err = history.OpenProblems(); err != nil {
+		return nil, err
+	}
+	if a.health, err = history.Health(); err != nil {
 		return nil, err
 	}
 	// Go on where we stopped: what was down is still down until a check says no.

@@ -36,6 +36,38 @@ export function pauses(app) {
   );
 }
 
+// Drives that had broken places before Porchlight saw them. One quiet line, and no message.
+export function oldHealth(app) {
+  const ids = app.state.oldHealth;
+  const things = [...new Set(ids)].map((id) => app.state.things.find((t) => t.id === id)).filter(Boolean);
+  if (!things.length) return null;
+  const n = ids.length;
+  return h(
+    'div',
+    { class: 'card notice' },
+    h(
+      'span',
+      {},
+      h(
+        'b',
+        { class: 'strong' },
+        n === 1
+          ? `A drive in ${things[0].name} already has broken places. `
+          : `${n} drives already have broken places. `,
+      ),
+      h('span', { class: 'soft' }, 'You get a message if it gets worse.'),
+    ),
+    h(
+      'span',
+      { class: 'buttons' },
+      things.map((t) =>
+        h('a', { class: 'button', href: '/thing/' + t.id }, things.length > 1 ? 'See ' + t.name : 'See it'),
+      ),
+      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'health/okay')) }, 'Okay'),
+    ),
+  );
+}
+
 // These are in no backup job. It only asks people who have backup jobs.
 export function unsaved(app) {
   const list = app.state.unsaved

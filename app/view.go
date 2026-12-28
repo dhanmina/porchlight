@@ -31,6 +31,7 @@ type ThingView struct {
 	Hot        bool          `json:"hot,omitempty"`       // the CPU is above its limit
 	Backup     int64         `json:"backup,omitempty"`    // last good backup
 	Shown      model.Shown   `json:"shown"`               // the drive for the overview
+	NoHealth   bool          `json:"noHealth,omitempty"`  // it cannot ask the drives how they are
 	OldScript  bool          `json:"oldScript,omitempty"` // its script cannot see drives yet
 	At         []string      `json:"at,omitempty"`        // its addresses
 	TurnedOff  bool          `json:"turnedOff,omitempty"`
@@ -89,6 +90,7 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 	if !report.Waiting && !report.At.IsZero() {
 		v.Reported = report.At.Unix()
 	}
+	v.NoHealth = a.settings.Alerts.Health && len(report.Drives) > 0 && report.Script == 2
 	v.OldScript = t.IsHost() && !report.Waiting && now.Sub(report.At) < 5*time.Minute && report.Script < 2
 	for i, o := range outages {
 		end := now.Unix()
@@ -162,7 +164,7 @@ func (a *App) view() (any, error) {
 		"now": now.Unix(), "checked": a.checked.Unix(), "version": Version,
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
-		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "lately": lately,
+		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "oldHealth": a.oldHealth(), "lately": lately,
 		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now),
 	}, nil
 }
@@ -211,10 +213,14 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 		}
 	}
 	drives := map[string]map[string][]*float64{}
+	health := map[string]model.HealthView{}
 	for _, d := range v.Drives {
 		lines, err := a.store.Lines(model.DriveKey(id, d.ID), []string{"disk", "heat"}, span, now)
 		if err != nil {
 			return nil, err
+		}
+		if isReal(d) && a.settings.Alerts.Health {
+			health[d.ID] = a.record(id, d.ID).View(a.settings, now)
 		}
 		drives[d.ID] = map[string][]*float64{}
 		for what, line := range lines {
@@ -235,7 +241,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "gaps": gaps, "notes": notes}, nil
+	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "health": health, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "gaps": gaps, "notes": notes}, nil
 }
 
 func lineEnd(now time.Time, span store.Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }

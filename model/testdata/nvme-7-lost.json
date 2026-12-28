@@ -1,0 +1,27 @@
+{
+ "smartctl": {
+  "version": [
+   7,
+   0
+  ],
+  "exit_status": 0
+ },
+ "device": {
+  "name": "/dev/nvme0",
+  "type": "nvme",
+  "protocol": "NVMe"
+ },
+ "model_name": "Samsung SSD 970 EVO 500GB",
+ "smart_status": {
+  "passed": true
+ },
+ "nvme_smart_health_information_log": {
+  "critical_warning": 0,
+  "percentage_used": 3,
+  "unsafe_shutdowns": 10,
+  "media_errors": 7
+ },
+ "power_on_time": {
+  "hours": 12798
+ }
+}

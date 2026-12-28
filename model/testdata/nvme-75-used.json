@@ -1,0 +1,27 @@
+{
+ "device": {
+  "name": "/dev/nvme6",
+  "protocol": "NVMe",
+  "type": "nvme"
+ },
+ "model_name": "INTEL SSDPE2KX020T7",
+ "nvme_smart_health_information_log": {
+  "critical_warning": 0,
+  "media_errors": 0,
+  "percentage_used": 75,
+  "unsafe_shutdowns": 106
+ },
+ "power_on_time": {
+  "hours": 49441
+ },
+ "smart_status": {
+  "passed": true
+ },
+ "smartctl": {
+  "exit_status": 0,
+  "version": [
+   7,
+   3
+  ]
+ }
+}

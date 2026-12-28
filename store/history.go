@@ -32,6 +32,7 @@ CREATE TABLE IF NOT EXISTS note (t INTEGER, thing TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS note_thing ON note (thing, t);
 CREATE TABLE IF NOT EXISTS past (thing TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS drive (thing TEXT, id TEXT, name TEXT, kind TEXT, PRIMARY KEY (thing, id));
+CREATE TABLE IF NOT EXISTS health (thing TEXT, id TEXT, data TEXT, PRIMARY KEY (thing, id));
 CREATE TABLE IF NOT EXISTS gap (start INTEGER PRIMARY KEY, end INTEGER, filled INTEGER);
 CREATE TABLE IF NOT EXISTS problem (id INTEGER PRIMARY KEY, open INTEGER, data TEXT);
 `
@@ -395,7 +396,7 @@ func (s *Store) Forget(thing string) error {
 	if err := s.Clear(thing); err != nil {
 		return err
 	}
-	for _, q := range []string{"DELETE FROM outage WHERE thing = ?", "DELETE FROM past WHERE thing = ?", "DELETE FROM drive WHERE thing = ?"} {
+	for _, q := range []string{"DELETE FROM outage WHERE thing = ?", "DELETE FROM past WHERE thing = ?", "DELETE FROM drive WHERE thing = ?", "DELETE FROM health WHERE thing = ?"} {
 		if _, err := s.DB.Exec(q, thing); err != nil {
 			return err
 		}
@@ -449,8 +450,12 @@ func (s *Store) SaveDrive(thing string, d model.Drive) error {
 }
 
 func (s *Store) ForgetDrive(thing, id string) error {
-	_, err := s.DB.Exec("DELETE FROM drive WHERE thing = ? AND id = ?", thing, id)
-	return err
+	for _, q := range []string{"DELETE FROM drive WHERE thing = ? AND id = ?", "DELETE FROM health WHERE thing = ? AND id = ?"} {
+		if _, err := s.DB.Exec(q, thing, id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Knows tells if there is any history of a thing.

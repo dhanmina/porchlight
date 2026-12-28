@@ -1,0 +1,260 @@
+{
+ "ata_smart_attributes": {
+  "table": [
+   {
+    "id": 1,
+    "name": "Raw_Read_Error_Rate",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 9,
+    "name": "Power_On_Hours",
+    "raw": {
+     "string": "4994",
+     "value": 4994
+    },
+    "value": 100
+   },
+   {
+    "id": 12,
+    "name": "Power_Cycle_Count",
+    "raw": {
+     "string": "8",
+     "value": 8
+    },
+    "value": 100
+   },
+   {
+    "id": 148,
+    "name": "Unknown_Attribute",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 149,
+    "name": "Unknown_Attribute",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 167,
+    "name": "Write_Protect_Mode",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 168,
+    "name": "SATA_Phy_Error_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 169,
+    "name": "Bad_Block_Rate",
+    "raw": {
+     "string": "4",
+     "value": 4
+    },
+    "value": 100
+   },
+   {
+    "id": 170,
+    "name": "Bad_Blk_Ct_Erl/Lat",
+    "raw": {
+     "string": "0/6",
+     "value": 6
+    },
+    "value": 100
+   },
+   {
+    "id": 172,
+    "name": "Erase_Fail_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 173,
+    "name": "MaxAvgErase_Ct",
+    "raw": {
+     "string": "50 (Average 17)",
+     "value": 1114162
+    },
+    "value": 100
+   },
+   {
+    "id": 181,
+    "name": "Program_Fail_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 182,
+    "name": "Erase_Fail_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 187,
+    "name": "Reported_Uncorrect",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 192,
+    "name": "Unsafe_Shutdown_Count",
+    "raw": {
+     "string": "3",
+     "value": 3
+    },
+    "value": 100
+   },
+   {
+    "id": 194,
+    "name": "Temperature_Celsius",
+    "raw": {
+     "string": "38 (Min/Max 28/39)",
+     "value": 120261640230
+    },
+    "value": 38
+   },
+   {
+    "id": 196,
+    "name": "Reallocated_Event_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 199,
+    "name": "SATA_CRC_Error_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 218,
+    "name": "CRC_Error_Count",
+    "raw": {
+     "string": "0",
+     "value": 0
+    },
+    "value": 100
+   },
+   {
+    "id": 231,
+    "name": "SSD_Life_Left",
+    "raw": {
+     "string": "98",
+     "value": 98
+    },
+    "value": 98
+   },
+   {
+    "id": 233,
+    "name": "Flash_Writes_GiB",
+    "raw": {
+     "string": "979",
+     "value": 979
+    },
+    "value": 100
+   },
+   {
+    "id": 241,
+    "name": "Lifetime_Writes_GiB",
+    "raw": {
+     "string": "398",
+     "value": 398
+    },
+    "value": 100
+   },
+   {
+    "id": 242,
+    "name": "Lifetime_Reads_GiB",
+    "raw": {
+     "string": "937",
+     "value": 937
+    },
+    "value": 100
+   },
+   {
+    "id": 244,
+    "name": "Average_Erase_Count",
+    "raw": {
+     "string": "17",
+     "value": 17
+    },
+    "value": 100
+   },
+   {
+    "id": 245,
+    "name": "Max_Erase_Count",
+    "raw": {
+     "string": "50",
+     "value": 50
+    },
+    "value": 100
+   },
+   {
+    "id": 246,
+    "name": "Total_Erase_Count",
+    "raw": {
+     "string": "125544",
+     "value": 125544
+    },
+    "value": 100
+   }
+  ]
+ },
+ "device": {
+  "name": "/dev/sda",
+  "protocol": "ATA",
+  "type": "sat"
+ },
+ "model_name": "KINGSTON SA400M8120G",
+ "power_on_time": {
+  "hours": 4994
+ },
+ "rotation_rate": 0,
+ "smart_status": {
+  "passed": true
+ },
+ "smartctl": {
+  "exit_status": 4,
+  "version": [
+   7,
+   3
+  ]
+ }
+}

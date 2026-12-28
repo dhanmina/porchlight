@@ -814,6 +814,27 @@ textarea.field {
 .way-form p:empty {
   display: none;
 }
+.drive-more .health {
+  grid-column: 1 / -1;
+  padding: 4px 0 16px;
+}
+.health-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.health-top > span > * {
+  display: block;
+}
+.health ul {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.health li {
+  padding: 2px 0;
+}
 .about-way {
   display: block;
   overflow-wrap: anywhere;
@@ -1578,6 +1599,9 @@ a.event {
   display: block;
   font-size: 14px;
   color: var(--soft);
+}
+.drive small.bad {
+  color: var(--bad);
 }
 .drive .heat {
   text-align: right;

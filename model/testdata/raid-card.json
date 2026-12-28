@@ -1,0 +1,16 @@
+{
+ "smartctl": {
+  "version": [
+   7,
+   0
+  ],
+  "exit_status": 4
+ },
+ "device": {
+  "name": "/dev/sdb",
+  "type": "scsi",
+  "protocol": "SCSI"
+ },
+ "model_name": "Intel Raid 1 Volume",
+ "rotation_rate": 7200
+}

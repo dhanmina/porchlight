@@ -1,5 +1,20 @@
 // The drives of a server, each with its graphs and its own numbers.
-import { ask, fromHeat, h, heat, heatUnit, icon, isPhone, percent, toHeat, usedOf, kept, keepHere } from './ui.js';
+import {
+  ask,
+  command,
+  moment,
+  fromHeat,
+  h,
+  heat,
+  heatUnit,
+  icon,
+  isPhone,
+  percent,
+  toHeat,
+  usedOf,
+  kept,
+  keepHere,
+} from './ui.js';
 import { choice, number, saver } from './rows.js';
 import { graphCard, peak } from './cards.js';
 import { pinButton } from './pins.js';
@@ -8,6 +23,49 @@ const KIND = { nvme: 'NVMe SSD', ssd: 'SSD', hdd: 'Hard drive', storage: 'Storag
 
 // Every drive has one row. Press it for its graphs and its own numbers.
 const FEW = 5;
+
+// What the drive says about itself. Never "healthy", because one in four dies without a sign.
+function healthPart(t, d, health, again) {
+  const v = health?.[d.id];
+  if (!v || t.oldScript || t.noHealth || !(t.hasScript || t.kind === 'script')) return null;
+  const said = h('small', { class: 'soft', role: 'status' });
+  const check = h('button', { class: 'button', type: 'button' }, 'Check now');
+  check.addEventListener('click', async () => {
+    check.disabled = true;
+    try {
+      await ask('POST', `things/${t.id}/health`);
+      said.textContent = 'It answers in a minute or two.';
+      setTimeout(again, 90_000);
+    } catch (e) {
+      said.textContent = e.message;
+    }
+  });
+  return h(
+    'div',
+    { class: 'part health' },
+    h(
+      'div',
+      { class: 'health-top' },
+      h(
+        'span',
+        {},
+        h('span', { class: 'strong' }, 'Health'),
+        h('span', { class: 'word' + (v.tone ? ' bad strong' : '') }, v.word),
+        v.at && h('small', { class: 'soft' }, 'Checked ' + moment(v.at)),
+      ),
+      check,
+    ),
+    said,
+    v.lines.length > 0 &&
+      h(
+        'ul',
+        {},
+        v.lines.map((line) => h('li', {}, line)),
+      ),
+    v.tool && command('apt install smartmontools'),
+  );
+}
+
 export function drivesPart(app, t, data, range, { open, toggle, again, all, showAll, narrow, redraw }) {
   const limits = (d) => {
     const mine = t.ownDrives?.[d.id] || {};
@@ -22,18 +80,21 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
   // What needs you comes first, then the fullest.
   const score = (d) => {
     const { hot, full } = limits(d);
-    return (d.gone || d.heat > hot || d.disk > full ? 1000 : 0) + (d.disk ?? 0);
+    const ill = data.health?.[d.id]?.tone ? 2000 : 0;
+    return ill + (d.gone || d.heat > hot || d.disk > full ? 1000 : 0) + (d.disk ?? 0);
   };
   const list = (t.drives || []).toSorted((a, b) => score(b) - score(a));
   const rest = list.length > FEW + 1 && !all ? list.length : 0;
   const hint =
-    t.oldScript || (t.host && t.kind === 'proxmox' && !t.hasScript)
+    t.oldScript || t.noHealth || (t.host && t.kind === 'proxmox' && !t.hasScript)
       ? h(
           'p',
           { class: 'small soft', style: 'margin: 8px 4px 0' },
           t.oldScript
             ? 'The script on this server is an old one. Run its command once more, and every drive gets a row here. '
-            : 'With a small script, you also see each drive and its temperature. ',
+            : t.noHealth
+              ? 'Run the command of its script once more to see how healthy your drives are. '
+              : 'With a small script, you also see each drive and its temperature. ',
           h('a', { href: `/thing/${t.id}/settings`, 'data-instead': !isPhone() }, 'Show the command'),
         )
       : null;
@@ -54,7 +115,13 @@ export function drivesPart(app, t, data, range, { open, toggle, again, all, show
             h(
               'button',
               { type: 'button', 'aria-expanded': String(isOpen), 'data-key': d.id, onclick: () => toggle(d.id) },
-              h('span', {}, h('span', { class: 'strong' }, d.name), h('small', {}, KIND[d.kind] || 'Drive')),
+              h(
+                'span',
+                {},
+                h('span', { class: 'strong' }, d.name),
+                h('small', {}, KIND[d.kind] || 'Drive'),
+                !isOpen && data.health?.[d.id]?.tone && h('small', { class: 'bad strong' }, data.health[d.id].word),
+              ),
               h(
                 'span',
                 { class: 'full' },
@@ -182,6 +249,7 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
   return h(
     'div',
     { class: 'drive-more' + (tiles ? ' one' : '') },
+    healthPart(t, d, data.health, again),
     tiles &&
       h(
         'div',
