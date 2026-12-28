@@ -356,9 +356,7 @@ export const pausedWords = (t) =>
 // "Pause" with its little list. thing is an ID, or '' for everything.
 export function pauseButton(thing, until, changed) {
   const now = Date.now() / 1000;
-  const popup = h('div', { class: 'popup', hidden: true });
   const set = async (t) => {
-    popup.hidden = true;
     await ask('POST', 'pause', { thing, until: Math.round(t) });
     changed();
   };
@@ -368,22 +366,37 @@ export function pauseButton(thing, until, changed) {
   const morning = new Date();
   if (morning.getHours() >= 8) morning.setDate(morning.getDate() + 1);
   morning.setHours(8, 0, 0, 0);
-  popup.append(
-    h('button', { onclick: () => set(now + 3600) }, '1 hour'),
-    h('button', { onclick: () => set(now + 4 * 3600) }, '4 hours'),
-    h('button', { onclick: () => set(morning.getTime() / 1000) }, 'Until ' + hourName(8)),
-    h('button', { onclick: () => set(-1) }, 'Until I turn it on'),
+  return menuButton(
+    [icon('pause', 20), 'Pause'],
+    [
+      ['1 hour', () => set(now + 3600)],
+      ['4 hours', () => set(now + 4 * 3600)],
+      ['Until ' + hourName(8), () => set(morning.getTime() / 1000)],
+      ['Until I turn it on', () => set(-1)],
+    ],
+    'with-icon',
   );
+}
+
+// A button that opens a small list. Each line has its words and what it does.
+export function menuButton(words, lines, look = '') {
+  const popup = h('div', { class: 'popup', hidden: true });
   const show = (yes) => {
     popup.hidden = !yes;
     button.setAttribute('aria-expanded', yes);
+    popup.classList.remove('other-side');
+    const { left, right } = popup.getBoundingClientRect();
+    if (yes && (left < 8 || right > innerWidth - 8)) popup.classList.add('other-side');
   };
-  const button = h(
-    'button',
-    { class: 'button with-icon', 'aria-expanded': 'false', onclick: () => show(popup.hidden) },
-    icon('pause', 20),
-    'Pause',
-  );
+  for (const [text, work] of lines) {
+    const pick = (e) => {
+      show(false);
+      return work(e);
+    };
+    popup.append(h('button', { type: 'button', onclick: pick }, text));
+  }
+  const open = () => show(popup.hidden);
+  const button = h('button', { class: 'button ' + look, 'aria-expanded': 'false', onclick: open }, words);
   const holder = h(
     'span',
     {

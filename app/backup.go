@@ -179,6 +179,9 @@ func (a *App) judgeBackups(now time.Time) {
 	case len(names) > 0 && p == nil:
 		a.openProblem(&model.Problem{Thing: backupID, Name: "Backups", Kind: model.IsBackup, Start: start, Members: names, Details: lines})
 	case p != nil && !slices.Equal(p.Details, lines):
+		if p.Handled(now) && !model.Knows(p.Members, names) {
+			p.Again()
+		}
 		p.Members, p.Details = names, lines
 		a.save(p)
 	}

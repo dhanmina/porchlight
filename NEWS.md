@@ -2,6 +2,12 @@
 
 <!-- Porchlight shows these lines to people. Each one is "- What you can do now: why it helps, and where it is." -->
 
+## v1.16
+- Answer a problem right in Telegram: "I know" stops the messages, and "Remind me" sends one more when you want it.
+- Get a reminder for slow things too: A full disk or an old backup can come back in a week, also from your Overview.
+- Take a drive off the list from your phone: Press "I took it out" under the message.
+- See which day it was: Messages about a long night say the day too.
+
 ## v1.15.1
 - Open one setting at a time: Password and backup and Messages show only what you opened, with a way back.
 - Choose the day and time of your backup: Like every Monday at 3 AM, in Settings, Password and backup.

@@ -41,6 +41,7 @@ func Serve(dir, listen string) error {
 	go app.nightly(ctx)
 	go app.sendBackups(ctx)
 	go app.messenger(ctx)
+	go app.listen(ctx)
 	go app.updates(ctx)
 	go app.study(ctx)
 	go app.watchDomains(ctx)

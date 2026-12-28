@@ -23,6 +23,7 @@ type WayState struct {
 	Last  int64
 	Error string
 	until time.Time // it asked us to wait
+	rang  time.Time // the last reminder that somebody asked for
 }
 
 var (
@@ -60,11 +61,11 @@ func (a *App) connected() []string {
 func (a *App) wayViews() map[string]any {
 	out := map[string]any{}
 	for _, name := range model.Ways {
-		state, about := a.way(name), ""
+		state, about, shared := a.way(name), "", false
 		if a.hasWay(name) {
 			switch name {
 			case model.Telegram:
-				about = "@" + a.settings.Telegram.Bot
+				about, shared = "@"+a.settings.Telegram.Bot, !a.ears.shared.IsZero()
 			case model.Ntfy:
 				if u, err := url.Parse(a.secrets.Ntfy.Server); err == nil {
 					about = u.Host
@@ -73,7 +74,7 @@ func (a *App) wayViews() map[string]any {
 				about = a.secrets.Email.To
 			}
 		}
-		view := map[string]any{"connected": a.hasWay(name), "last": state.Last, "error": state.Error, "about": about}
+		view := map[string]any{"connected": a.hasWay(name), "last": state.Last, "error": state.Error, "about": about, "shared": shared}
 		if name == model.Ntfy && a.hasWay(name) {
 			view["server"], view["locked"] = a.secrets.Ntfy.Server, a.secrets.Ntfy.Token != ""
 		}
@@ -156,78 +157,223 @@ const tooLate = 12 * 3600 // nobody needs to hear about it after this many secon
 
 func (a *App) sendWay(ctx context.Context, name string, problems []*model.Problem, now time.Time) {
 	for _, p := range problems {
-		a.mu.Lock()
-		if !a.hasWay(name) || now.Before(a.way(name).until) {
+		// One step at a time, and each one is saved. So nothing is sent twice after a power cut.
+		for range 20 {
+			a.mu.Lock()
+			if !a.hasWay(name) || now.Before(a.way(name).until) {
+				a.mu.Unlock()
+				return
+			}
+			do := a.nextStep(name, p, now)
 			a.mu.Unlock()
-			return
-		}
-		words, old := p.Words(a.settings), p.Messages[name]
-		text := words.HTML() // only to see if it changed
-		ended := p.End != 0
-		silent := a.settings.IsSilent(p.Thing, now)
-		quiet := a.pausedBy(p.Thing, now) != "" || a.holds(now)
-		late := ended && now.Unix()-p.End > tooLate
-		remind := a.remindDue(p, old, now)
-		// An email cannot change, so there is only one more, when it is over.
-		change := text != old.Text && (name != model.Email || ended)
-		finished := func() {
-			if p.Done == nil {
-				p.Done = map[string]bool{}
+			if do == nil {
+				break
 			}
-			p.Done[name] = true
-			a.save(p)
-		}
-		skip := true
-		switch {
-		case p.Done[name] || p.Told:
-		case late || ended && old.ID == "" && quiet || ended && old.ID != "" && !change:
-			finished()
-		case old.ID == "" && quiet:
-		case old.ID == "" || change || remind && !quiet:
-			skip = false
-		}
-		send := a.sender(name)
-		still := model.Message{Title: p.StillTitle(), Lines: []string{"For " + model.SpanWords(now.Sub(time.Unix(p.Start, 0))) + " now."}}
-		a.mu.Unlock()
-		if skip {
-			continue
-		}
-
-		next := old
-		key := fmt.Sprintf("porchlight-%d-%d", p.ID, p.Start)
-		var err error
-		switch {
-		case old.ID == "":
-			next.ID, err = send(ctx, words, "", key, silent || ended)
-			next.At, next.Text = now.Unix(), text
-		case change:
-			_, err = send(ctx, words, old.ID, key, silent || ended)
-			next.Text = text
-		default:
-			err = a.remind(ctx, name, still, old.ID, key, silent)
-			next.Reminded = now.Unix()
-		}
-		a.mu.Lock()
-		a.noteWay(name, err, now)
-		if err == nil {
-			p.SetSent(name, next)
-			a.save(p)
-			if ended {
-				finished()
+			err := do(ctx)
+			a.mu.Lock()
+			a.noteWay(name, err, now)
+			a.mu.Unlock()
+			if err != nil {
+				return
 			}
-		}
-		a.mu.Unlock()
-		if err != nil {
-			return
 		}
 	}
+}
+
+// step sends or changes one message, and remembers it when that worked.
+type step func(ctx context.Context) error
+
+// nextStep finds what one way still has to do for a problem. The caller holds the lock.
+func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
+	if p.Done[name] || p.Told {
+		return nil
+	}
+	if p.Tag == "" {
+		p.Tag = model.NewID(4) // is saved together with the message
+	}
+	sent, words, ended := p.Messages[name], p.Words(a.settings), p.End != 0
+	send, key := a.sender(name), fmt.Sprintf("porchlight-%d-%d", p.ID, p.Start)
+	silent := a.settings.IsSilent(p.Thing, now)
+	quiet := a.pausedBy(p.Thing, now) != "" || a.holds(now)
+	plain := ""
+	if name == model.Telegram {
+		plain = words.HTML()
+	}
+	still := a.asItIs(p).Still(a.settings, now)
+	extra := func(m *model.Message) {
+		if name == model.Telegram && a.buttonsOn() {
+			m.State, m.Keys = p.State(a.settings.Look, a.settings.Location(), now), p.Keys(now)
+		}
+	}
+	if sent.Again == "" {
+		extra(&words)
+	}
+	text := signature(words) // only to see if it changed
+
+	// remember changes what we know about this way, if nobody made it a new message meanwhile.
+	remember := func(change func(s *model.Sent)) {
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		now := p.Messages[name]
+		if now.ID != sent.ID && now.ID == "" && sent.ID != "" {
+			return
+		}
+		change(&now)
+		p.SetSent(name, now)
+		a.save(p)
+	}
+	finish := func() step {
+		if p.Done == nil {
+			p.Done = map[string]bool{}
+		}
+		p.Done[name] = true
+		a.save(p)
+		return nil
+	}
+
+	if len(sent.Old) > 0 {
+		old := sent.Old[0]
+		return func(ctx context.Context) error {
+			_, err := send(ctx, model.Message{Ready: old.Text}, old.ID, key, true)
+			if err == nil {
+				remember(func(s *model.Sent) {
+					s.Old = slices.DeleteFunc(slices.Clone(s.Old), func(o model.OldMessage) bool { return o == old })
+				})
+			}
+			return err
+		}
+	}
+	if sent.ID == "" {
+		if ended && (quiet || now.Unix()-p.End > tooLate) {
+			return finish()
+		}
+		if quiet {
+			return nil
+		}
+		return func(ctx context.Context) error {
+			id, err := send(ctx, words, "", key, silent || ended)
+			if err == nil {
+				remember(func(s *model.Sent) { s.ID, s.At, s.Text, s.Plain = cmp.Or(id, "unknown"), now.Unix(), text, plain })
+				if ended {
+					a.mu.Lock()
+					finish()
+					a.mu.Unlock()
+				}
+			}
+			return err
+		}
+	}
+	if ended && now.Unix()-p.End > tooLate {
+		return finish()
+	}
+	if text != sent.Text && canChange(name, p) {
+		return func(ctx context.Context) error {
+			// A change never makes a sound. What needs one is a new message.
+			_, err := send(ctx, words, sent.ID, key, true)
+			if err == nil {
+				remember(func(s *model.Sent) { s.Text, s.Plain = text, plain })
+			}
+			return err
+		}
+	}
+	if sent.Again != "" {
+		m := model.Message{Ready: sent.AgainPlain}
+		if ended {
+			m = model.Message{Title: words.Title}
+		}
+		extra(&m)
+		if again := signature(m); again != sent.AgainText {
+			return func(ctx context.Context) error {
+				_, err := send(ctx, m, sent.Again, key, true)
+				if err == nil {
+					remember(func(s *model.Sent) { s.AgainText = again })
+				}
+				return err
+			}
+		}
+	}
+	if ended {
+		return finish()
+	}
+	if quiet || !a.remindDue(p, sent, now) {
+		return nil
+	}
+	if p.RemindAt != 0 {
+		// Many people choose "tomorrow". Then only the first one at 9 AM makes a sound.
+		silent = silent || now.Sub(a.way(name).rang) < 2*time.Minute
+		a.way(name).rang = now
+	}
+	stillPlain := still.HTML()
+	extra(&still)
+	return func(ctx context.Context) error {
+		id, err := a.remind(ctx, name, still, sent.ID, key, silent)
+		if err == nil {
+			remember(func(s *model.Sent) {
+				s.Reminded = now.Unix()
+				if name != model.Telegram {
+					return
+				}
+				if s.Again != "" {
+					s.Old = append(s.Old, model.OldMessage{ID: s.Again, Text: s.AgainPlain})
+				}
+				s.Again, s.AgainPlain, s.AgainText = id, stillPlain, signature(still)
+			})
+		}
+		return err
+	}
+}
+
+// asItIs has the number of right now. The message itself keeps the worst one, but a reminder
+// must not say "still 97% full" when that is over. The caller holds the lock.
+func (a *App) asItIs(p *model.Problem) *model.Problem {
+	st := a.states[p.Thing]
+	if st == nil {
+		return p
+	}
+	now := *p
+	what := map[string]string{model.IsDisk: "disk", model.IsMemory: "memory", model.IsHeat: "heat"}[p.Kind]
+	if v := st.number(what); v != nil && len(p.Drives) == 0 {
+		now.Value = *v
+	}
+	worst := -1.0
+	for _, d := range st.Drives {
+		if v := d.Number(what); v != nil && slices.Contains(p.Drives, d.ID) {
+			worst = max(worst, *v)
+		}
+	}
+	if worst >= 0 {
+		now.Value = worst
+	}
+	return &now
+}
+
+// canChange is false where a new text would be a new message, or one more notification.
+func canChange(name string, p *model.Problem) bool {
+	switch {
+	case p.End != 0:
+		return true
+	case name == model.Email:
+		return false
+	case name == model.Ntfy:
+		return p.Kind != model.IsCert && p.Kind != model.IsDomain // every day another number
+	}
+	return true
+}
+
+// signature is the whole message with its buttons, to see if something changed.
+func signature(m model.Message) string {
+	out := m.HTML()
+	for _, k := range m.Keys {
+		out += "\n[" + k.Do + " " + k.Text + "]"
+	}
+	return out
 }
 
 // noteWay remembers how it went. The caller holds the lock.
 func (a *App) noteWay(name string, err error, now time.Time) {
 	w := a.way(name)
 	if err == nil {
-		*w = WayState{Last: now.Unix()}
+		*w = WayState{Last: now.Unix(), rang: w.rang}
 		return
 	}
 	if w.Error != err.Error() {
@@ -253,11 +399,15 @@ func senderFor(name, token string, chat int64, hook string, ntfy model.NtfyLink,
 	case model.Telegram:
 		return func(ctx context.Context, m model.Message, old, key string, silent bool) (string, error) {
 			if old == "" {
-				id, err := check.SendMessage(ctx, token, chat, m.HTML(), silent, 0)
+				id, err := check.SendMessage(ctx, token, chat, m.HTML(), silent, 0, keyboard(m.Keys))
 				return strconv.FormatInt(id, 10), err
 			}
 			id, _ := strconv.ParseInt(old, 10, 64)
-			err := check.Telegram(ctx, token, "editMessageText", map[string]any{"chat_id": chat, "message_id": id, "text": m.HTML(), "parse_mode": "HTML"}, nil)
+			change := map[string]any{"chat_id": chat, "message_id": id, "text": m.HTML(), "parse_mode": "HTML", "link_preview_options": map[string]bool{"is_disabled": true}}
+			if len(m.Keys) > 0 { // without this, Telegram takes the buttons away
+				change["reply_markup"] = keyboard(m.Keys)
+			}
+			err := check.Telegram(ctx, token, "editMessageText", change, nil)
 			var refused *check.Refused
 			if errors.As(err, &refused) && refused.Code == 400 {
 				err = nil // the message is gone, or already says this
@@ -279,30 +429,36 @@ func senderFor(name, token string, chat int64, hook string, ntfy model.NtfyLink,
 }
 
 // remind is a new message that points at the first one, where that is possible.
-func (a *App) remind(ctx context.Context, name string, m model.Message, old, key string, silent bool) error {
+func (a *App) remind(ctx context.Context, name string, m model.Message, old, key string, silent bool) (string, error) {
 	a.mu.Lock()
 	send, token, chat := a.sender(name), a.secrets.Telegram, a.settings.Telegram.Chat
 	a.mu.Unlock()
-	var err error
 	switch name {
 	case model.Telegram:
 		id, _ := strconv.ParseInt(old, 10, 64)
-		_, err = check.SendMessage(ctx, token, chat, m.HTML(), silent, id)
+		id, err := check.SendMessage(ctx, token, chat, m.HTML(), silent, id, keyboard(m.Keys))
+		return strconv.FormatInt(id, 10), err
 	case model.Email:
-		_, err = send(ctx, m, old, "", silent)
-	default:
-		_, err = send(ctx, m, "", key+"-r", silent)
+		return send(ctx, m, old, "", silent)
 	}
-	return err
+	return send(ctx, m, "", key+"-r", silent)
 }
 
+// remindDue tells if it is time for a reminder: when somebody asked for it, or the way
+// Settings says for what is down. What somebody asked for wins.
 func (a *App) remindDue(p *model.Problem, sent model.Sent, now time.Time) bool {
+	if p.Known || p.RemindAt > now.Unix() {
+		return false
+	}
+	if sent.Reminded < p.RemindAt && sent.At < p.RemindAt {
+		return !a.settings.IsSilent(p.Thing, now)
+	}
 	every := int64(a.settings.Alerts.Remind) * 60
-	if every == 0 || p.Kind != model.IsDown || p.End != 0 || p.Known || sent.ID == "" {
+	if every == 0 || p.Kind != model.IsDown {
 		return false
 	}
 	if sent.Reminded == 0 {
-		return now.Unix()-sent.At >= every
+		return now.Unix()-max(sent.At, p.Asked) >= every // "Undo" is not a reason to write now
 	}
 	return a.settings.Alerts.Remind > 60 && now.Unix()-sent.Reminded >= every
 }

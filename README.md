@@ -83,7 +83,7 @@ Everything is on the page, with the commands to copy:
 - **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
 - **Docker containers:** Add, then "Docker containers". Only on the server where Porchlight runs.
 - **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
-- **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email.
+- **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email. In Telegram, each message has buttons like "I know" and "Remind me tomorrow".
 - **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
 
 ## Your data

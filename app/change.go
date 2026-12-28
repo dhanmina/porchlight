@@ -265,24 +265,6 @@ func (a *App) pause(w http.ResponseWriter, r *http.Request) (any, error) {
 	return done, err
 }
 
-func (a *App) know(w http.ResponseWriter, r *http.Request) (any, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for _, p := range a.problems {
-		if p.End == 0 && r.PathValue("id") == jsonNumber(p.ID) {
-			p.Known = !p.Known
-			a.save(p)
-			return done, nil
-		}
-	}
-	return nil, errGone
-}
-
-func jsonNumber(n int64) string {
-	b, _ := json.Marshal(n)
-	return string(b)
-}
-
 // changeSettings takes only the parts that changed. Links and things have their own doors.
 func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error) {
 	body, err := io.ReadAll(r.Body)
@@ -308,8 +290,12 @@ func (a *App) changeSettings(w http.ResponseWriter, r *http.Request) (any, error
 		for i := range s.Graphs {
 			s.Graphs[i].ID = cmp.Or(s.Graphs[i].ID, model.NewID(4))
 		}
+		if s.Alerts.Buttons != keep.Alerts.Buttons {
+			a.ears.shared = time.Time{} // turning it off and on looks again for the other program
+		}
 		return nil
 	})
+	nudge(a.tell) // the look of the clock, or the buttons, may have changed
 	return done, err
 }
 
@@ -383,14 +369,21 @@ func (a *App) clearHistory(w http.ResponseWriter, r *http.Request) (any, error) 
 func (a *App) forgetDrive(w http.ResponseWriter, r *http.Request) (any, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	id, drive := r.PathValue("id"), r.PathValue("drive")
-	if err := a.store.ForgetDrive(id, drive); err != nil {
-		return nil, err
+	return done, a.tookOut(r.PathValue("id"), []string{r.PathValue("drive")}, time.Now())
+}
+
+// tookOut takes drives off the list. When the server sees one again, it is back by itself.
+// The caller holds the lock.
+func (a *App) tookOut(id string, drives []string, now time.Time) error {
+	for _, drive := range drives {
+		if err := a.store.ForgetDrive(id, drive); err != nil {
+			return err
+		}
 	}
 	st := a.state(id)
-	st.Drives = slices.DeleteFunc(slices.Clone(st.Drives), func(d model.Drive) bool { return d.ID == drive && d.Gone })
-	a.judgeNumbers(time.Now())
+	st.Drives = slices.DeleteFunc(slices.Clone(st.Drives), func(d model.Drive) bool { return d.Gone && slices.Contains(drives, d.ID) })
+	a.judgeNumbers(now)
 	nudge(a.tell)
 	nudge(a.hurry)
-	return done, nil
+	return nil
 }

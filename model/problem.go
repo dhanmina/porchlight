@@ -38,10 +38,15 @@ type Problem struct {
 	Limit   float64  `json:"limit,omitempty"`
 	Side    string   `json:"side,omitempty"` // of a graph. Of a container: how it is down
 	Known   bool     `json:"known"`
+	By      string   `json:"by,omitempty"`  // who knows it, when a group gets the messages
+	Tag     string   `json:"tag,omitempty"` // its buttons have this word in them
 	Removed bool     `json:"removed,omitempty"`
 	Paused  bool     `json:"paused,omitempty"`  // the owner is working on it
 	Allowed bool     `json:"allowed,omitempty"` // the owner said it may be off
 	Told    bool     `json:"told"`              // the last word was said
+
+	RemindAt int64 `json:"remindAt,omitempty"` // somebody asked for one more message then
+	Asked    int64 `json:"asked,omitempty"`    // when somebody pressed a button
 
 	Messages map[string]Sent `json:"messages,omitempty"` // what each way said last
 	Done     map[string]bool `json:"done,omitempty"`     // who knows that it is over
@@ -70,6 +75,19 @@ type Sent struct {
 	Text     string `json:"text"`
 	At       int64  `json:"at"`
 	Reminded int64  `json:"reminded,omitempty"`
+
+	// Only for Telegram. The buttons are always under the newest message.
+	Plain      string       `json:"plain,omitempty"` // the text without what a button added
+	Again      string       `json:"again,omitempty"` // the last reminder
+	AgainPlain string       `json:"againPlain,omitempty"`
+	AgainText  string       `json:"againText,omitempty"`
+	Old        []OldMessage `json:"old,omitempty"` // these still have buttons
+}
+
+// OldMessage gets its first words back, because a newer one has the buttons now.
+type OldMessage struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 func (p *Problem) SetSent(way string, s Sent) {

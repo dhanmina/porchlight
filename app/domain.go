@@ -93,7 +93,11 @@ func (a *App) judgeDomains(now time.Time) {
 		case p != nil && p.Value != days:
 			p.Value = days
 			if float64(step) < p.Limit {
-				p.Limit, p.Messages, p.Known = float64(step), nil, false // closer now, so say it again
+				p.Limit = float64(step)
+				// Closer now, so say it again. Who knows it hears it once more, on the last day.
+				if step == 1 || !p.Handled(now) {
+					p.Again()
+				}
 			}
 			a.save(p)
 		}

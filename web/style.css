@@ -1317,6 +1317,15 @@ textarea.field {
     0 0 0 1px var(--line),
     0 8px 28px rgb(0 0 0 / 0.18);
 }
+.problem .popup {
+  right: auto;
+  left: 0;
+}
+.popup.other-side,
+.problem .popup.other-side {
+  right: 0;
+  left: auto;
+}
 .popup button {
   min-height: 44px;
   padding: 0 12px;
@@ -1875,7 +1884,7 @@ a.event {
   .ways .pick {
     padding: 10px 16px;
   }
-  .popup {
+  .popup:not(.other-side) {
     left: 0;
     right: auto;
   }

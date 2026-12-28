@@ -244,7 +244,7 @@ func TestDomains(t *testing.T) {
 	if len(at(15, "example.com ends in 15 days").Messages) != 1 {
 		t.Fatal("the same message only changes")
 	}
-	if len(at(24, "example.com ends in 6 days").Messages) != 0 {
+	if p := at(24, "example.com ends in 6 days"); p.Messages["telegram"].ID != "" || p.Handled(h.now) {
 		t.Fatal("a week before, it is a new message")
 	}
 	at(30, "example.com ends today")

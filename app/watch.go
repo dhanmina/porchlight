@@ -43,6 +43,7 @@ type App struct {
 	hears    bool      // the helper is new enough to tell about containers
 	here     check.Here
 
+	ears      ears
 	hurry     chan struct{} // check again now
 	tell      chan struct{} // messages may be waiting
 	closing   chan struct{} // Porchlight stops

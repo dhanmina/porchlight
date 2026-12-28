@@ -97,12 +97,14 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	if code == "" {
 		return nil, bad("The code is too old. Open this page again to get a new one.")
 	}
+	goOn := a.stopListening()
 	bot, who, chat, err := check.FindChat(r.Context(), in.Token, code)
+	goOn()
 	if err != nil {
 		return nil, bad(err.Error())
 	}
 	if in.Test {
-		if _, err := check.SendMessage(r.Context(), in.Token, chat, firstTest.HTML(), false, 0); err != nil {
+		if _, err := check.SendMessage(r.Context(), in.Token, chat, firstTest.HTML(), false, 0, nil); err != nil {
 			return nil, bad(err.Error())
 		}
 		return map[string]string{"bot": bot, "who": who}, nil
@@ -116,6 +118,7 @@ func (a *App) connectTelegram(w http.ResponseWriter, r *http.Request) (any, erro
 	a.secrets.Telegram = in.Token
 	a.pairing = pairing{}
 	delete(a.ways, model.Telegram)
+	a.ears.shared, a.ears.bot = time.Time{}, ""
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
 		return nil, err
 	}

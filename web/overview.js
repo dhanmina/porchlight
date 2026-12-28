@@ -7,6 +7,7 @@ import {
   heat,
   icon,
   mark,
+  menuButton,
   moment,
   moodOf,
   ms,
@@ -268,27 +269,42 @@ function problemLines(app, p) {
   if (!since?.startsWith('Since ')) return p.lines.map((line) => h('p', {}, line));
   const why = p.why && rest[0] === p.why ? ' ' + rest.shift() : '';
   const age = h('span', { 'data-start': p.start }, span(nowOf(app.state) - p.start));
-  return [h('p', {}, 'For ', age, ', since ' + since.slice(6) + why), rest.map((line) => h('p', {}, line))];
+  const other = day(p.start) !== day(app.state.now);
+  return [
+    h('p', {}, 'For ', age, ', since ' + (other ? moment(p.start) + '.' : since.slice(6)) + why),
+    rest.map((line) => h('p', {}, line)),
+  ];
 }
+
+const REMIND = [
+  ['hour', 'In 1 hour'],
+  ['day', 'Tomorrow'],
+  ['week', 'In a week'],
+];
 
 function problemCard(app, p) {
   const thing = app.state.things.find((t) => t.id === p.thing);
-  const know = press(app, () => ask('POST', `problems/${p.id}/know`));
-  if (p.known) {
+  const choose = (what) => press(app, () => ask('POST', `problems/${p.id}/${what}`));
+  const can = (what) => p.choices.includes(what);
+  if (can('undo')) {
     return h(
       'div',
       { class: 'problem is-known' },
       h(
         'span',
         {},
-        h('b', { class: 'strong' }, 'You know about ' + p.name + '. '),
-        h('span', { class: 'soft' }, 'No more reminders.'),
+        h(
+          'b',
+          { class: 'strong' },
+          p.next ? p.title + '. ' : p.by ? `${p.by} knows about ${p.name}. ` : `You know about ${p.name}. `,
+        ),
+        h('span', { class: 'soft' }, p.next ? `Next reminder ${p.next}.` : 'No more reminders.'),
       ),
       h(
         'span',
         { class: 'buttons' },
         thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
-        h('button', { class: 'button plain', onclick: know }, 'Undo'),
+        h('button', { class: 'button plain', onclick: choose('undo') }, 'Undo'),
       ),
     );
   }
@@ -302,7 +318,20 @@ function problemCard(app, p) {
       'div',
       { class: 'buttons' },
       thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
-      h('button', { class: 'button', title: 'Stop the reminders about this', onclick: know }, 'I know'),
+      h('button', { class: 'button', title: 'Stop the reminders about this', onclick: choose('know') }, 'I know'),
+      can('out') &&
+        h(
+          'button',
+          { class: 'button', title: 'Take it off the list', onclick: choose('out') },
+          p.drives.length > 1 ? 'I took them out' : 'I took it out',
+        ),
+      // Without a way to send it, a reminder would never come.
+      Object.values(app.state.ways).some((w) => w.connected) &&
+        REMIND.some(([what]) => can(what)) &&
+        menuButton(
+          'Remind me',
+          REMIND.filter(([what]) => can(what)).map(([what, words]) => [words, choose(what)]),
+        ),
       thing?.turnedOff &&
         h(
           'button',

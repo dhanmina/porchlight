@@ -77,6 +77,9 @@ func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 		}
 		// Small changes do not change the message. A new drive in it does.
 		if !slices.Equal(p.Drives, ids) || worst > p.Value {
+			if p.Handled(now) && !model.Knows(p.Drives, ids) {
+				p.Again() // somebody knows about the others, not about this one
+			}
 			p.Name, p.Drives, p.Details, p.Limit = name, ids, lines, limit
 			p.Value = worst
 			a.save(p)

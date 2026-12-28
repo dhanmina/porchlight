@@ -75,6 +75,9 @@ func (p *Problem) Title(look Look) string {
 	case IsSlow:
 		return p.Name + is + "slower than usual"
 	case IsCert:
+		if p.Value < 1 {
+			return p.Name + "'s certificate stops working today"
+		}
 		return p.Name + "'s certificate stops working in " + Count(int(p.Value), "day")
 	case IsDomain:
 		if p.Value < 1 {
@@ -90,17 +93,6 @@ func (p *Problem) Title(look Look) string {
 		return fmt.Sprintf("%s: %s is %s %s", p.Name, what, side, ValueWords(p.Why, p.Limit, look))
 	}
 	return p.Name
-}
-
-// StillTitle is for a reminder.
-func (p *Problem) StillTitle() string {
-	switch p.Side {
-	case Loops:
-		return p.Name + " still restarts again and again"
-	case Sick:
-		return p.Name + " is still not healthy"
-	}
-	return p.Name + " is still down"
 }
 
 // Lines are the details under the title.
@@ -128,10 +120,11 @@ func (p *Problem) Lines(s Settings) []string {
 	}
 	if p.End != 0 {
 		end := time.Unix(p.End, 0).In(zone)
+		from, to := fromTo(start, end, s.Look)
 		if p.Kind == IsDown {
-			out = append(out, fmt.Sprintf("It was down for %s, from %s to %s.", SpanWords(end.Sub(start)), clockWords(start, s.Look), clockWords(end, s.Look)))
+			out = append(out, fmt.Sprintf("It was down for %s, from %s to %s.", SpanWords(end.Sub(start)), from, to))
 		} else if p.Kind != IsCert {
-			out = append(out, fmt.Sprintf("It took %s, from %s to %s.", SpanWords(end.Sub(start)), clockWords(start, s.Look), clockWords(end, s.Look)))
+			out = append(out, fmt.Sprintf("It took %s, from %s to %s.", SpanWords(end.Sub(start)), from, to))
 		}
 	} else if p.Kind != IsCert {
 		out = append(out, "Since "+clockWords(start, s.Look)+".")
@@ -169,6 +162,9 @@ type Message struct {
 	Title string
 	Lines []string
 	Note  string // the owner's own note
+	Ready string // a finished text for Telegram, in place of the others
+	State string // after somebody pressed a button, only in Telegram
+	Keys  []Key  // the buttons, only in Telegram
 }
 
 // Words is one problem as a message.
@@ -182,12 +178,18 @@ func (p *Problem) Words(s Settings) Message {
 
 // HTML is the message for Telegram.
 func (m Message) HTML() string {
-	lines := []string{"<b>" + html.EscapeString(m.Title) + "</b>"}
+	lines := []string{m.Ready}
+	if m.Ready == "" {
+		lines[0] = "<b>" + html.EscapeString(m.Title) + "</b>"
+	}
 	for _, line := range m.Lines {
 		lines = append(lines, html.EscapeString(line))
 	}
 	if m.Note != "" {
 		lines = append(lines, "", "<i>Your note:</i> "+html.EscapeString(m.Note))
+	}
+	if m.State != "" {
+		lines = append(lines, "", html.EscapeString(m.State))
 	}
 	return strings.Join(lines, "\n")
 }

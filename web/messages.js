@@ -1,6 +1,6 @@
 // Settings, Messages: Telegram, Discord, ntfy and email. More than one can be on.
 import { ask, command, h, moment, sure } from './ui.js';
-import { choice, oneAtATime, openers } from './rows.js';
+import { choice, oneAtATime, openers, saver, toggle } from './rows.js';
 
 export const WAYS = {
   telegram: ['Telegram', 'From your own bot, which is free', 'Use another bot'],
@@ -250,6 +250,29 @@ const FORMS = {
   },
 };
 
+// The buttons under a message, and why there are none when another program took the bot.
+function buttonsChoice(app, state) {
+  const { word, save } = saver(async (buttons) => {
+    await ask('PATCH', 'settings', { alerts: { buttons } });
+    await app.refresh();
+  });
+  const on = app.state.settings.alerts.buttons;
+  const words =
+    on && state.shared
+      ? h(
+          'span',
+          { class: 'bad' },
+          'No buttons, because another program uses this bot too. Give Porchlight its own bot.',
+        )
+      : 'Press “I know” or “Remind me” right in Telegram.';
+  return h(
+    'div',
+    { class: 'way-more' },
+    choice({ name: 'Buttons under a message', help: words, field: toggle('Buttons under a message', on, save) }),
+    word,
+  );
+}
+
 function row(app, page, way) {
   const [name, about, other] = WAYS[way];
   const state = app.state.ways[way];
@@ -311,6 +334,7 @@ function row(app, page, way) {
       ),
       words,
       inner,
+      way === 'telegram' && buttonsChoice(app, state),
     );
   };
   const help = !state.connected

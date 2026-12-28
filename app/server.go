@@ -227,7 +227,7 @@ func (a *App) routes() http.Handler {
 	private("POST /api/here", a.watchHere)
 	private("POST /api/order", a.reorder)
 	private("POST /api/pause", a.pause)
-	private("POST /api/problems/{id}/know", a.know)
+	private("POST /api/problems/{id}/{do}", a.choose)
 	private("PATCH /api/settings", a.changeSettings)
 	private("POST /api/backup", a.askBackup(wrong))
 	private("GET /api/backup/size", a.backupSize)

@@ -36,6 +36,25 @@ func clockWords(t time.Time, look Look) string {
 	return t.Format("3:04 PM")
 }
 
+// shortClock is like "9 AM", without zeros that nobody needs.
+func shortClock(t time.Time, look Look) string {
+	if look.Clock != "24" && t.Minute() == 0 {
+		return t.Format("3 PM")
+	}
+	return clockWords(t, look)
+}
+
+// fromTo also says the day when it was not the same one.
+func fromTo(from, to time.Time, look Look) (string, string) {
+	switch days := dayNumber(to) - dayNumber(from); {
+	case days == 0:
+		return clockWords(from, look), clockWords(to, look)
+	case days < 6:
+		return from.Format("Monday ") + clockWords(from, look), to.Format("Monday ") + clockWords(to, look)
+	}
+	return DayWords(from, look), DayWords(to, look)
+}
+
 func DayWords(t time.Time, look Look) string { return t.Format("Jan 2") + ", " + clockWords(t, look) }
 
 func HeatWords(c float64, look Look) string {

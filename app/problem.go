@@ -219,6 +219,12 @@ func (a *App) judgeNumbers(now time.Time) {
 			a.openProblem(&model.Problem{Thing: t.ID, Name: t.Name, Kind: model.IsCert, Start: now.Unix(), Value: math.Floor(max(days, 0))})
 		} else if cert != nil && !soon {
 			a.endProblem(cert, now)
+		} else if left := math.Floor(max(days, 0)); cert != nil && left != cert.Value {
+			if left <= 1 && cert.Value > 1 {
+				cert.Again() // the last day
+			}
+			cert.Value = left
+			a.save(cert)
 		}
 	}
 }

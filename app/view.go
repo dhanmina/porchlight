@@ -109,8 +109,10 @@ func (a *App) viewOf(t model.Thing, now time.Time) (ThingView, error) {
 
 type ProblemView struct {
 	model.Problem
-	Title string   `json:"title"`
-	Lines []string `json:"lines"`
+	Title   string   `json:"title"`
+	Lines   []string `json:"lines"`
+	Choices []string `json:"choices"`
+	Next    string   `json:"next,omitempty"` // when the reminder comes, in words
 }
 
 func (a *App) view() (any, error) {
@@ -128,7 +130,12 @@ func (a *App) view() (any, error) {
 	problems := []ProblemView{}
 	for _, p := range a.problems {
 		if p.End == 0 {
-			problems = append(problems, ProblemView{*p, p.Title(a.settings.Look), p.Lines(a.settings)})
+			v := ProblemView{Problem: *p, Title: p.Title(a.settings.Look), Lines: p.Lines(a.settings), Choices: p.Choices(now)}
+			if p.RemindAt > now.Unix() {
+				v.Next = p.RemindWords(a.settings.Look, a.settings.Location())
+			}
+			v.Messages, v.Done, v.Tag = nil, nil, "" // the page does not need them
+			problems = append(problems, v)
 		}
 	}
 	// What is down comes first, then the oldest.
