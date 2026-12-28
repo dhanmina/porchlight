@@ -1,6 +1,22 @@
 // The graphs of everything. Each server or website has its own row, and what changed comes first.
-import { focusKey, STATUS, WHAT, big, graphHint, h, icon, isPhone, kept, keepHere, lookNow, s, say } from './ui.js';
-import { draw, follow, missing, secondsAt, sides, timeAt } from './chart.js';
+import {
+  focusKey,
+  clock,
+  day,
+  STATUS,
+  WHAT,
+  big,
+  graphHint,
+  h,
+  icon,
+  isPhone,
+  kept,
+  keepHere,
+  lookNow,
+  s,
+  say,
+} from './ui.js';
+import { draw, follow, fromWhen, missing, secondsAt, sides, timeAt } from './chart.js';
 import { changeOf } from './changes.js';
 import { paintOf } from './colors.js';
 import { comparePage, linesFor } from './compare.js';
@@ -46,6 +62,7 @@ function browsePage(app) {
   const list = h('div', { class: 'card rows graph-rows' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const own = h('div');
+  const from = h('p', { class: 'small soft from-when' });
 
   const choose = () => {
     const button = (name, on, press) =>
@@ -106,7 +123,13 @@ function browsePage(app) {
     const limit = limitOf(app.state, l.id, data.what);
     if (limit > 0 && l.now > limit)
       return { ...l, words: `Above your alert of ${say(data.what, limit)}`, tone: 'bad', rank: 0 };
-    const { words, size } = changeOf(data.what, lines[l.id], end, step);
+    const { words: change, size } = changeOf(data.what, lines[l.id], end, step);
+    // One that is newer than the others says it itself.
+    const values = lines[l.id];
+    const first = values.findIndex((v) => v !== null);
+    const since = secondsAt(first, values.length, end, step);
+    const isNew = first > values.length * 0.05;
+    const words = isNew ? `${change}, since ${values.length * step > 172800 ? day(since) : clock(since)}` : change;
     return { ...l, words, size, tone: size ? 'changed' : 'soft', rank: size ? 1 : 2 };
   }
 
@@ -127,6 +150,8 @@ function browsePage(app) {
       0,
       true,
     );
+    const count = rows.length ? data.lines[rows[0].id].length : 0;
+    from.textContent = count ? fromWhen(data, count, data.range) : '';
     const focus = focusKey();
     const left = rows.length - shown;
     list.replaceChildren(
@@ -228,7 +253,7 @@ function browsePage(app) {
     const show = (at) => {
       moment.replaceChildren(
         at === null
-          ? graphHint('the graph')
+          ? [fromWhen(data, values.length, data.range), graphHint('the graph')].filter(Boolean).join(' ')
           : timeAt(at, values.length, end, step) +
               ': ' +
               (values[at] === null
@@ -298,6 +323,7 @@ function browsePage(app) {
       h('a', { class: 'button', href: '/graphs/new' }, many ? 'Compare' : 'Make your own'),
     ),
     h('div', { class: 'graphs-bar' }, tabs, spans),
+    from,
     list,
     wrong,
     own,
@@ -321,10 +347,12 @@ function browsePage(app) {
 // One of your graphs, small. Press it to open it.
 function small(app, g) {
   const chart = s('svg', { class: 'chart gap', height: 130 });
+  const from = h('div', { class: 'small soft gap' });
   historyOf(g.what, g.range, g.things)
     .then((d) => {
       const lines = linesFor(app.state, g, d);
       if (!lines.length) return;
+      from.textContent = fromWhen(d, lines[0].values.length, g.range);
       draw(chart, {
         lines,
         what: g.what,
@@ -342,6 +370,7 @@ function small(app, g) {
     h('div', { class: 'strong' }, titleOf(g, app.state)),
     h('div', { class: 'small soft' }, g.things.map((id) => g.names?.[id] || nameOf(app.state, id, g.what)).join(', ')),
     chart,
+    from,
     g.warn && h('div', { class: 'small soft gap' }, `Sends a message ${g.side} ${say(g.what, g.limit)}`),
   );
 }

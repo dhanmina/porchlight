@@ -81,6 +81,12 @@ func (a *App) look(w http.ResponseWriter, r *http.Request) (any, error) {
 	if !res.OK && strings.Contains(res.Why, "the app is not running") {
 		out.Why = "The server is on, but nothing answers at this address. Check the number after the colon."
 	}
+	if out.One.Name == "" && out.One.Kind != model.KindWebsite {
+		a.mu.Lock()
+		on, _ := a.settings.Thing(out.Server)
+		a.mu.Unlock()
+		out.One.Name = check.NameFor(ctx, model.Thing{Kind: out.One.Kind, Address: out.One.Address}, on.Name)
+	}
 	out.One.Name = cmp.Or(out.One.Name, host)
 	return out, nil
 }
@@ -117,7 +123,12 @@ func (a *App) try(w http.ResponseWriter, r *http.Request) (any, error) {
 		out["title"] = check.PageTitle(r.Context(), t.Address)
 	}
 	a.mu.Lock()
-	out["server"] = a.servers()(check.HostOf(t))
+	server := a.servers()(check.HostOf(t))
+	on, _ := a.settings.Thing(server)
 	a.mu.Unlock()
+	out["server"] = server
+	if t.Kind != model.KindWebsite {
+		out["name"] = check.NameFor(r.Context(), t, on.Name)
+	}
 	return out, nil
 }

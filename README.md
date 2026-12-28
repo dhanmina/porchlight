@@ -1,160 +1,105 @@
 # Porchlight
 
-It watches your servers and websites, and tells you what is wrong in plain words.
+It watches your servers and websites, and tells you in plain words when something is wrong.
 
-![The overview when one server is down, with two graphs above the servers, on a computer and on a phone](docs/overview-graphs-with-numbers.png)
+![The overview when one server is down, on a computer and on a phone](docs/overview.png)
 
 I used two apps for this: one said what was down, the other said why. Porchlight is both in one, for our home.
 
-- **One problem, one message.** When a server goes down, you hear about the server, not about every app on it. The same message changes when it is back.
-- **A clue.** The message says what was unusual just before, like "memory was at 97%".
-- **Messages your way.** Telegram, Discord, ntfy or email, and more than one if you want.
-- **Your own note.** Write how to fix it once, and it comes with the message.
-- **Graphs that say what changed.** "Fell from 38% to 17% at 3:50 AM" comes first, and the others are "As usual". Compare up to 3 in one graph, choose the colors, get a message with your own number, and put your favorites on the Overview.
-- **It starts by itself.** Right after the install, it watches your server, its Docker containers and the apps on it. You only choose a password.
-- **Docker containers.** You hear about it when one stops, restarts again and again, or is not healthy. A container and its website are one message, not two.
-- **Domains that end.** It tells you 21 days before somebody has to renew the name of your website.
-- **It finds your apps.** Choose a server or type an address, and it looks for Jellyfin, Home Assistant, Plex and others.
-- **It starts with a past.** Proxmox already remembers the last month, so the graphs are full on the first day.
-- **It works when your DNS does not.** If Pi-hole is down, you still get the message.
-- **Every drive has its own row.** How full it is, how hot it is, and a message when it is gone.
-- **It looks after your backups.** If you have backup jobs in Proxmox, it tells you when one failed or when a container is in no job.
-- **It can update itself.** With one button, or at night. When a new version does not work, the old one comes back with everything in it.
-- **Quiet when you want.** Quiet hours at night, a pause while you work on something, or "okay to be off".
-
-![The graphs of every server, and one server opened on a phone](docs/graphs-soft-lines.png)
-
-It can watch Docker containers beside it, Proxmox containers and VMs, any Linux server, websites, ports, devices that answer a ping, and DNS servers like Pi-hole.
-
-> This is a personal project. You are welcome to clone it or fork it, but I don't offer support or take requests.
-
 ## Install
 
-You need Docker, on a normal computer or on a 64-bit Raspberry Pi. Run this on it:
+You need Docker, on a normal computer or a 64-bit Raspberry Pi.
+
+**1.** Run this on it:
 
 ```
 docker run --rm --pull always -v /var/run/docker.sock:/var/run/docker.sock ghcr.io/dhanmina/porchlight install
 ```
 
-Open `http://your-server:8060` and choose a password. That's all. Porchlight then looks for what runs on that server and watches it. You can take away what you don't need.
+**2.** Open `http://your-server:8060` and choose a password.
 
-If port 8060 is already used, it takes the next free one and tells you. You can also choose one yourself, like `install 9000`.
+**3.** Wait a few seconds. Porchlight finds your server, its containers and the apps on it by itself.
 
-### Update it
+Then open Settings, Messages, and choose where it should tell you: Telegram, Discord, ntfy or email.
 
-When there is a new version, the settings icon says "Update ready". Press it, then "Update now", and the page shows each step. Or let it update itself at night. When a new version does not work, the old one comes back with everything in it.
+Is port 8060 in use already? Then it takes the next free one, and tells you.
 
-No button there? Then Porchlight was installed without its helper. Run the install command once. It keeps your settings and history.
+## What it does for you
 
-### What the command does
+**It tells you**
 
-It starts two small containers. `porchlight` is the app. `porchlight-updater` is its helper: it is the only one that can talk to Docker, and it has no network. It puts a newer official version in place of the old one, and it tells the app how your containers are: their names, if they run, if they are healthy, and which ports they open. Never their settings or passwords. The app itself has no access to your Docker, and it cannot start or stop a container.
+- When a server, website, container or drive has a problem, with a clue like "memory was at 97%".
+- Once. When a server goes down, you hear about the server, and not about every app on it.
+- At the right time. Nothing makes a sound at night, and in the morning you hear what is still wrong.
+- Before it is too late: a disk that is almost full, a drive that gets worse, an old backup, a domain that ends.
 
-If you don't want the second one, install it like this. Then you update it by hand, and it cannot watch containers:
+[When do I get a message?](docs/messages.md)
 
-```
-docker run -d --name porchlight --restart unless-stopped -p 8060:8060 -v porchlight:/data ghcr.io/dhanmina/porchlight
-```
+**It shows you**
 
-### With Docker Compose
+- Everything on one page, on your computer and your phone.
+- Graphs that say what changed, like "Fell from 38% to 17% at 3:50 AM".
+- What you changed yourself, with "Undo".
+- A page for your family, if you want: only names and whether they work.
 
-```
-mkdir porchlight && cd porchlight
-curl -O https://raw.githubusercontent.com/dhanmina/porchlight/main/compose.yml
-docker compose up -d
-```
+![The graphs of every server, and the temperatures of one server on a phone](docs/graphs.png)
 
-The button for updates is in it too.
+**It takes care of itself**
 
-### On the internet
+- It updates with one button, or at night. When a new version does not work, the old one comes back.
+- It can send you a backup every week.
+- It uses very little, about 15 MB of memory in our home.
 
-Porchlight is made for a home network or a VPN. On a server that everybody can reach, use Docker Compose, and choose the password before the last command, so nobody else can be first:
+## What it can watch
 
-```
-docker compose run --rm porchlight password
-```
+Press **Add** and choose. The page shows you each step.
 
-Then do these three things:
+|                       |                                                                     |
+| --------------------- | ------------------------------------------------------------------- |
+| **An app or website** | Type an address. It finds Jellyfin, Home Assistant, Plex and others |
+| **A Linux server**    | CPU, memory, disk, temperature and drives, with one command         |
+| **Proxmox**           | All containers and VMs at once, with the last month of graphs       |
+| **Docker containers** | On the server where Porchlight runs                                 |
+| **A device**          | A router, camera, printer, Windows computer or NAS                  |
+| **A DNS server**      | Like Pi-hole or AdGuard Home                                        |
+| **A port**            | A database, SSH or a game server                                    |
 
-- Put it behind something that adds https. With http, someone on the same network can read your password while you sign in.
-- Turn on the code at sign-in, in Settings, Password and backup. After your password, Porchlight then also asks for a code from your phone.
-- Let your proxy write the address of the visitor into `X-Forwarded-For`, like Caddy, nginx and most tunnels do. Then a stranger who guesses passwords cannot lock you out.
+What if Porchlight itself stops? Another device that is always on can watch it. Settings, "Checks and history" shows how.
 
-### Show others if things work
+## Update
 
-In Settings, "A page to share" makes a page for family, friends or users. They see names and whether they work, and nothing else. It has its own link and needs no password.
+When there is a new version, the settings icon says "Update ready". Press it, then "Update now". Your settings and history stay.
 
-You can keep Porchlight itself at home, and let only this page out. Everything it needs is under `/status/`. With Caddy:
+No button there? Run the install command once more.
 
-```
-status.example.com {
-	handle /status/* {
-		reverse_proxy 192.168.1.5:8060
-	}
-	respond 404
-}
-```
+## On the internet
 
-With nginx it is `location /status/ { proxy_pass http://192.168.1.5:8060; }`, and with a Cloudflare tunnel the path `^/status/`. Then put your own name in front of the last part of the link, like `https://status.example.com/status/...`.
+Porchlight is made for your home or a VPN. If everybody can reach your server, read [how to do that safely](docs/setup.md#on-the-internet) first.
 
-## Connect things
-
-Everything is on the page, with the commands to copy:
-
-- **Proxmox:** Add, then "Containers and VMs from Proxmox". The key can only look, not change anything.
-- **Docker containers:** Add, then "Docker containers". Only on the server where Porchlight runs.
-- **A Linux server:** Add, then "A Linux server". A small script sends its numbers every minute.
-- **The health of drives:** the same script asks each drive once a day, with `smartctl` from the package smartmontools. It only reads, and leaves a sleeping drive alone. It is made for Linux servers and Proxmox. Synology, TrueNAS, Unraid and QNAP should work too, but they are not tried yet.
-- **Messages:** Settings, then Messages. It shows the steps for Telegram, Discord, ntfy and email. In Telegram, each message has buttons like "I know" and "Remind me tomorrow".
-- **If Porchlight itself stops:** Settings, then "Checks and history". Any other Linux device that is always on can watch it: a server, a Raspberry Pi, a NAS or a router.
+You can also [let only the page for others out](docs/setup.md#show-others-if-things-work), and keep the rest at home.
 
 ## Your data
 
-**Backup:** Settings, then "Password and backup". It is one file with everything: settings, history and connections, locked with your Porchlight password. On a new server, install Porchlight, open its page and press "I have a backup". Without the password, nobody can open the file, and we cannot either. It can also send one by itself every week or month, to your Telegram, email or Discord.
+Everything stays on your server. Nobody else gets it, and there is no account.
 
-Everything is in the `data` folder, or in the volume `porchlight` without Compose: `settings.json`, `history.db`, three nightly copies, and `secrets.json` with the password hash, the Proxmox key, and what it needs to send messages, like a bot token or an email password. Only root can open them. They are not encrypted, because Porchlight needs them to work by itself after a power cut. So whoever is root on your server can read them, and so can anyone who has a copy of that folder.
+It is in the folder `data`, or in the Docker volume `porchlight`. The bot token and other keys are in there too, and they are not encrypted, because Porchlight has to start by itself after a power cut. So keep that folder private.
 
-Something does not work? Look in [help](docs/help.md).
+**A backup** is one file with everything in it, locked with your password: Settings, "Password and backup". On a new server, press "I have a backup" on the first page. Without the password nobody can open it, and we cannot either.
 
-Forgot the password?
+**Forgot your password?** Run this on the server:
 
 ```
 docker exec -it porchlight /porchlight password
 ```
 
-It works while Porchlight runs, and signs out every device.
+## More
 
-## Work on it
+- [Something does not work](docs/help.md)
+- [When you get a message](docs/messages.md)
+- [Docker Compose, the internet, and what the install command does](docs/setup.md)
+- [Work on the code](docs/develop.md)
 
-Porchlight is Go and plain JavaScript, with SQLite as its only package. You need Go 1.25 or newer and a C compiler.
-
-```
-go test ./...
-sh build.sh
-./porchlight
-```
-
-- `app` decides what is wrong and tells you about it. It also answers the page.
-- `check` asks: websites, ports, DNS servers, devices and Proxmox. It also sends the messages.
-- `store` remembers the numbers and the problems.
-- `model` has the things, the settings and the words.
-- `web` is the page, and `scripts` runs on your other devices.
-- `backup` puts everything into one locked file, and takes it back.
-- `logs` writes what happens, without secrets, and the same line only once.
-- `swap` is the helper: it puts a new version in the place of the old one, and back when it does not work. It also listens to Docker.
-
-`tools/try` has a whole pretend home, so you need no server to try something. You need Python, and Playwright for `pages.py`, `press.py` and `refuse.py`:
-
-```
-python3 tools/try/home.py ./porchlight              # a home with a year of history, to look at
-python3 tools/try/pages.py ./porchlight pictures    # every page, on a Mac and an iPhone
-python3 tools/try/press.py ./porchlight             # presses random buttons
-python3 tools/try/refuse.py ./porchlight            # a press that did not work must say so
-python3 tools/try/attack.py ./porchlight            # what a stranger could do
-python3 tools/try/old.py ./porchlight               # data from every old version
-```
-
-The page has no build step. `sh tools/check.sh` looks for typing mistakes in it with TypeScript.
+This is a personal project. You are welcome to clone it or fork it, but I don't offer support or take requests.
 
 ## License
 

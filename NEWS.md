@@ -3,6 +3,40 @@
 <!-- Porchlight shows these lines to people. A new thing is "- What you can do now: why it helps, and where it is."
 What was wrong goes under "### Fixed": "- How it is now: how it was." Say everything that people can notice. -->
 
+## v1.19
+- See what you changed, and take it back: A small card says it, like "Disk is above: 90%, before: 85%", with "Undo".
+- Hear when something works again: A new message without a sound. Choose how in Settings, Alerts, "When it works again".
+- One message for something that goes up and down: Its number goes up, and you do not get ten messages.
+- One message when many things go down in the same moment: With all their names.
+- Know in the morning what broke at night: One message with a sound when your quiet hours end, if something is still wrong.
+- Hear about a full disk again at 95%: Before that, a reminder comes after a day, then every week. "I know" stops it.
+- Hear when Porchlight cannot tell: After 10 minutes, also when a container is gone from Docker, or its helper stopped.
+- Hear when nobody watches Porchlight any more: When the device that did it is silent for an hour.
+- See an hour, a day, a week or a month everywhere: The same four buttons on every graph, and a small menu on your Overview.
+- See from when to when a graph goes: The line under it says that, and if there is no older history yet.
+- Add things faster: The name and "Runs on" are filled in, and you only change them if you want.
+- See how your home is right after you sign in: The porch light goes on, or it is red and says what is down.
+- See if this version runs well: Settings, Updates, "Something wrong with Porchlight?" counts errors, restarts and messages.
+
+### Fixed
+- No message gets lost: Before, "A new device signed in" did not come when the internet was away at that moment.
+- The history of a container is safe: Before, turning off its switch deleted it without asking.
+- A container that is gone stays in Porchlight until you know: Before, it disappeared after 5 minutes with its history.
+- You hear when Telegram stops working: Your other way says so. Before, only the page did.
+- A certificate that ends in two weeks makes no sound any more: It comes between 9 AM and 9 PM, like everything that can wait.
+- A temperature around your limit is one message: Before, it could be a new one every few minutes.
+- "Everything is working" is said only when it is sure: Before, also while something did not answer yet.
+- Old numbers do not look like new ones: When Porchlight does not answer, its page says from when they are.
+- The number of problems is the same everywhere: Before, "3 problems" could stand above "Problems (4)".
+- Many problems do not fill the screen: One is open, and the others are one line each.
+- What is not on your Overview is in the right list: Before, two servers could stand under "Apps".
+- An empty list says what it means: "No problems", and not "Nothing here".
+- A new DNS server is not always called "Pi-hole DNS": And two ports of one server have different names.
+- "Too many tries" says how long to wait: Before, you had to guess.
+- You know why you have to sign in again: Before, the sign-in page came without a word.
+- Paste a spare code in any box at the sign-in: Before, the box for the 6 digits cut it off, so it could not work.
+- Graphs keep the names of your drives after a restart: Before, a graph could say "a drive".
+
 ## v1.18
 - Share a page with others: They see if things work, without your password. Turn it on in Settings, A page to share.
 - Say what is going on: Write a short note on that page, and it goes away when everything works again.

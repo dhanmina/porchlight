@@ -16,14 +16,32 @@ func (p *Problem) Title(look Look) string {
 	}
 	if p.End != 0 {
 		switch {
+		case p.Removed && p.Kind == IsLost:
+			return strings.TrimSuffix(strings.TrimSuffix(lostNames(p), " is"), " are") + " removed from Porchlight"
+		case p.Removed && p.Kind == IsWatch:
+			return p.Name + " is off the list"
 		case p.Removed:
 			return p.Name + is + "not watched any more"
+		case p.Paused && p.Kind == IsMany:
+			return Count(len(p.Parts), "thing") + " are paused"
 		case p.Paused:
 			return p.Name + is + "paused"
 		case p.Allowed:
 			return p.Name + is + "okay to be off"
+		case p.Kind == IsDown && p.Flaps && p.Side == Stays:
+			return p.Name + " went up and down"
+		case p.Kind == IsDown && p.Flaps:
+			return p.Name + is + "steady again"
 		case p.Kind == IsDown:
 			return p.Name + is + "working again"
+		case p.Kind == IsMany:
+			return "All " + Count(len(p.Parts), "thing") + " are working again"
+		case p.Kind == IsLost && p.Side == LostGone:
+			return lostNames(p) + " back"
+		case p.Kind == IsLost:
+			return "Porchlight can see your " + lostWords[p.Side] + " again"
+		case p.Kind == IsWatch:
+			return p.Name + " watches Porchlight again"
 		case p.Kind == IsHealth:
 			return p.Name + map[string]string{EndGone: " is gone", EndReads: " can read everything again", EndCalm: " did not get worse for 30 days", EndOff: " is not watched for this any more", EndFine: " says that it is fine again"}[cmp.Or(p.Why, EndFine)]
 		case p.Kind == IsGone:
@@ -51,7 +69,32 @@ func (p *Problem) Title(look Look) string {
 		return Count(len(p.Members), "server") + " have no fresh backup"
 	}
 	switch p.Kind {
+	case IsMany:
+		down := 0
+		for _, one := range p.Parts {
+			if !one.Over {
+				down++
+			}
+		}
+		if down < len(p.Parts) {
+			be := "are"
+			if down == 1 {
+				be = "is"
+			}
+			return fmt.Sprintf("%d of %s %s still down", down, Count(len(p.Parts), "thing"), be)
+		}
+		return Count(down, "thing") + " are down"
+	case IsLost:
+		if p.Side == LostGone {
+			return lostNames(p) + " gone"
+		}
+		return "Porchlight cannot see your " + lostWords[p.Side]
+	case IsWatch:
+		return p.Name + " does not watch Porchlight any more"
 	case IsDown:
+		if p.Flaps {
+			return p.Name + " goes up and down"
+		}
 		switch p.Side {
 		case Stopped:
 			return p.Name + " stopped"
@@ -100,6 +143,16 @@ func (p *Problem) Title(look Look) string {
 	return p.Name
 }
 
+var lostWords = map[string]string{LostDocker: "containers", LostProxmox: "containers and VMs"}
+
+// lostNames is "radarr is" or "3 containers are".
+func lostNames(p *Problem) string {
+	if len(p.Members) == 1 {
+		return p.Members[0] + " is"
+	}
+	return Count(len(p.Members), "container") + " are"
+}
+
 // Lines are the details under the title.
 func (p *Problem) Lines(s Settings) []string {
 	var out []string
@@ -119,6 +172,42 @@ func (p *Problem) Lines(s Settings) []string {
 			return []string{"Keep a backup. A drive that did this once can do it again."}
 		}
 		return nil
+	}
+	switch {
+	case p.Kind == IsMany:
+		var down, over []string
+		for _, one := range p.Parts {
+			if one.Over {
+				over = append(over, one.Name)
+			} else {
+				down = append(down, one.Name)
+			}
+		}
+		if len(down) > 0 {
+			out = append(out, "Down: "+strings.Join(down, ", ")+".")
+			if len(over) > 0 {
+				out = append(out, "Over: "+strings.Join(over, ", ")+".")
+			}
+			return append(out, "Since "+clockWords(start, s.Look)+".")
+		}
+		return []string{strings.Join(over, ", ") + "."}
+	case p.Kind == IsLost && p.End == 0 && p.Side == LostGone:
+		if len(p.Members) > 1 {
+			return []string{strings.Join(p.Members, ", ") + ".", "Docker does not have them any more. If you removed them, remove them in Porchlight too."}
+		}
+		return []string{"Docker does not have it any more. If you removed it, remove it in Porchlight too."}
+	case p.Kind == IsLost && p.End == 0:
+		return []string{p.Why, "Until it is back, you get no messages about them."}
+	case p.Kind == IsWatch && p.End == 0:
+		return []string{p.Why}
+	case p.Kind == IsWatch:
+		return nil
+	case p.Kind == IsDown && p.Flaps && p.End == 0:
+		return []string{"It went down " + Count(p.Times, "time") + " since " + clockWords(start, s.Look) + "."}
+	case p.Kind == IsDown && p.Flaps:
+		end := time.Unix(cmp.Or(p.Steady, p.End), 0).In(zone)
+		from, to := fromTo(start, end, s.Look)
+		return []string{fmt.Sprintf("It went down %s, from %s to %s.", Count(p.Times, "time"), from, to)}
 	}
 	if p.Kind == IsDomain {
 		if p.End != 0 {
@@ -229,15 +318,17 @@ func (m Message) Plain() string {
 func (p *Problem) PastTitle(look Look) string {
 	open := *p
 	open.End = 0
-	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " have no ", " had no ", " restarts ", " restarted ").Replace(open.Title(look))
+	text := strings.NewReplacer(" is ", " was ", " are ", " were ", " has no ", " had no ", " goes up", " went up", " cannot see ", " could not see ", " have no ", " had no ", " restarts ", " restarted ").Replace(open.Title(look))
 	switch p.Kind {
 	case IsHealth:
 		return p.Name + map[string]string{Worn: " was almost worn out", Used: " used all of its planned life", Bad: " got broken places", Failing: " said that it is failing"}[p.Side]
+	case IsWatch:
+		return p.Name + " did not watch Porchlight"
 	case IsBlind:
 		text = "Porchlight could not reach your network"
 	case IsDomain:
 		return p.Name + " was almost over"
-	case IsCert, IsBackup, IsDisk, IsHeat, IsMemory:
+	case IsLost, IsCert, IsBackup, IsDisk, IsHeat, IsMemory:
 		return text
 	}
 	return text + " for " + SpanWords(time.Duration(p.End-p.Start)*time.Second)

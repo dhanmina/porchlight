@@ -106,6 +106,9 @@ export const moodWords = (mood) => MOODS[mood];
 export class Refused extends Error {
   status = 0;
 }
+// A change that is sent while the page closes must still arrive.
+export const page = { closes: false };
+
 export async function ask(method, path, body) {
   let res;
   try {
@@ -113,6 +116,7 @@ export async function ask(method, path, body) {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      keepalive: page.closes,
     });
   } catch {
     throw new Refused('Porchlight does not answer. Is it still running?');
@@ -363,31 +367,6 @@ const FOREVER = 2 ** 40;
 export const isForever = (t) => t >= FOREVER;
 export const pausedWords = (t) =>
   isForever(t) ? 'until you turn it on' : 'until ' + (t - Date.now() / 1000 > 72000 ? moment(t) : clock(t));
-
-// "Pause" with its little list. thing is an ID, or '' for everything.
-export function pauseButton(thing, until, changed) {
-  const now = Date.now() / 1000;
-  const set = async (t) => {
-    await ask('POST', 'pause', { thing, until: Math.round(t) });
-    changed();
-  };
-  if (until > now) {
-    return h('button', { class: 'button with-icon', onclick: () => set(0) }, icon('play', 20), 'Turn it on');
-  }
-  const morning = new Date();
-  if (morning.getHours() >= 8) morning.setDate(morning.getDate() + 1);
-  morning.setHours(8, 0, 0, 0);
-  return menuButton(
-    [icon('pause', 20), 'Pause'],
-    [
-      ['1 hour', () => set(now + 3600)],
-      ['4 hours', () => set(now + 4 * 3600)],
-      ['Until ' + hourName(8), () => set(morning.getTime() / 1000)],
-      ['Until I turn it on', () => set(-1)],
-    ],
-    'with-icon',
-  );
-}
 
 // A button that opens a small list. Each line has its words and what it does.
 export function menuButton(words, lines, look = '') {

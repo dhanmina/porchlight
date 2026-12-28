@@ -2,7 +2,6 @@ package app
 
 import (
 	"cmp"
-	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
@@ -88,7 +87,7 @@ func (a *App) letIn(w http.ResponseWriter, r *http.Request, known bool) error {
 			deviceName(r.UserAgent()) + " signed in to Porchlight.",
 			"If it was not you, sign it out in Settings, Password and backup, and change your password.",
 		}}
-		a.side.Go(func() { a.tellWith(context.Background(), m, nil, "porchlight-device", false) })
+		a.post(model.Letter{Title: m.Title, Lines: m.Lines, Loud: true}, time.Now())
 	}
 	return err
 }
@@ -195,10 +194,23 @@ func (a *App) hello(w http.ResponseWriter, r *http.Request) (any, error) {
 	return map[string]any{"new": isNew, "closed": closed, "signedIn": a.signedIn(r), "theme": theme}, nil
 }
 
+// tooMany says how long to wait. A stranger learns nothing else from it.
+func (a *App) tooMany(r *http.Request, now time.Time) error {
+	who, via := visitor(r), network(r.RemoteAddr)
+	if known := a.knownDevice(r); known != "" {
+		who = "known " + known
+	}
+	left := a.tries.wait(who, now)
+	if who != via {
+		left = max(left, a.crowd.wait(via, now))
+	}
+	return problemFor{429, "Too many tries. Wait " + model.Count(max(1, min(left, 60)), "second") + "."}
+}
+
 // checkPassword is the only way to ask for the password, so it always counts the tries.
 func (a *App) checkPassword(r *http.Request, password string) error {
 	if !a.mayTry(r, time.Now()) {
-		return errTries
+		return a.tooMany(r, time.Now())
 	}
 	a.mu.Lock()
 	hash := a.secrets.Password

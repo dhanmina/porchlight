@@ -2,6 +2,7 @@
 import { ask, chevron, h, statusOf, sure } from './ui.js';
 import { backLink } from './nav.js';
 import { choice, toggle } from './rows.js';
+import { notSaved, tell } from './toast.js';
 
 export const containersOf = (s) => s.things.filter((t) => t.kind === 'container');
 // They came back from a backup, but Docker does not have them on this server yet.
@@ -37,18 +38,26 @@ export function containersPage(app, first) {
   let apps = null; // what the first look found, so a switch can bring one back
   const on = () => app.state.settings.docker.watch;
 
-  const run = async (work) => {
+  const run = async (work, title) => {
     wrong.textContent = '';
     try {
       await work();
       await app.refresh();
       await load();
+      if (title) tell({ title });
     } catch (e) {
-      wrong.textContent = e.message;
+      notSaved(e.message);
     }
     draw(true);
   };
-  const send = (change) => run(() => ask('POST', 'containers', change));
+  const send = (change, title) => run(() => ask('POST', 'containers', change), title);
+  // Its history is gone after this, and nothing can bring it back.
+  const stop = (name) =>
+    sure(
+      `Stop watching ${name}?`,
+      'Its history goes too, and that cannot be undone. Nothing changes in Docker.',
+      'Stop watching',
+    );
   const watched = () => data.list.filter((c) => c.thing).map((c) => c.name);
 
   // The first time you choose, then press one button.
@@ -114,9 +123,12 @@ export function containersPage(app, first) {
             t ? h('a', { class: 'strong', href: '/thing/' + t.id }, t.name) : h('span', { class: 'strong' }, c.name),
             h('small', { class: tone.replace('fine', '') }, word),
           ),
-          toggle('Watch ' + c.name, !!c.thing, (v) =>
-            send({ names: v ? [...watched(), c.name] : watched().filter((n) => n !== c.name) }),
-          ),
+          toggle('Watch ' + c.name, !!c.thing, async (v) => {
+            const name = t?.name ?? c.name;
+            if (!v && !(await stop(name))) return false;
+            const names = v ? [...watched(), c.name] : watched().filter((n) => n !== c.name);
+            return send({ names }, `${name} is ${v ? 'watched now' : 'not watched any more'}`);
+          }),
         );
       }),
     ),
@@ -126,7 +138,9 @@ export function containersPage(app, first) {
       choice({
         name: 'New ones too',
         help: 'When you install another app, it is watched by itself',
-        field: toggle('New ones too', app.state.settings.docker.new, (v) => send({ names: watched(), new: v })),
+        field: toggle('New ones too', app.state.settings.docker.new, (v) =>
+          send({ names: watched(), new: v }, `New ones too: ${v ? 'on' : 'off'}`),
+        ),
       }),
       h(
         'div',
@@ -138,7 +152,8 @@ export function containersPage(app, first) {
             type: 'button',
             onclick: async () => {
               const text = 'Their history goes too. Nothing changes in Docker.';
-              if (await sure('Stop watching containers?', text, 'Stop watching')) send({ off: true });
+              if (await sure('Stop watching containers?', text, 'Stop watching'))
+                send({ off: true }, 'Containers are not watched any more');
             },
           },
           'Stop watching containers',
@@ -155,9 +170,12 @@ export function containersPage(app, first) {
     const forget = async (things) => {
       const title = things.length === 1 ? `Forget ${things[0].name}?` : `Forget these ${things.length}?`;
       if (!(await sure(title, `${things.length === 1 ? 'Its' : 'Their'} history goes too.`, 'Forget'))) return;
-      await run(async () => {
-        for (const t of things) await ask('DELETE', 'things/' + t.id);
-      });
+      await run(
+        async () => {
+          for (const t of things) await ask('DELETE', 'things/' + t.id);
+        },
+        `${things.map((t) => t.name).join(', ')}: forgotten`,
+      );
     };
     return [
       h('h2', { class: 'section' }, 'Not here yet'),
@@ -205,14 +223,18 @@ export function containersPage(app, first) {
           return choice({
             name: t.name,
             help: t.address,
-            field: toggle('Watch ' + t.name, !!now, (v) =>
-              run(async () => {
-                const { name, kind, address, expect, runsOn } = t;
-                const place = app.state.things.some((x) => x.id === runsOn) ? runsOn : '';
-                if (v) await ask('POST', 'things', [{ name, kind, address, expect, runsOn: place }]);
-                else if (now) await ask('DELETE', 'things/' + now.id);
-              }),
-            ),
+            field: toggle('Watch ' + t.name, !!now, async (v) => {
+              if (!v && !(await stop(t.name))) return false;
+              return run(
+                async () => {
+                  const { name, kind, address, expect, runsOn } = t;
+                  const place = app.state.things.some((x) => x.id === runsOn) ? runsOn : '';
+                  if (v) await ask('POST', 'things', [{ name, kind, address, expect, runsOn: place }]);
+                  else if (now) await ask('DELETE', 'things/' + now.id);
+                },
+                `${t.name} is ${v ? 'watched now' : 'not watched any more'}`,
+              );
+            }),
           });
         }),
       ),
@@ -230,7 +252,15 @@ export function containersPage(app, first) {
         h('b', { class: 'strong' }, 'Watch the server too? '),
         h('span', { class: 'soft' }, `The CPU, memory and disk of ${data.host}.`),
       ),
-      h('button', { class: 'button', type: 'button', onclick: () => run(() => ask('POST', 'here')) }, 'Watch it'),
+      h(
+        'button',
+        {
+          class: 'button',
+          type: 'button',
+          onclick: () => run(() => ask('POST', 'here'), `${data.host} is watched now`),
+        },
+        'Watch it',
+      ),
     );
 
   const draw = (now) => {

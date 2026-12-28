@@ -498,11 +498,16 @@ func TestEveryMessageWithEveryButton(t *testing.T) {
 				run(9 * 24 * time.Hour)
 				lines++
 				want := 0
+				slow := !slices.Contains([]string{model.IsDown, model.IsCert, model.IsDomain, model.IsHeat, model.IsMemory, model.IsCPU, model.IsSlow, model.IsGraph, model.IsBlind}, p.Kind)
 				switch {
+				case do == "day" && slow:
+					want = 2 // and a week after that
 				case do == "hour" || do == "day" || do == "week":
 					want = 1
 				case do != "know" && p.Kind == model.IsDown:
 					want = 1 // the reminder from Settings
+				case do != "know" && slow:
+					want = 2 // after a day, then after a week
 				}
 				if got := len(c.notes) - 1; got != want {
 					t.Fatalf("%s %s pressed %q: %d reminders, want %d", p.Kind, p.Side, do, got, want)
@@ -534,7 +539,7 @@ func TestEveryMessageWithEveryButton(t *testing.T) {
 					show("4. Over", first)
 				}
 				for _, one := range c.notes {
-					if len(one.Keys) != 0 || strings.Contains(one.Text, "Next reminder") || strings.Contains(one.Text, "You know") || strings.Contains(one.Text, "still") {
+					if len(one.Keys) != 0 || strings.Contains(one.Text, "Next reminder") || strings.Contains(one.Text, "You know") || want < 2 && strings.Contains(one.Text, "still") {
 						t.Fatalf("left behind after %s %q: %+v", p.Kind, do, one)
 					}
 				}

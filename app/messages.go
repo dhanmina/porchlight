@@ -19,10 +19,13 @@ import (
 
 // WayState is how sending goes with Telegram, Discord, ntfy or email.
 type WayState struct {
-	Last  int64
-	Error string
-	until time.Time // it asked us to wait
-	rang  time.Time // the last reminder that somebody asked for
+	Last   int64
+	Error  string
+	until  time.Time   // it asked us to wait
+	rang   time.Time   // the last reminder that somebody asked for
+	since  time.Time   // it does not work since then
+	loud   []time.Time // its sounds of the last hour
+	hushed time.Time   // when we said that there are too many
 }
 
 var (
@@ -133,6 +136,9 @@ func (a *App) nextSend(now time.Time) time.Duration {
 // The ways do not wait for each other, so a broken one never stops the others.
 func (a *App) sendAll(ctx context.Context, now time.Time) {
 	a.mu.Lock()
+	a.morning(now)
+	a.brokenWays(now)
+	a.stillPaused(now)
 	problems, ways := slices.Clone(a.problems), a.connected()
 	a.mu.Unlock()
 	var group sync.WaitGroup
@@ -140,12 +146,16 @@ func (a *App) sendAll(ctx context.Context, now time.Time) {
 		group.Go(func() { a.sendWay(ctx, name, problems, now) })
 	}
 	group.Wait()
+	a.sendLetters(ctx, now)
 
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	ways = a.connected()
 	for _, p := range problems {
-		if p.End != 0 && !p.Told && !slices.ContainsFunc(ways, func(w string) bool { return !p.Done[w] }) {
+		if p.End != 0 && p.Batch != 0 {
+			p.Told = true // the one about all of them says it
+			a.save(p)
+		} else if p.End != 0 && !p.Told && !slices.ContainsFunc(ways, func(w string) bool { return !p.Done[w] }) {
 			p.Told = true
 			a.save(p)
 		}
@@ -187,12 +197,19 @@ func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
 	if p.Done[name] || p.Told {
 		return nil
 	}
+	if p.Batch != 0 {
+		if p.End != 0 || p.RemindAt == 0 || p.RemindAt > now.Unix() {
+			return nil
+		}
+		p.Batch = 0 // somebody asked for a message about this one
+		a.save(p)
+	}
 	if p.Tag == "" {
 		p.Tag = model.NewID(4) // is saved together with the message
 	}
 	sent, words, ended := p.Messages[name], p.Words(a.settings), p.End != 0
 	send, key := a.sender(name), fmt.Sprintf("porchlight-%d-%d", p.ID, p.Start)
-	silent := a.settings.IsSilent(p.Thing, now)
+	silent := a.settings.IsSilent(p.Thing, now) || p.CanWait()
 	quiet := a.pausedBy(p.Thing, now) != "" || a.holds(now)
 	plain := ""
 	if name == model.Telegram {
@@ -243,15 +260,17 @@ func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
 		}
 	}
 	if sent.ID == "" {
-		if ended && (quiet || now.Unix()-p.End > tooLate) {
+		if ended && (quiet || p.CanWait() || now.Unix()-p.End > tooLate) {
 			return finish()
 		}
-		if quiet {
+		if quiet || p.CanWait() && !a.byDay(now) {
 			return nil
 		}
+		silent = silent || ended || a.hush(name, now)
 		return func(ctx context.Context) error {
-			id, err := send(ctx, words, "", key, silent || ended)
+			id, err := send(ctx, words, "", key, silent)
 			if err == nil {
+				a.sounded(name, silent, now)
 				remember(func(s *model.Sent) { s.ID, s.At, s.Text, s.Plain = cmp.Or(id, "unknown"), now.Unix(), text, plain })
 				if ended {
 					a.mu.Lock()
@@ -265,10 +284,11 @@ func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
 	if ended && now.Unix()-p.End > tooLate {
 		return finish()
 	}
+	ringsAgain := ended && a.settings.Alerts.Back == model.BackSound && !silent && p.Finished() // ntfy shows a change like a new one
 	if text != sent.Text && canChange(name, p) {
 		return func(ctx context.Context) error {
 			// A change never makes a sound. What needs one is a new message.
-			_, err := send(ctx, words, sent.ID, key, true)
+			_, err := send(ctx, words, sent.ID, key, !(ringsAgain && name == model.Ntfy))
 			if err == nil {
 				remember(func(s *model.Sent) { s.Text, s.Plain = text, plain })
 			}
@@ -292,6 +312,20 @@ func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
 		}
 	}
 	if ended {
+		// A changed message makes no notification, so the phone would still say "is down".
+		if (name == model.Telegram || name == model.Discord) && a.settings.Alerts.Back != model.BackChange && !sent.Back && !quiet && p.Finished() {
+			silent = silent || a.settings.Alerts.Back != model.BackSound || a.hush(name, now)
+			back := words
+			back.State, back.Keys = "", nil
+			return func(ctx context.Context) error {
+				_, err := a.remind(ctx, name, back, sent.ID, key, silent)
+				if err == nil {
+					a.sounded(name, silent, now)
+					remember(func(s *model.Sent) { s.Back = true })
+				}
+				return err
+			}
+		}
 		return finish()
 	}
 	if quiet || !a.remindDue(p, sent, now) {
@@ -302,11 +336,15 @@ func (a *App) nextStep(name string, p *model.Problem, now time.Time) step {
 		silent = silent || now.Sub(a.way(name).rang) < 2*time.Minute
 		a.way(name).rang = now
 	}
+	if p.RemindAt == 0 {
+		silent = silent || a.hush(name, now)
+	}
 	stillPlain := still.HTML()
 	extra(&still)
 	return func(ctx context.Context) error {
 		id, err := a.remind(ctx, name, still, sent.ID, key, silent)
 		if err == nil {
+			a.sounded(name, silent, now)
 			remember(func(s *model.Sent) {
 				s.Reminded = now.Unix()
 				if name != model.Telegram {
@@ -372,7 +410,7 @@ func signature(m model.Message) string {
 func (a *App) noteWay(name string, err error, now time.Time) {
 	w := a.way(name)
 	if err == nil {
-		*w = WayState{Last: now.Unix(), rang: w.rang}
+		*w = WayState{Last: now.Unix(), rang: w.rang, loud: w.loud, hushed: w.hushed}
 		return
 	}
 	logs.Warn("messages", "could not send with "+name, err)
@@ -425,6 +463,16 @@ func senderFor(name, token string, chat int64, hook string, ntfy model.NtfyLink,
 	}
 }
 
+// sounded remembers a message that arrived. Too many sounds in one hour help nobody.
+func (a *App) sounded(name string, silent bool, now time.Time) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.secrets.Tally.Arrived++
+	if !silent {
+		a.way(name).loud = append(a.way(name).loud, now)
+	}
+}
+
 // remind is a new message that points at the first one, where that is possible.
 func (a *App) remind(ctx context.Context, name string, m model.Message, old, key string, silent bool) (string, error) {
 	a.mu.Lock()
@@ -451,7 +499,19 @@ func (a *App) remindDue(p *model.Problem, sent model.Sent, now time.Time) bool {
 		return !a.settings.IsSilent(p.Thing, now)
 	}
 	every := int64(a.settings.Alerts.Remind) * 60
-	if every == 0 || p.Kind != model.IsDown {
+	if every == 0 || p.Flaps || a.settings.IsSilent(p.Thing, now) {
+		return false // after the quiet hours there is one message for everything
+	}
+	switch p.Kind {
+	case model.IsDown, model.IsMany, model.IsLost:
+	case model.IsDisk, model.IsSpace, model.IsGone, model.IsBackup, model.IsHealth:
+		// These take days to fix: after one day, then every week.
+		from, wait := max(sent.At, p.Asked, a.secrets.Tally.Since), int64(24*3600)
+		if sent.Reminded != 0 {
+			from, wait = max(sent.Reminded, p.Asked), 7*24*3600
+		}
+		return a.byDay(now) && now.Unix()-from >= wait
+	default:
 		return false
 	}
 	if sent.Reminded == 0 {
@@ -618,11 +678,6 @@ func (a *App) disconnectWay(w http.ResponseWriter, r *http.Request) (any, error)
 // tellAll sends one quiet message with every way, and gives where it went. A message in old
 // changes, and only when that does not work there is a new one.
 func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]string) map[string]string {
-	return a.tellWith(ctx, m, old, "porchlight-update", true)
-}
-
-// tellWith does the same, with or without a sound. Messages with the same tag replace each other.
-func (a *App) tellWith(ctx context.Context, m model.Message, old map[string]string, tag string, quiet bool) map[string]string {
 	a.mu.Lock()
 	ways := a.connected()
 	if a.settings.Trying {
@@ -640,10 +695,10 @@ func (a *App) tellWith(ctx context.Context, m model.Message, old map[string]stri
 			sent[ways[i]] = first
 			continue
 		}
-		id, err := send(ctx, m, first, tag, quiet)
+		id, err := send(ctx, m, first, "porchlight-update", true)
 		var refused *check.Refused
 		if first != "" && errors.As(err, &refused) && refused.Code != 429 { // somebody deleted it
-			id, err = send(ctx, m, "", tag, quiet)
+			id, err = send(ctx, m, "", "porchlight-update", true)
 		}
 		if err != nil {
 			logs.Warn("messages", "could not send a message with "+ways[i], err)

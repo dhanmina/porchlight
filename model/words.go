@@ -29,6 +29,9 @@ func SpanWords(d time.Duration) string {
 	return Count(minutes/1440, "day")
 }
 
+// ClockWords is the time of the day, the way the owner likes it.
+func ClockWords(t time.Time, look Look) string { return clockWords(t, look) }
+
 func clockWords(t time.Time, look Look) string {
 	if look.Clock == "24" {
 		return t.Format("15:04")

@@ -1,9 +1,9 @@
 // The graphs that people put on the Overview, up to four.
-import { ask, h, icon, s, say } from './ui.js';
-import { draw } from './chart.js';
+import { ask, big, h, icon, menuButton, s, say } from './ui.js';
+import { draw, fromWhen } from './chart.js';
 import { linesFor } from './compare.js';
-import { MOST, MOST_PINNED, historyOf, titleOf } from './lines.js';
-import { toast } from './toast.js';
+import { MOST, MOST_PINNED, RANGES, historyOf, titleOf } from './lines.js';
+import { notSaved, tell } from './toast.js';
 
 const HEIGHT = 150;
 const pinnedOf = (state) => state.settings.graphs.filter((g) => g.pin);
@@ -39,7 +39,7 @@ export function pinButton(app, what, things, range) {
     try {
       await ask('PATCH', 'settings', { graphs });
       await app.refresh();
-      toast(words, action);
+      tell({ title: words, ...action, key: 'pin' });
     } catch (e) {
       full.textContent = e.message;
     }
@@ -51,7 +51,14 @@ export function pinButton(app, what, things, range) {
     if (before.some(isMine)) {
       // A graph that you made yourself stays in Graphs.
       const after = before.filter((g) => !(isMine(g) && g.quick)).map((g) => (isMine(g) ? { ...g, pin: false } : g));
-      return save(after, 'Taken off your Overview', ['Undo', () => save(before, 'Back on your Overview')]);
+      return save(after, 'The graph is not on your Overview', {
+        undo: async () => {
+          await ask('PATCH', 'settings', { graphs: before });
+          await app.refresh();
+          show();
+          return 'The graph is on your Overview';
+        },
+      });
     }
     if (before.filter((g) => g.pin).length >= MOST_PINNED) {
       full.textContent = `Your Overview has space for ${MOST_PINNED} graphs. Take one off first.`;
@@ -59,12 +66,40 @@ export function pinButton(app, what, things, range) {
     }
     const id = crypto.getRandomValues(new Uint32Array(1))[0].toString(16);
     const mine = { id, what, range, things: ids, warn: false, side: 'above', limit: 0, pin: true, quick: true };
-    const words = things.length > MOST ? `The ${MOST} hottest are on your Overview now` : 'Now on your Overview';
-    return save([...before, mine], words, ['Show it', () => app.go('/', { main: true })]);
+    const words =
+      things.length > MOST ? `The ${MOST} hottest are on your Overview now` : 'The graph is on your Overview';
+    return save([...before, mine], words, { action: ['Show it', () => app.go('/', { main: true })] });
   };
   button.addEventListener('click', press);
   show();
   return { button, full };
+}
+
+// How far back one graph goes. It stays like that, here and on its own page.
+export async function farBack(app, g, range) {
+  const send = async (to) => {
+    const graphs = app.state.settings.graphs.map((x) => (x.id === g.id ? { ...x, range: to } : x));
+    await ask('PATCH', 'settings', { graphs });
+    await app.refresh();
+  };
+  const words = (r) => `${titleOf(g, app.state)}: last ${r}`;
+  const was = app.state.settings.graphs.find((x) => x.id === g.id)?.range;
+  if (was === range) return;
+  try {
+    await send(range);
+  } catch (e) {
+    notSaved(e.message);
+    return;
+  }
+  tell({
+    key: 'range ' + g.id,
+    title: words(range),
+    undo: async () => {
+      await send(was);
+      app.redraw();
+      return words(was);
+    },
+  });
 }
 
 export function pinsPart(app) {
@@ -77,10 +112,11 @@ export function pinsPart(app) {
     const mine = ++turn;
     asked = Date.now();
     await Promise.all(
-      cards.map(async ({ g, chart, now, big }) => {
+      cards.map(async ({ g, chart, now, number: big, from }) => {
         const d = await historyOf(g.what, g.range, g.things).catch(() => null);
         if (!d || mine !== turn) return;
         const lines = linesFor(app.state, g, d);
+        if (lines.length) from.textContent = fromWhen(d, lines[0].values.length, g.range);
         draw(chart, {
           lines,
           what: g.what,
@@ -119,16 +155,28 @@ export function pinsPart(app) {
         g,
         chart: s('svg', { class: 'chart', height: HEIGHT }),
         now: h('div', { class: 'small pin-now' }),
-        big: h('b', {}),
+        number: h('b', {}),
+        from: h('div', { class: 'small soft' }),
       }));
       el.replaceChildren(
-        ...cards.map(({ g, chart, now, big }) =>
+        ...cards.map(({ g, chart, now, number, from }) =>
           h(
-            'a',
-            { class: 'card pin', href: '/graphs/' + g.id },
-            h('div', { class: 'graph-top' }, h('span', { class: 'pin-title' }, titleOf(g, app.state)), big),
+            'div',
+            { class: 'card pin' },
+            h(
+              'div',
+              { class: 'graph-top' },
+              h('a', { class: 'pin-title', href: '/graphs/' + g.id }, titleOf(g, app.state)),
+              number,
+              menuButton(
+                [big(g.range), icon('next', 14)],
+                RANGES.map((r) => [big(r), () => farBack(app, g, r)]),
+                'pin-range',
+              ),
+            ),
             chart,
             now,
+            from,
           ),
         ),
       );

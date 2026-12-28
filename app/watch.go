@@ -39,8 +39,9 @@ type App struct {
 	names    map[string]string       // name of a host, its address
 	domains  map[string]check.Domain // host of a website, its name
 	docker   Containers
-	peek     time.Time // until then the owner looks at the list of containers
-	hears    bool      // the helper is new enough to tell about containers
+	hot      map[string]bool // servers that had a temperature
+	peek     time.Time       // until then the owner looks at the list of containers
+	hears    bool            // the helper is new enough to tell about containers
 	here     check.Here
 
 	ears        ears
@@ -67,10 +68,10 @@ type App struct {
 	tickets     map[string]*ticket                  // the password was right, now the code
 	trySecond   *model.Second                       // the owner is turning on the code at sign-in
 	tryUntil    time.Time
-	side        sync.WaitGroup // messages that go out while somebody waits for an answer
-	shared      sharedCopy     // the page for other people
-	learn       chan struct{}  // Proxmox may know something new
-	waking      time.Time      // until then, what did not work yet may still be starting
+	shared      sharedCopy    // the page for other people
+	posting     sync.Mutex    // one at a time sends the letters
+	learn       chan struct{} // Proxmox may know something new
+	waking      time.Time     // until then, what did not work yet may still be starting
 }
 
 // wakes is how long things may take to start after the whole server started.
@@ -87,9 +88,10 @@ func wakingUntil(uptime time.Duration, now time.Time) time.Time {
 // State is what we know about one thing right now.
 type State struct {
 	Known     bool
-	Worked    bool // at least once since Porchlight started
-	Unknown   bool // nobody could tell this time
-	Off       bool // turned off in Proxmox
+	Worked    bool      // at least once since Porchlight started
+	Unknown   bool      // nobody could tell this time
+	Unsure    time.Time // since when nobody can tell
+	Off       bool      // turned off in Proxmox
 	Why       string
 	How       string // how a container is down
 	FirstFail time.Time
@@ -279,6 +281,9 @@ func (a *App) round(ctx context.Context) {
 	a.addReports(results, now)
 	a.addContainers(results, now)
 	a.judge(results, now)
+	if late := 2*time.Duration(a.settings.Often)*time.Second + time.Minute; !a.checked.IsZero() && now.Sub(a.checked) > late {
+		a.secrets.Tally.Late++
+	}
 	a.checked = now
 	a.judgeSpace(now)
 	a.tidyNote(now)
@@ -342,11 +347,15 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 			continue
 		}
 		st := a.state(t.ID)
+		reason := st.Why
 		st.Unknown, st.Off, st.Why, st.How = r.Unknown, r.Off, r.Why, r.How
 		if r.Unknown {
+			if st.Unsure.IsZero() || r.Why != reason {
+				st.Unsure = now
+			}
 			continue
 		}
-		st.Known = true
+		st.Known, st.Unsure = true, time.Time{}
 		if a.pausedBy(t.ID, now) != "" {
 			st.MS, st.CertEnd, st.Numbers, st.Asleep = r.MS, r.CertEnd, r.Numbers, !r.OK
 			continue
@@ -395,6 +404,8 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 	a.judgeDomains(now)
 	a.judgeGraphs(now)
 	a.judgeBackups(now)
+	a.judgeUnsure(now)
+	a.judgeWatchers(now)
 }
 
 // applyPauses forgets every failure of what is paused. When the pause is over,

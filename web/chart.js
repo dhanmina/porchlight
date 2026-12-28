@@ -1,5 +1,5 @@
 // Draws the graphs. Every line is a list of values, where null means "no answer".
-import { s, say, clock, knowsGraphs, day, moment, hourName, toHeat, fromHeat } from './ui.js';
+import { s, say, span, clock, knowsGraphs, day, moment, hourName, toHeat, fromHeat } from './ui.js';
 
 const LEFT = 48;
 const RIGHT = 8;
@@ -43,7 +43,9 @@ function times(start, end, room) {
   const out = [];
   if (every && seconds < 172800) {
     for (let t = first.getTime() / 1000; t < end; t += every) {
-      if (t >= start) out.push([t, every < 3600 ? clock(t) : hourName(new Date(t * 1000).getHours())]);
+      const at = new Date(t * 1000);
+      const midnight = !at.getHours() && !at.getMinutes();
+      if (t >= start) out.push([t, midnight ? day(t) : every < 3600 ? clock(t) : hourName(at.getHours())]);
     }
     return out;
   }
@@ -255,8 +257,16 @@ export function missing(t, watched, downs, gaps = [], step = 0) {
 export const secondsAt = (i, count, end, step) => Math.min(end - (count - 1 - i) * step, Date.now() / 1000);
 export const timeAt = (i, count, end, step) => {
   const t = secondsAt(i, count, end, step); // the newest block is not over yet
-  return count * step > 172800 ? moment(t) : clock(t);
+  return count * step > 172800 || day(t) !== day(Date.now() / 1000) ? moment(t) : clock(t);
 };
+
+const SECONDS = { hour: 3600, day: 86400, week: 7 * 86400, month: 30 * 86400 };
+// From when to when a graph goes. With less history than somebody asked for, it says that too.
+export function fromWhen({ end, step }, count, range) {
+  const long = count * step;
+  const from = `${timeAt(0, count, end, step)} to now.`;
+  return long < SECONDS[range] * 0.95 ? `${from} That is all there is so far, ${span(long)}.` : from;
+}
 
 // Calls show with the moment under the mouse or finger, and with null when it leaves.
 export function follow(chart, show) {

@@ -255,7 +255,7 @@ class Home:
                 for t in range((now - days * 86400) // every * every, now, every):
                     rows.append((step, f"{self.ids['nas']}:{d['id']}", t, None, None, None, 100 * d['used'] / d['total'] - 6 * (now - t) / 86400 / 365, d['heat'] + 2 * math.sin(t / 13750)))
         db.executemany('INSERT OR REPLACE INTO history VALUES (?,?,?,?,?,?,?,?)', rows)
-        for name in ('media', 'Jellyfin', 'Navidrome', 'Immich'):
+        for name in (x for x in ('media', 'Jellyfin', 'Navidrome', 'Immich') if x in self.ids):
             db.execute('INSERT INTO outage (thing, start, end) VALUES (?,?,?)', (self.ids[name], broke, fixed))
         for days, seconds in ((9, 600), (17, 1200), (24, 660), (80, 7200)):
             db.execute('INSERT INTO outage (thing, start, end) VALUES (?,?,?)', (self.ids['Internet'], now - days * 86400, now - days * 86400 + seconds))

@@ -3,6 +3,8 @@ import { ask, fromHeat, h, heatUnit, icon, isPhone, scriptCommand, sure, toHeat,
 import { tabNow } from './nav.js';
 import { AFTER, choice, line, number, openers, sameWidth, saver, select, toggle, wordFor } from './rows.js';
 import { shareSwitch } from './share.js';
+import { tell } from './toast.js';
+import { hide } from './settings.js';
 
 const HAS_ADDRESS = ['website', 'port', 'ping', 'dns'];
 
@@ -14,23 +16,31 @@ function group(title, ...rows) {
   );
 }
 
-export function settingsPanel(app, id, panel, cleared, saving) {
-  // The word "Saved" stays the same one when the panel is drawn again.
-  saving ??= saver(async (change) => {
-    await ask('PATCH', 'things/' + id, change);
-    await app.refresh();
-  });
+export function settingsPanel(app, id, panel, cleared) {
+  const save = saver(
+    app,
+    async (change) => {
+      await ask('PATCH', 'things/' + id, change);
+      await app.refresh();
+    },
+    () => app.state.things.find((x) => x.id === id),
+    app.state.things.find((x) => x.id === id)?.name,
+  );
   const t = app.state.things.find((x) => x.id === id);
   if (!t) return;
   const normal = app.state.settings.alerts;
-  const { word, save } = saving;
-  const again = () => settingsPanel(app, id, panel, cleared, saving);
+  const again = () => settingsPanel(app, id, panel, cleared);
   const text = (key, placeholder) =>
     h('input', {
       class: 'field',
       placeholder,
       value: t[key] || '',
-      onchange: (e) => save({ [key]: e.target.value }, e.target),
+      'data-was': t[key] || '',
+      onchange: async (e) => {
+        const ok = await save({ [key]: e.target.value }, e.target);
+        const now = app.state.things.find((x) => x.id === id);
+        if (ok && key === 'name' && now) panel.querySelector('h2').textContent = 'Settings for ' + now.name;
+      },
     });
   // One limit. It follows the number for everything until it gets its own.
   const own = (key, name, help, unit, options) => {
@@ -112,7 +122,6 @@ export function settingsPanel(app, id, panel, cleared, saving) {
       h(
         'span',
         { class: 'buttons' },
-        word,
         h(
           'a',
           {
@@ -191,7 +200,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
         'Where it shows',
         choice({
           name: 'On the Overview',
-          field: toggle('Show it on the Overview', !t.hidden, (v, f) => save({ hidden: !v }, f)),
+          field: toggle('Show it on the Overview', !t.hidden, (v) => hide(app, t, !v)),
         }),
         shareSwitch(app, t),
         ((t.drives || []).filter((d) => !d.gone).length > 1 || t.mainDrive) &&
@@ -228,7 +237,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
                 await ask('POST', `things/${id}/clear`);
                 await app.refresh();
                 cleared();
-                saving.say('Cleared');
+                tell({ title: `The history of ${t.name} is cleared`, text: 'It starts again now' });
               },
             },
             'Clear history',
@@ -254,6 +263,7 @@ export function settingsPanel(app, id, panel, cleared, saving) {
                   await ask('DELETE', 'things/' + id);
                   await app.refresh();
                   app.finished(tabNow());
+                  tell({ title: `${t.name} is not in Porchlight any more` });
                 },
               },
               'Remove from Porchlight',

@@ -72,6 +72,8 @@ func (w *ward) count(want int, words string) {
 
 func TestADriveThatGetsWorseEveryDay(t *testing.T) {
 	w := newWard(t)
+	w.app.settings.Alerts.Remind = 0 // the reminders have their own test
+	w.app.files.SaveSettings(w.app.settings)
 	w.days(3)
 	w.count(0, "")
 	for day := int64(1); day <= 60; day++ {
@@ -116,6 +118,7 @@ func TestADriveThatGetsWorseEveryDay(t *testing.T) {
 
 func TestJumpingAndCalm(t *testing.T) {
 	w := newWard(t)
+	w.app.settings.Alerts.Remind = 0
 	w.days(1.1)
 	for range 20 {
 		w.says["a"] = model.Health{Unread: countOf(8)}
@@ -133,6 +136,7 @@ func TestJumpingAndCalm(t *testing.T) {
 
 func TestTheDriveSaysItIsFineAgain(t *testing.T) {
 	w := newWard(t)
+	w.app.settings.Alerts.Remind = 0
 	w.days(1.1)
 	w.says["a"] = model.Health{Fails: true}
 	w.days(1.5)

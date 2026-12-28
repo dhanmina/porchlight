@@ -238,6 +238,34 @@
 }
 
 /* "I know" makes the big box one calm line. */
+/* The others while one is open. */
+.problem.is-line {
+  display: flex;
+  align-items: center;
+  gap: 4px 16px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 16px 8px 20px;
+  border: 0;
+  color: inherit;
+  text-align: left;
+}
+.problem.is-line .soft {
+  flex: none;
+}
+@media (max-width: 760px) {
+  .problem.is-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .problem.is-line .icon {
+    grid-area: 1 / 2 / 3;
+  }
+}
+.problem.is-line .icon {
+  flex: none;
+  margin-left: auto;
+}
 .problem.is-known {
   display: flex;
   flex-wrap: wrap;

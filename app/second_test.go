@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -117,7 +118,7 @@ func TestGuessingCodes(t *testing.T) {
 		t.Fatal("the next day it goes on:", err)
 	}
 	h.app.mu.Unlock()
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(1, "<b>Somebody has your password</b>", "3 times, but not the right code", "change your password")
 }
 
@@ -273,26 +274,26 @@ func TestNewDeviceMessage(t *testing.T) {
 	h := newHouse(t)
 	mac := openBrowser(t, h.app)
 	mac.call("POST", "/api/start", map[string]string{"password": word}, 200)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(0) // the first one is the owner
 	mac.call("POST", "/api/logout", nil, 200)
 	mac.call("POST", "/api/login", map[string]string{"password": word}, 200)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(0)
 	other := openBrowser(t, h.app)
 	other.call("POST", "/api/login", map[string]string{"password": word}, 200)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(1, "<b>A new device signed in</b>", "Another device signed in to Porchlight.", "If it was not you")
 	other.call("POST", "/api/login", map[string]string{"password": word}, 200)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(1)
 	// With the code on, the password alone is not a sign-in yet.
 	turnOn(t, mac, h.app)
 	third := openBrowser(t, h.app)
 	ticket := ticketOf(t, third)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(1)
 	third.call("POST", "/api/login/code", map[string]string{"ticket": ticket, "code": codeNow(t, h.app)}, 200)
-	h.app.side.Wait()
+	h.app.sendLetters(context.Background(), time.Now())
 	h.want(2, "<b>A new device signed in</b>")
 }

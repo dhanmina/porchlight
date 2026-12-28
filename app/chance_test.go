@@ -59,18 +59,19 @@ func TestAlarmsByChance(t *testing.T) {
 			}
 			h.pass(20 * time.Second)
 		}
-		h.pass(30 * time.Minute)
+		h.pass(50 * time.Minute)
 		if len(h.app.problems) != 0 {
 			t.Fatalf("seed %d: still %d problems", seed, len(h.app.problems))
 		}
 		// A reminder is a second message about the same break, and it says "still".
-		got := map[string]int{}
+		got, flapped := map[string]int{}, map[string]bool{}
 		for _, m := range h.phone.messages {
 			first, _, _ := strings.Cut(m, "\n")
-			if !strings.Contains(first, "working again") {
+			if !strings.Contains(first, "working again") && !strings.Contains(first, "steady again") && !strings.Contains(first, "went up and down") {
 				t.Errorf("seed %d: never finished: %q", seed, m)
 			}
 			for name := range real {
+				flapped[name] = flapped[name] || strings.Contains(m, name) && (strings.Contains(m, "steady again") || strings.Contains(m, "went up and down")) || strings.Contains(m, name) && strings.Contains(first, "things are working")
 				if strings.Contains(first, name) && strings.Contains(m, "It was down for") {
 					got[name]++
 				}
@@ -79,7 +80,7 @@ func TestAlarmsByChance(t *testing.T) {
 		sum := 0
 		for name, n := range real {
 			sum += n
-			if got[name] != n {
+			if got[name] != n && !flapped[name] || got[name] > n {
 				t.Errorf("seed %d: %s broke %d times, and %d messages came", seed, name, n, got[name])
 			}
 		}

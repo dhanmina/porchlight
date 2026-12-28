@@ -76,7 +76,7 @@ func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 			if kind == model.IsGone {
 				clue = a.wasFailing(t.ID, ids)
 			}
-			a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: model.AllDrives, Drives: ids, Details: lines, Start: start.Unix(), Value: worst, Limit: limit, Fix: t.Fix, Clue: clue})
+			a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: model.AllDrives, Drives: ids, Details: lines, Start: start.Unix(), Value: worst, Limit: limit, Fix: t.Fix, Clue: clue, Worse: kind == model.IsDisk && worst >= veryFull})
 			continue
 		}
 		// Small changes do not change the message. A new drive in it does.
@@ -86,6 +86,7 @@ func (a *App) judgeDrives(t model.Thing, st *State, now time.Time) {
 			}
 			p.Name, p.Drives, p.Details, p.Limit = name, ids, lines, limit
 			p.Value = worst
+			a.gotWorse(p)
 			a.save(p)
 		}
 	}

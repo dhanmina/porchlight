@@ -203,6 +203,10 @@ func (a *App) decide(p *model.Problem, do, who string, now time.Time) (string, e
 		who = "Somebody" // the group cannot know who used the page
 	}
 	if do == model.DoOut {
+		if p.Kind == model.IsLost && p.Side == model.LostGone {
+			answer := p.Answer(do, look, zone)
+			return answer, a.forgetContainers(p, now)
+		}
 		if p.Kind != model.IsGone {
 			return "", errGone
 		}
@@ -214,6 +218,14 @@ func (a *App) decide(p *model.Problem, do, who string, now time.Time) (string, e
 	}
 	p.Decide(do, who, a.settings, now)
 	a.save(p)
+	if p.Kind == model.IsMany && (do == model.DoKnow || do == model.DoUndo) {
+		for _, one := range a.problems { // who knows about all of them knows about each one
+			if one.Batch == p.ID && one.End == 0 {
+				one.Decide(do, who, a.settings, now)
+				a.save(one)
+			}
+		}
+	}
 	return p.Answer(do, look, zone), nil
 }
 

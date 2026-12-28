@@ -76,13 +76,18 @@ func (a *App) judgeDown(now time.Time) {
 		a.endProblem(p, now)
 	}
 
+	var fresh []*model.Problem
 	for _, t := range a.settings.Things {
 		st := a.state(t.ID)
 		own := a.problem(t.ID, model.IsDown, "")
-		if own != nil && (st.FirstFail.IsZero() || t.OkayOff) {
+		if own != nil && (st.FirstFail.IsZero() && !own.Flaps || t.OkayOff || own.Flaps && a.pausedBy(t.ID, now) != "") {
 			own.Allowed = t.OkayOff
 			own.Paused = a.pausedBy(t.ID, now) != ""
 			a.endProblem(own, now)
+			continue
+		}
+		if own != nil && own.Flaps {
+			a.judgeFlaps(own, st, now)
 			continue
 		}
 		if own != nil && !st.Unknown && own.Side != st.How {
@@ -111,14 +116,22 @@ func (a *App) judgeDown(now time.Time) {
 				p.Members = append(p.Members, child.Name)
 			}
 		}
+		if start, times := a.downsOf(t.ID, st, now); times >= flapsAt {
+			p.Flaps, p.Times, p.Start, p.Clue = true, times, start, ""
+		}
 		a.openProblem(p)
+		if !p.Flaps {
+			fresh = append(fresh, p)
+		}
 	}
+	a.tellTogether(fresh, now)
 	for _, p := range a.problems {
-		if _, ok := a.settings.Thing(p.Thing); !ok && p.End == 0 && p.Kind != model.IsBlind && p.Kind != model.IsSpace && p.Kind != model.IsGraph && p.Kind != model.IsBackup {
+		if _, ok := a.settings.Thing(p.Thing); !ok && p.End == 0 && !p.Apart() {
 			p.Removed = true
 			a.endProblem(p, now)
 		}
 	}
+	a.judgeMany(now)
 	a.problems = slices.DeleteFunc(a.problems, func(p *model.Problem) bool { return p.End != 0 && p.Told })
 }
 
@@ -232,6 +245,31 @@ func (a *App) judgeNumbers(now time.Time) {
 	}
 }
 
+// calmFor is how long a number has to be good again. One that moves around its limit would
+// send a message every few minutes.
+const calmFor = 5 * time.Minute
+
+// calm tells if a problem with a number is over. A disk does not go up and down by itself.
+func (a *App) calm(key, kind string, gone, good bool, now time.Time) bool {
+	long := calmFor
+	if kind == model.IsDisk {
+		long = 0
+	}
+	return gone || a.lasted(key+" calm", good, long, now)
+}
+
+// veryFull is when a full disk needs another message.
+const veryFull = 95
+
+// gotWorse says it again when the owner heard "85%" and it is 95% now.
+func (a *App) gotWorse(p *model.Problem) {
+	if p.Kind == model.IsDisk && p.Value >= veryFull && !p.Worse {
+		p.Worse = true
+		p.Again()
+		a.save(p)
+	}
+}
+
 // judgeNumber opens a problem when a number is too high for too long. part is a drive, or empty.
 func (a *App) judgeNumber(t model.Thing, kind, part, name string, v *float64, limit float64, long time.Duration, now time.Time) {
 	key := t.ID + " " + kind + " " + part
@@ -240,11 +278,12 @@ func (a *App) judgeNumber(t model.Thing, kind, part, name string, v *float64, li
 	start := a.lasted(key, high, long, now)
 	switch {
 	case p == nil && start:
-		a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: part, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix})
-	case p != nil && (v == nil || *v < limit-1):
+		a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: part, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix, Worse: kind == model.IsDisk && *v >= veryFull})
+	case p != nil && a.calm(key, kind, v == nil, v != nil && *v < limit-1, now):
 		a.endProblem(p, now)
-	case p != nil && *v > p.Value:
+	case p != nil && v != nil && *v > p.Value:
 		p.Value = *v
+		a.gotWorse(p)
 	}
 }
 
@@ -313,7 +352,7 @@ func (a *App) judgeGraphs(now time.Time) {
 			key := id + " graph " + graph
 			if a.lasted(key, beyond(*v), 2*time.Minute, now) && p == nil {
 				a.openProblem(&model.Problem{Thing: id, Name: name, Kind: model.IsGraph, Graph: graph, Why: g.What, Side: g.Side, Start: a.over[key].Unix(), Value: *v, Limit: g.Limit})
-			} else if p != nil && !beyond(*v) {
+			} else if p != nil && a.calm(key, model.IsGraph, false, !beyond(*v), now) {
 				a.endProblem(p, now)
 			}
 		}

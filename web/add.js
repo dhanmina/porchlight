@@ -1,3 +1,4 @@
+import { tell } from './toast.js';
 import { h, icon, chevron, ask, ms, command, scriptCommand, fromProxmox } from './ui.js';
 import { backLink } from './nav.js';
 import { openers } from './rows.js';
@@ -100,20 +101,19 @@ const isHome = (host) =>
 const parentFor = (kind, address, server) =>
   server || (kind === 'website' && hostOf(address) && !isHome(hostOf(address)) ? 'internet' : '');
 
-// Nothing is chosen when nobody knows, so an app is never left alone by accident.
+// Nobody has to know it. When Porchlight finds it out later, the Overview asks.
 function runsOnField(app, value) {
   const hosts = app.state.things.filter((t) => t.server || t.kind === 'internet' || t.kind === 'ping');
   const field = h(
     'select',
-    { class: 'field', style: 'max-width: 100%', value: value || '?', required: true },
-    h('option', { value: '?', disabled: true }, 'Choose one'),
+    { class: 'field', style: 'max-width: 100%', value: value || '' },
+    h('option', { value: '' }, 'None of these'),
     hosts.map((t) => h('option', { value: t.id }, t.name)),
-    h('option', { value: '' }, 'Not on any of these'),
   );
   return field;
 }
 
-// Says what "Not on any of these" means, right when it is chosen.
+// Says what "None of these" means, right when it is chosen.
 function alone(field, wrong, words = 'You get a separate message for each one.') {
   const text = h('p', { class: 'small soft', style: 'margin-top: -10px' });
   const look = () => {
@@ -142,7 +142,7 @@ function nameIt(app) {
     { class: 'form', hidden: true },
     answer,
     label('Name', '', name),
-    label('Runs on', 'If that one goes down, you hear only about that one.', runsOn),
+    label('Runs on', 'If you know it. When that one goes down, you get one message in place of two.', runsOn),
     alone(runsOn, wrong, 'You get a separate message when this is down.'),
   );
   return {
@@ -154,7 +154,7 @@ function nameIt(app) {
       answer.className = ok ? 'right-text' : 'wrong-text';
       answer.textContent = ok ? 'It works. It answered in ' + ms(time) + '.' : why + ' You can still add it.';
       if (!typed) name.value = title;
-      if (!chosen) runsOn.value = parentFor(kind, address, server) || '?';
+      if (!chosen) runsOn.value = parentFor(kind, address, server);
       runsOn.dispatchEvent(new Event('look'));
       el.hidden = false;
       name.required = true;
@@ -162,13 +162,10 @@ function nameIt(app) {
       name.select();
     },
     async add(thing) {
-      if (runsOn.value === '?') {
-        runsOn.focus();
-        throw new Error('Choose what it runs on first.');
-      }
       const [id] = await ask('POST', 'things', [{ ...thing, name: name.value, runsOn: runsOn.value }]);
       await app.refresh();
       app.finished('/thing/' + id);
+      tell({ title: `${name.value} is added`, text: 'Its first check comes in a few seconds' });
     },
   };
 }
@@ -194,8 +191,7 @@ function single(app, kind) {
     await run('Checking', async () => {
       const r = await ask('POST', 'try', { kind, address: address.value });
       address.value = r.address;
-      const title = kind === 'dns' ? 'Pi-hole DNS' : hostOf(r.address) || r.address;
-      more.show({ ...r, time: r.ms, title, kind });
+      more.show({ ...r, time: r.ms, title: r.name || hostOf(r.address) || r.address, kind });
       ready = true;
     });
     if (ready) button.textContent = 'Add';
@@ -344,11 +340,6 @@ function findApps(app) {
     const bad = h('p', { class: 'wrong-text', role: 'alert' });
     const save = runner(add, bad);
     add.addEventListener('click', () => {
-      if (runsOn.value === '?') {
-        bad.textContent = 'Choose the server first.';
-        runsOn.focus();
-        return;
-      }
       save('Adding', async () => {
         await ask(
           'POST',
@@ -359,6 +350,11 @@ function findApps(app) {
         );
         await app.refresh();
         app.finished('/');
+        const names = list.chosen().map((x) => x.name);
+        tell({
+          title: names.length > 1 ? `${names.length} apps are added` : `${names[0]} is added`,
+          text: 'The first check comes in a few seconds',
+        });
       });
     });
     const question = h(

@@ -1,5 +1,5 @@
 // Starts the page, keeps it fresh, and shows the right part for each address.
-import { h, icon, mark, moodOf, moodWords, ask, setLook, Refused } from './ui.js';
+import { h, icon, mark, moodOf, moodWords, ask, setLook, Refused, page as closing } from './ui.js';
 import { loginPage } from './login.js';
 import { overviewPage } from './overview.js';
 import { thingPage } from './thing.js';
@@ -8,11 +8,12 @@ import { addPage } from './add.js';
 import { containersPage } from './containers.js';
 import { settingsPage } from './settings.js';
 import { movePage } from './move.js';
-import { toast } from './toast.js';
+import { welcome } from './welcome.js';
+import { answers, notSaved, tell } from './toast.js';
 import { go, reopen, startMoving, tabNow } from './nav.js';
 
 const root = document.getElementById('app');
-export const app = { state: null, refresh, page: () => page };
+export const app = { state: null, refresh, redraw, page: () => page };
 let page = null;
 let timer = null;
 let newest = 0;
@@ -26,14 +27,16 @@ const TABS = [
 
 const NOTICES = { ready: 'Update ready', updated: 'Updated', failed: 'Update failed' };
 
+addEventListener('pagehide', () => (closing.closes = true), true);
+addEventListener('pageshow', () => (closing.closes = false));
 addEventListener('signed-out', () => {
-  if (app.state) start();
+  if (app.state) start('', 'You were signed out here. Sign in again.');
 });
 // A press that did not work must say so, also where nobody thought of it.
 addEventListener('unhandledrejection', (e) => {
   if (!(e.reason instanceof Refused)) return;
   e.preventDefault();
-  if (e.reason.status !== 401) toast(e.reason.message, null, 6);
+  if (e.reason.status !== 401) notSaved(e.reason.message, 'That did not work');
   if (e.reason.status === 404) refresh();
 });
 document.addEventListener('visibilitychange', () => {
@@ -117,6 +120,16 @@ function show() {
   shine();
 }
 
+// Undo can change what is on the page. Whoever types goes on typing.
+function redraw() {
+  if (!app.state || document.activeElement?.matches('input:not([type=checkbox]), textarea')) return;
+  const y = scrollY;
+  const inner = document.querySelector('.sides > .card')?.scrollTop ?? 0;
+  show();
+  scrollTo(0, y);
+  document.querySelector('.sides > .card')?.scrollTo(0, inner);
+}
+
 // The p in the top bar and the icon of the tab show the status on every page.
 function shine() {
   const mood = moodOf(app);
@@ -184,9 +197,13 @@ async function refresh() {
     const { busy, last } = next.update;
     // The Updates page says it already.
     if (app.state?.update.busy && !busy && last?.ok && location.pathname !== '/settings/updates') {
-      toast('Updated to ' + last.version, ["What's new", () => go('/settings/updates')]);
+      tell({
+        title: 'Porchlight is updated to ' + last.version,
+        action: ["What's new", () => go('/settings/updates')],
+      });
     }
     app.state = next;
+    if (app.lost) answers();
     app.lost = '';
     setLook(next.settings.look);
     showTheme(next.settings.look.theme);
@@ -204,7 +221,8 @@ async function refresh() {
   timer = setTimeout(refresh, document.hidden ? 60000 : soon);
 }
 
-async function start() {
+// arrived is set right after somebody typed the password: 'back', or 'new' the first time.
+async function start(arrived = '', why = '') {
   clearTimeout(timer);
   app.state = null;
   page?.leave?.();
@@ -222,19 +240,23 @@ async function start() {
         h('p', { class: 'soft' }, 'It may be restarting. This page tries again by itself.'),
       ),
     );
-    timer = setTimeout(start, 4000);
+    timer = setTimeout(() => start(arrived), 4000);
     return;
   }
   showTheme(hello.theme);
   if (hello.signedIn) {
     await refresh();
-    if (app.state) {
-      show();
-      reopen();
+    if (!app.state) {
+      timer = setTimeout(() => start(arrived), 4000);
+      return;
     }
+    if (arrived) await welcome(app, root, arrived === 'new');
+    show();
+    reopen();
+    if (arrived) root.firstElementChild.classList.add('arrives');
     return;
   }
-  root.replaceChildren(loginPage(hello, start));
+  root.replaceChildren(loginPage(hello, () => start(hello.new ? 'new' : 'back'), why));
 }
 startMoving(app, show);
 start();

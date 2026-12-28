@@ -29,7 +29,7 @@ func Serve(dir, listen string) error {
 		return err
 	}
 	defer leave()
-	keepCrash(dir)
+	crashed := keepCrash(dir)
 	if restored, err := backup.Take(dir); err != nil {
 		return err
 	} else if restored {
@@ -44,6 +44,8 @@ func Serve(dir, listen string) error {
 	if err := app.makeUpdaterKey(); err != nil {
 		return err
 	}
+	app.countUp(time.Now(), true, crashed)
+	app.saveLetters()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	go app.watch(ctx)
@@ -87,9 +89,8 @@ func Serve(dir, listen string) error {
 	if err := app.takeNewPassword(); err != nil {
 		logs.Warn("sign-in", "could not take the new password", err)
 	}
-	if len(app.secrets.Watchers) > 0 {
-		app.files.SaveSecrets(app.secrets)
-	}
+	app.countUp(time.Now(), false, false)
+	app.files.SaveSecrets(app.secrets)
 	if err := app.store.Close(); err != nil || !restarts {
 		return err
 	}

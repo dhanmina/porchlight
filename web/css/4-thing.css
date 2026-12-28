@@ -173,3 +173,7 @@
     sans-serif;
   fill: var(--soft);
 }
+.graph-foot p > span,
+.graph-foot p > small {
+  display: block;
+}

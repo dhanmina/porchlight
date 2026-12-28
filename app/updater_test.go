@@ -173,6 +173,7 @@ func TestUpdateAtNight(t *testing.T) {
 	if h.app.secrets.Updating != nil {
 		t.Fatal("still waiting")
 	}
+	h.app.sendLetters(t.Context(), three.Add(8*time.Hour))
 	h.want(1, "The update to v1.12 did not work", "v1.10 is running again")
 }
 
@@ -235,10 +236,11 @@ func TestUpdatedMessage(t *testing.T) {
 	asVersion(t, "v1.11")
 	h := newHouse(t)
 	h.app.secrets.Updating = &model.Updating{Version: "v1.11", From: "v1.10", News: []string{"Jobs"}, Auto: true, At: h.now.Unix()}
-	h.app.endUpdate("v1.11", true, "", h.now)()
+	h.app.endUpdate("v1.11", true, "", h.now)
+	h.app.sendLetters(t.Context(), h.now)
 	h.want(1, "Porchlight updated itself to v1.11", "Jobs")
 	h.app.secrets.Updating = &model.Updating{Version: "v1.11", From: "v1.10", At: h.now.Unix()}
-	if h.app.endUpdate("v1.11", true, "", h.now) != nil {
+	if h.app.endUpdate("v1.11", true, "", h.now); len(h.app.secrets.Letters) != 0 {
 		t.Fatal("a message to someone who just pressed the button")
 	}
 }
@@ -249,7 +251,7 @@ func TestTheVersionThatRunsCounts(t *testing.T) {
 	Version = "v1.12"
 	a := newHouse(t).app
 	a.secrets.Updating = &model.Updating{Version: "v1.12", From: "v1.11"}
-	if a.endUpdate("v1.12", false, "Docker did not say anything.", time.Now()) != nil || !a.secrets.LastUpdate.OK {
+	if a.endUpdate("v1.12", false, "Docker did not say anything.", time.Now()); !a.secrets.LastUpdate.OK {
 		t.Fatal("v1.12 runs, so the update worked:", a.secrets.LastUpdate)
 	}
 }

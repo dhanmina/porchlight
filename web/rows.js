@@ -1,36 +1,97 @@
 // Rows with a name on the left and a choice on the right. Every change is saved right away.
 import { h, icon } from './ui.js';
+import { notSaved, short, tell } from './toast.js';
 
-export function saver(send) {
-  const word = h('span', { class: 'saved', role: 'status' });
-  let timer;
-  const save = async (change, field) => {
-    clearTimeout(timer);
-    word.className = 'saved';
+// What stands in a box, in words.
+function wordsOf(field) {
+  if (field.type === 'checkbox') return field.checked ? 'on' : 'off';
+  if (field.matches('select')) return field.selectedOptions[0]?.textContent ?? '';
+  const unit = field.closest('.unit')?.lastChild.textContent ?? '';
+  return field.value.trim() + (unit && unit !== '%' ? ' ' : '') + unit;
+}
+const nameOf = (field) =>
+  field.dataset.name ||
+  field.closest('.choice')?.querySelector('.strong')?.textContent ||
+  field.getAttribute('aria-label') ||
+  '';
+
+// Every box remembers what was in it before somebody touched it.
+for (const event of ['pointerdown', 'focusin', 'keydown']) {
+  addEventListener(
+    event,
+    (e) => {
+      const field = e.target;
+      if (field instanceof HTMLElement && field.matches('input, select, textarea') && field.dataset.was === undefined) {
+        field.dataset.was = wordsOf(field);
+      }
+    },
+    true,
+  );
+}
+
+const isObject = (x) => x && typeof x === 'object' && !Array.isArray(x);
+// The part of old that this change writes over, so it can go back. What was not there is empty.
+const partOf = (old, change) =>
+  Object.fromEntries(
+    Object.entries(change).map(([key, v]) => {
+      const was = old?.[key];
+      if (isObject(v)) return [key, partOf(was, v)];
+      return [key, was ?? (typeof v === 'string' ? '' : typeof v === 'boolean' ? false : null)];
+    }),
+  );
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Saves a change, and a card says what is different now, or why it did not work. from gives
+ * what is changed, as Porchlight knows it, so the card can take it back.
+ * @param {any} app
+ * @param {(change: any) => Promise<any>} send
+ * @param {() => any} from
+ * @param {string} [of] the name of the thing, when it is about one thing
+ */
+export function saver(app, send, from, of = '') {
+  /** @param {any} change @param {any} [field] @param {{title: string, text?: string, back?: string}} [words] */
+  return async (change, field, words) => {
+    const start = of ? short(of, 30) + ': ' : '';
+    const name = field ? nameOf(field) : '';
+    const now = field ? wordsOf(field) : '';
+    const was = field?.dataset.was;
+    const line = (value) =>
+      start + (start && name ? name[0].toLowerCase() + name.slice(1) : name) + ': ' + short(value || 'empty');
+    const before = partOf(from(), change);
     try {
       await send(change);
+      const after = partOf(from(), change);
       field?.classList.remove('wrong');
-      word.textContent = 'Saved';
-      timer = setTimeout(() => {
-        word.textContent = '';
-      }, 2500);
+      if (field) field.dataset.was = now;
+      if (same(before, after)) return true;
+      tell({
+        key: of + JSON.stringify(Object.keys(change)) + name,
+        title: words?.title ?? line(now),
+        text: words
+          ? words.text
+          : was !== undefined && was !== now && field.type !== 'checkbox'
+            ? 'Before: ' + short(was || 'empty')
+            : '',
+        undo: async () => {
+          await app.refresh();
+          if (!same(partOf(from(), change), after)) throw new Error('It was changed on another device since then.');
+          await send(before);
+          app.redraw();
+          return words ? words.back : was === undefined ? line(now === 'on' ? 'off' : 'on') : line(was);
+        },
+      });
       return true;
     } catch (e) {
       field?.classList.add('wrong');
-      word.className = 'saved bad';
-      word.textContent = e.message;
+      notSaved(
+        e.message,
+        (words ? 'It' : short(start + (start && name ? name[0].toLowerCase() + name.slice(1) : name)) || 'It') +
+          ' was not saved',
+      );
       return false;
     }
   };
-  const say = (text) => {
-    clearTimeout(timer);
-    word.className = 'saved';
-    word.textContent = text;
-    timer = setTimeout(() => {
-      word.textContent = '';
-    }, 4000);
-  };
-  return { word, save, say };
 }
 
 // Buttons that open something in one place. The open one becomes "Close", so there is always a
@@ -90,6 +151,7 @@ export function sameWidth(el) {
   });
 }
 
+/** @returns {any} */
 const words = (name, help) =>
   h('span', { class: 'words' }, h('span', { class: 'strong' }, name), help && h('small', {}, help));
 
@@ -113,6 +175,7 @@ export function select(label, options, value, change) {
     {
       class: 'field',
       'aria-label': label,
+      'data-was': options.find(([v]) => String(v) === String(value))?.[1] ?? String(value),
       value: String(value),
       onchange: async (e) => {
         const field = e.target;
@@ -161,6 +224,7 @@ export function number(label, value, unit, change, most = 100) {
     type: 'number',
     class: 'field',
     'aria-label': label,
+    'data-was': value + (unit === '%' ? '' : ' ') + unit,
     min: 1,
     max: most,
     step: 1,
@@ -172,6 +236,9 @@ export function number(label, value, unit, change, most = 100) {
     },
     onblur: save,
   });
+  // Somebody types a number and closes the page right away.
+  const leave = () => (field.isConnected ? save() : removeEventListener('pagehide', leave));
+  addEventListener('pagehide', leave);
   return h('span', { class: 'unit' }, field, h('span', {}, unit));
 }
 
@@ -195,6 +262,7 @@ export function oneAtATime(backTo) {
   const isOpen = () => !inside.hidden;
   let row = -1;
   const buttons = () => [...list.querySelectorAll('.choice .button')];
+  /** @param {any} [words] a title, or a whole card */
   const back = (words = '') => {
     if (!isOpen()) return;
     after = { backTo, row, words };
@@ -226,8 +294,7 @@ export function oneAtATime(backTo) {
     requestAnimationFrame(() => {
       const button = buttons()[last];
       button?.focus({ preventScroll: true });
-      if (words)
-        (button?.closest('.choice') || list.lastChild).after(h('p', { class: 'right-text', role: 'status' }, words));
+      if (words) tell(typeof words === 'string' ? { title: words } : words);
     });
   }
   after = null;

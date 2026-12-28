@@ -38,6 +38,7 @@ var (
 	last    []string
 	again   = map[string]*seen{}
 	secrets []string
+	broken  int
 )
 
 // Info is for what is normal, like a start.
@@ -113,6 +114,9 @@ func clean(line string) string {
 func write(level, part, words string) {
 	mu.Lock()
 	defer mu.Unlock()
+	if level == failure {
+		broken++
+	}
 	words = clean(words)
 	t := now()
 	if level != info {
@@ -136,6 +140,15 @@ func write(level, part, words string) {
 		last = append(last[:0], last[len(last)-keeps:]...)
 	}
 	fmt.Fprintln(out, line)
+}
+
+// Errors is how many there were since the last time that somebody asked.
+func Errors() int {
+	mu.Lock()
+	defer mu.Unlock()
+	n := broken
+	broken = 0
+	return n
 }
 
 // Last gives the newest lines.

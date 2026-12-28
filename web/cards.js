@@ -1,12 +1,14 @@
 // The graphs on the page of one server or website.
 import { WHAT, big, h, heat, knowsGraphs, lighter, lookNow, s, say, span, usedOf } from './ui.js';
-import { draw, missing, secondsAt, timeAt } from './chart.js';
+import { draw, fromWhen, missing, secondsAt, timeAt } from './chart.js';
 import { paintOf } from './colors.js';
 
 // One graph with its name, the number now, and a line that follows your finger.
 export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, data, range, height, pin }) {
   const chart = s('svg', { class: 'chart', height }); // the height is known before the lines are
-  const note = h('p', {}, calm);
+  const calmly = () =>
+    [calm && h('span', {}, calm), h('small', { class: 'soft' }, fromWhen(data, values.length, range))].filter(Boolean);
+  const note = h('p', {}, calmly());
   const view = {
     lines: [{ values, color: paintOf(lookNow().color), fill: lookNow().style }],
     what,
@@ -35,7 +37,7 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
   chart.addEventListener('pointerleave', () => {
     knowsGraphs();
     chart.classList.remove('pointing');
-    note.textContent = calm;
+    note.replaceChildren(...calmly());
     draw(chart, view);
   });
   requestAnimationFrame(() => draw(chart, view));
@@ -59,10 +61,11 @@ export function heatCard(lines, t, data, range, height, pin, rest) {
     l.color = `var(--c${i + 1})`;
     l.shown = h('b', {}, heat(l.now));
   });
-  const when = h('b', {}, 'Now');
+  const when = h('b', {});
+  const from = h('p', {}, h('small', { class: 'soft' }, fromWhen(data, count, range)));
   const why = h('small');
   const paint = () => {
-    when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
+    when.textContent = at === null ? '' : timeAt(at, count, data.end, data.step);
     for (const l of lines) {
       const v = at === null ? l.now : l.values[at];
       l.shows = v ?? undefined; // the number beside its name
@@ -128,7 +131,7 @@ export function heatCard(lines, t, data, range, height, pin, rest) {
         { class: 'small soft' },
         `These are the ${lines.length} hottest. The other ${rest === 1 ? 'one is' : rest + ' are'} in the list of drives.`,
       ),
-    h('div', { class: 'graph-foot' }, pin.button),
+    h('div', { class: 'graph-foot' }, from, pin.button),
     pin.full,
   );
 }

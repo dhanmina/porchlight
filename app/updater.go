@@ -122,7 +122,9 @@ func (a *App) updateAtNight(now time.Time) {
 func (a *App) isTheNight(now time.Time) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool { return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain })
+	wrong := slices.ContainsFunc(a.problems, func(p *model.Problem) bool {
+		return p.End == 0 && p.Kind != model.IsCert && p.Kind != model.IsDomain && p.Kind != model.IsWatch
+	})
 	return a.secrets.Updating == nil && !a.replacing && !a.sending && !a.holds(now) && !wrong && a.willUpdateItself(now) && now.In(a.settings.Location()).Hour() == a.settings.AutoHour
 }
 
@@ -141,7 +143,6 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	}
 	known := a.secrets.Helper
 	a.secrets.Helper = now.Unix()
-	var tell func()
 	word, rest, _ := strings.Cut(said, " ")
 	switch word {
 	case "step":
@@ -150,14 +151,14 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 		}
 	case "ok", "failed":
 		version, why, _ := strings.Cut(rest, " ")
-		tell = a.endUpdate(version, word == "ok", why, now)
+		a.endUpdate(version, word == "ok", why, now)
 	case "docker":
 		a.takeNews(rest, now)
 	case "", "ready":
 		a.hears = word == "ready"
 		// It asks for work, but we are the new version: a power cut came before it could say so.
 		if job := a.secrets.Updating; job != nil && job.Version == Version {
-			tell = a.endUpdate(Version, true, "", now)
+			a.endUpdate(Version, true, "", now)
 			known = 0
 		}
 	}
@@ -169,9 +170,6 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.mu.Unlock()
-	if tell != nil {
-		go tell()
-	}
 	if !asks {
 		io.WriteString(w, "thanks\n")
 		return
@@ -205,11 +203,11 @@ func (a *App) updaterTalks(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// endUpdate remembers how it went, and gives the message for it. The caller holds the lock.
-func (a *App) endUpdate(version string, good bool, why string, now time.Time) func() {
+// endUpdate remembers how it went, and tells the owner. The caller holds the lock.
+func (a *App) endUpdate(version string, good bool, why string, now time.Time) {
 	job := a.secrets.Updating
 	if job == nil || job.Version != version {
-		return nil
+		return
 	}
 	// What runs now counts, whatever the helper thinks.
 	switch {
@@ -234,9 +232,9 @@ func (a *App) endUpdate(version string, good bool, why string, now time.Time) fu
 		}
 		m = model.Message{Title: "The update to " + version + " did not work", Lines: []string{Version + " is running again, and nothing was lost.", why}}
 	} else if !job.Auto || a.secrets.UpdateNote != nil {
-		return nil // the owner pressed the button and sees it, or the first message changes
+		return // the owner pressed the button and sees it, or the first message changes
 	}
-	return func() { a.tellAll(context.Background(), m, nil) }
+	a.post(model.Letter{Title: m.Title, Lines: m.Lines, Loud: !good, ByDay: !good}, now)
 }
 
 // updateNotice is what the settings icon says: "ready", "updated", "failed" or nothing. The
@@ -277,12 +275,9 @@ func (a *App) lostUpdate(ctx context.Context, now time.Time) {
 		a.mu.Unlock()
 		return
 	}
-	tell := a.endUpdate(job.Version, Version == job.Version, "The helper on your server did not say why.", now)
+	a.endUpdate(job.Version, Version == job.Version, "The helper on your server did not say why.", now)
 	if err := a.files.SaveSecrets(a.secrets); err != nil {
 		logs.Error("update", "could not save how the update went", err)
 	}
 	a.mu.Unlock()
-	if tell != nil {
-		tell()
-	}
 }

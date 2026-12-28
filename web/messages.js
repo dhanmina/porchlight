@@ -252,10 +252,14 @@ const FORMS = {
 
 // The buttons under a message, and why there are none when another program took the bot.
 function buttonsChoice(app, state) {
-  const { word, save } = saver(async (buttons) => {
-    await ask('PATCH', 'settings', { alerts: { buttons } });
-    await app.refresh();
-  });
+  const save = saver(
+    app,
+    async (change) => {
+      await ask('PATCH', 'settings', change);
+      await app.refresh();
+    },
+    () => app.state.settings,
+  );
   const on = app.state.settings.alerts.buttons;
   const words =
     on && state.shared
@@ -268,8 +272,11 @@ function buttonsChoice(app, state) {
   return h(
     'div',
     { class: 'way-more' },
-    choice({ name: 'Buttons under a message', help: words, field: toggle('Buttons under a message', on, save) }),
-    word,
+    choice({
+      name: 'Buttons under a message',
+      help: words,
+      field: toggle('Buttons under a message', on, (v, f) => save({ alerts: { buttons: v } }, f)),
+    }),
   );
 }
 
@@ -278,7 +285,7 @@ function row(app, page, way) {
   const state = app.state.ways[way];
   const saved = async () => {
     await app.refresh();
-    page.back('Connected.');
+    page.back({ title: name + ' is connected', text: 'Your messages come there now' });
   };
   const manage = () => {
     const inner = h('div');
@@ -308,7 +315,7 @@ function row(app, page, way) {
       if (!(await sure(`Disconnect ${name}?`, text, 'Disconnect'))) return;
       await ask('DELETE', 'ways/' + way);
       await app.refresh();
-      page.back('Disconnected.');
+      page.back({ title: name + ' is disconnected' });
     };
     return h(
       'div',

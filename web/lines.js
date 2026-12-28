@@ -19,18 +19,19 @@ export const linesOf = (state, what) =>
         name: what === 'heat' ? t.name + ' CPU' : t.name,
         status: t.status,
         now: what === 'time' ? t.ms : t[what],
+        was: what === 'heat' && t.wasHot,
       },
       ...(t.drives || [])
         .filter((d) => !d.gone && d[what] != null)
         .map((d) => ({ id: t.id + ':' + d.id, name: inServer(state, t) + d.name, status: t.status, now: d[what] })),
     ])
-    .filter((l) => what !== 'heat' || l.now != null);
+    .filter((l) => what !== 'heat' || l.now != null || l.was);
 
 export function nameOf(state, id, what) {
   const [thing, drive] = id.split(':');
   const t = state.things.find((x) => x.id === thing);
   if (!t || !drive) return t ? t.name + (what === 'heat' ? ' CPU' : '') : 'Removed';
-  return inServer(state, t) + (t.drives?.find((d) => d.id === drive)?.name ?? 'a drive');
+  return inServer(state, t) + (t.drives?.find((d) => d.id === drive)?.name ?? t.driveNames?.[drive] ?? 'a drive');
 }
 
 // Above this number the normal alerts send a message. 0 when there is no alert.
@@ -47,7 +48,7 @@ export function limitOf(state, id, what) {
   return t.own[what] ?? a[what];
 }
 
-// Lines of one server have its name in the title: "Mini PC memory, last day".
+// Lines of one server have its name in the title: "Mini PC memory".
 export function titleOf(g, state) {
   if (g.name) return g.name;
   const [id] = g.things;
@@ -57,7 +58,7 @@ export function titleOf(g, state) {
     (g.things.length === 1
       ? g.names?.[id] || nameOf(state, id, g.what)
       : g.things.every((x) => server(x) === server(id)) && state.things.find((t) => t.id === server(id))?.name);
-  return `${one ? `${one} ${WHAT[g.what]}` : big(WHAT[g.what])}, last ${g.range}`;
+  return one ? `${one} ${WHAT[g.what]}` : big(WHAT[g.what]);
 }
 
 // Porchlight gives 40 lines at a time.

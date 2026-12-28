@@ -21,7 +21,7 @@ func (a *App) lately(now time.Time) ([]store.Event, error) {
 	out := []store.Event{}
 	for _, p := range past {
 		t, ok := a.settings.Thing(p.Thing)
-		if p.End < since || p.Removed || p.Paused || p.Allowed || p.Start < t.Cleared || (!ok && p.Kind != model.IsBlind && p.Kind != model.IsSpace && p.Kind != model.IsBackup) {
+		if p.End < since || p.Removed || p.Paused || p.Allowed || p.Start < t.Cleared || p.Kind == model.IsMany || (!ok && (!p.Apart() || p.Kind == model.IsGraph)) {
 			continue
 		}
 		e := store.Event{T: p.Start, Text: p.PastTitle(a.settings.Look)}

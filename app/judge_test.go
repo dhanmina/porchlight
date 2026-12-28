@@ -65,6 +65,7 @@ func newHouse(t *testing.T) *house {
 	h.app.secrets.Telegram = "1:x"
 	h.app.settings.Zone = "Asia/Manila" // noon
 	h.app.settings.Telegram.Chat = 7
+	h.app.settings.Alerts.Back = model.BackChange // the messages when it is over have their own tests
 	h.app.settings.Things = append(h.app.settings.Things,
 		model.Thing{ID: "pve", Name: "pve", Kind: model.KindProxmox, Address: "node/pve"},
 		model.Thing{ID: "media", Name: "media", Kind: model.KindProxmox, Address: "lxc/104", RunsOn: "pve", Fix: "Restart it in Proxmox"},
@@ -335,7 +336,9 @@ func TestMemoryNeedsTenMinutesAndGivesTheClue(t *testing.T) {
 	h.pass(5 * time.Minute)
 	h.want(2, "pve is low on memory")
 	h.mem = 50
-	h.pass(time.Minute)
+	h.pass(3 * time.Minute)
+	h.want(2, "pve is low on memory") // it could go up again in a moment
+	h.pass(3 * time.Minute)
 	h.want(2, "pve is fine again")
 }
 

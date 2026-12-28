@@ -6,7 +6,6 @@ import {
   ask,
   bytes,
   hourName,
-  pauseButton,
   sure,
   toHeat,
   fromHeat,
@@ -14,6 +13,7 @@ import {
   isPhone,
   passwordBox,
 } from './ui.js';
+import { pauseButton } from './pause.js';
 import { backLink, cameFrom } from './nav.js';
 import { sortable } from './drag.js';
 import { saver, choice, select, toggle, number, oneAtATime, AFTER, wordFor, sameWidth } from './rows.js';
@@ -29,6 +29,7 @@ import { strengthLine } from './strength.js';
 import { secondRow } from './second.js';
 import { devicesRow } from './devices.js';
 import { sharePart } from './share.js';
+import { tell } from './toast.js';
 
 const SECTIONS = [
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
@@ -71,6 +72,7 @@ const NORMAL = {
   domain: true,
   backup: 8,
   remind: 60,
+  back: '',
 };
 const CPU = [
   [0, 'Never tell me'],
@@ -83,12 +85,34 @@ const BACKUP = [
   [8, '8 days'],
   [32, '32 days'],
 ];
+const BACK = [
+  ['', 'A message without a sound'],
+  ['sound', 'A message with a sound'],
+  ['change', 'No new message'],
+];
 const REMIND = [
   [0, 'Never'],
   [60, 'After 1 hour'],
   [180, 'Every 3 hours'],
   [1440, 'Every day'],
 ];
+
+// Shows one thing on the Overview, or takes it away.
+export async function hide(app, t, hidden) {
+  const words = (h) => `${t.name} is ${h ? 'not ' : ''}on your Overview`;
+  await ask('PATCH', 'things/' + t.id, { hidden });
+  await app.refresh();
+  tell({
+    key: 'hide ' + t.id,
+    title: words(hidden),
+    undo: async () => {
+      await ask('PATCH', 'things/' + t.id, { hidden: !hidden });
+      await app.refresh();
+      app.redraw();
+      return words(!hidden);
+    },
+  });
+}
 
 export function settingsPage(app, id) {
   const el = h('div');
@@ -101,10 +125,14 @@ export function settingsPage(app, id) {
     const now = sections.find(([x]) => x === id);
     const [key, name, , text] = now || sections[0];
     const set = app.state.settings;
-    const { word, save, say } = saver(async (change) => {
-      await ask('PATCH', 'settings', change);
-      await app.refresh();
-    });
+    const save = saver(
+      app,
+      async (change) => {
+        await ask('PATCH', 'settings', change);
+        await app.refresh();
+      },
+      () => app.state.settings,
+    );
     const again = () => {
       fill();
     };
@@ -118,14 +146,14 @@ export function settingsPage(app, id) {
     };
     const fill = () => {
       card.replaceChildren(
-        h('div', { class: 'card-top' }, h('h2', { 'aria-level': isPhone() ? 1 : 2 }, name), word),
+        h('div', { class: 'card-top' }, h('h2', { 'aria-level': isPhone() ? 1 : 2 }, name)),
         h(
           'p',
           {},
           text,
           key === 'look' && connected(app.state).length > 0 && ' Your messages use the clock and temperature too.',
         ),
-        h('div', {}, PARTS[key](app, save, again, say)),
+        h('div', {}, PARTS[key](app, save, again)),
       );
       sameWidth(card);
     };
@@ -188,6 +216,7 @@ export function settingsPage(app, id) {
 
 // How the graphs look, with a small one that changes while you choose.
 const SOME = [38, 39, 38, 40, 39, 41, 40, 38, 39, 24, 18, 17, 18, 17, 19, 18, 17, 18];
+const STYLE = { line: 'Line', soft: 'Soft fill', solid: 'Solid' };
 function graphLook(l, save) {
   let { style, color } = l;
   let timer;
@@ -209,7 +238,10 @@ function graphLook(l, save) {
       field: stylePicker(style, (v) => {
         style = v;
         show();
-        save({ look: { style } });
+        save({ look: { style } }, null, {
+          title: 'Style of the graphs: ' + STYLE[style],
+          back: 'The style is like before',
+        });
       }),
     }),
     h(
@@ -220,7 +252,11 @@ function graphLook(l, save) {
         color = v;
         show();
         clearTimeout(timer);
-        timer = setTimeout(() => save({ look: { color } }), 400);
+        timer = setTimeout(
+          () =>
+            save({ look: { color } }, null, { title: 'The graphs have a new color', back: 'The color is like before' }),
+          400,
+        );
       }),
     ),
     hint,
@@ -246,7 +282,7 @@ function undoRow(app) {
 
 const PARTS = {
   alerts(app, save, again) {
-    const a = app.state.settings.alerts;
+    const a = { back: '', ...app.state.settings.alerts };
     const one = (key, name, help, show, field) =>
       choice({
         name,
@@ -315,6 +351,7 @@ const PARTS = {
         ),
       app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
       list('remind', 'Remind me if it is still down', REMIND),
+      connected(app.state).length > 0 && list('back', 'When it works again', BACK),
     ];
   },
 
@@ -349,7 +386,12 @@ const PARTS = {
                   {
                     class: 'chip',
                     'aria-pressed': String(on),
-                    onclick: () => change('loud')(on ? q.loud.filter((x) => x !== t.id) : [...q.loud, t.id]),
+                    onclick: async () => {
+                      const loud = on ? q.loud.filter((x) => x !== t.id) : [...q.loud, t.id];
+                      const words = [`${t.name} makes no sound at night`, `${t.name} can make a sound at night`];
+                      const card = { title: words[on ? 0 : 1], back: words[on ? 1 : 0] };
+                      return (await save({ quiet: { loud } }, null, card)) && again();
+                    },
                   },
                   t.name,
                 );
@@ -359,15 +401,20 @@ const PARTS = {
       choice({
         name: 'Pause everything',
         help: 'No messages at all, while you work on something big',
-        field: pauseButton('', app.state.settings.paused[''] || 0, async () => {
-          await app.refresh();
-          again();
-        }),
+        field: pauseButton(
+          '',
+          app.state.settings.paused[''] || 0,
+          async () => {
+            await app.refresh();
+            again();
+          },
+          'Everything',
+        ),
       }),
     ];
   },
 
-  overview(app, save, again, say) {
+  overview(app, save) {
     const part = (key, name, help) =>
       choice({
         name,
@@ -390,10 +437,8 @@ const PARTS = {
             ),
             h('span', {}, t.name),
             toggle('Show ' + t.name, !t.hidden, async (v) => {
-              await ask('PATCH', 'things/' + t.id, { hidden: !v });
+              await hide(app, t, !v);
               row.classList.toggle('away', !v);
-              await app.refresh();
-              say('Saved');
             }),
           );
           return row;
@@ -401,10 +446,20 @@ const PARTS = {
       );
       sortable(list, async () => {
         const ids = [...list.children].map((row) => row.dataset.id);
-        const others = app.state.things.filter((t) => !ids.includes(t.id)).map((t) => t.id);
+        const before = app.state.things.map((t) => t.id);
+        const others = before.filter((x) => !ids.includes(x));
         await ask('POST', 'order', [...ids, ...others]);
         await app.refresh();
-        say('Saved');
+        tell({
+          key: 'order',
+          title: 'New order on the Overview',
+          undo: async () => {
+            await ask('POST', 'order', before);
+            await app.refresh();
+            app.redraw();
+            return 'The order is like before';
+          },
+        });
       });
       return [h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, title), list];
     };
@@ -466,6 +521,7 @@ const PARTS = {
               await ask('DELETE', 'proxmox');
               await app.refresh();
               again();
+              tell({ title: 'Proxmox is disconnected' });
             },
           },
           'Disconnect',
@@ -571,7 +627,7 @@ const PARTS = {
           await ask('POST', 'password', { old: old.value, new: fresh.value });
           await app.refresh();
           if (next) next(fresh.value);
-          else page.back('Changed. Other devices have to sign in again.');
+          else page.back({ title: 'Your password is changed', text: 'Other devices have to sign in again' });
         } catch (err) {
           bad.textContent = err.message;
         }
@@ -588,7 +644,8 @@ const PARTS = {
     };
     const change = (next, button) =>
       page.open('Change your password', 'Other devices have to sign in again.', () => passwordForm(next), button);
-    const saved = () => page.back('Look in your downloads. Keep the file somewhere else than on this server.');
+    const saved = () =>
+      page.back({ title: 'Your backup is in your downloads', text: 'Keep it somewhere else than on this server' });
     const save = (typed, button) =>
       page.open('Save a backup', EVERYTHING, () => saveForm(saved, () => change(save), typed), button);
     if (saveNow) {

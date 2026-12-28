@@ -1,7 +1,7 @@
 import { h, mark, ask, passwordBox } from './ui.js';
 import { restoreForm } from './backup.js';
 import { strengthLine } from './strength.js';
-import { codeBox } from './second.js';
+import { codeBox, isSpare } from './second.js';
 
 const HELP = 'https://github.com/dhanmina/porchlight/blob/main/docs/help.md';
 
@@ -47,7 +47,17 @@ function codePage(ticket, done, back) {
   const send = async (e) => {
     e.preventDefault();
     if (button.disabled) return;
+    // Only a few tries are allowed, so half a code is never sent.
+    const isDigits = input.name === 'code';
+    if (isDigits ? input.value.length < 6 : !isSpare(input.value)) {
+      wrong.textContent = isDigits
+        ? 'The code has 6 digits.'
+        : 'A spare code has 10 letters and digits, like abcde-23456.';
+      return input.focus();
+    }
     button.disabled = true;
+    button.textContent = 'Signing in';
+    wrong.textContent = '';
     try {
       await ask('POST', 'login/code', { ticket, code: input.value });
       return done();
@@ -55,19 +65,24 @@ function codePage(ticket, done, back) {
       if (err.status === 410) return back(err.message);
       wrong.textContent = err.message;
     }
+    button.textContent = 'Sign in';
     button.disabled = false;
     input.select();
   };
-  const show = (spare) => {
+  const show = (spare, typed = '') => {
     wrong.textContent = '';
     input = spare
       ? h('input', { class: 'field code', type: 'text', autocomplete: 'off', autocapitalize: 'none', required: true })
-      : codeBox(() => form.requestSubmit());
+      : codeBox(
+          () => form.requestSubmit(),
+          (text) => show(true, text),
+        );
     title.textContent = spare ? 'A spare code' : 'The code from your phone';
     words.textContent = spare
       ? 'Type one of the spare codes that you saved. Each one works once.'
       : 'Open the password app on your phone.';
     name.textContent = spare ? 'Spare code' : 'The 6 digits';
+    if (typed) input.value = typed;
     place.replaceChildren(input);
     help.replaceChildren(
       h(
@@ -80,24 +95,41 @@ function codePage(ticket, done, back) {
   };
   const form = h('form', { class: 'form', onsubmit: send }, h('label', {}, name, place), wrong, h('div', {}, button));
   show(false);
-  return h('main', { class: 'login' }, mark(68, 'on'), title, words, form, help);
+  return h('main', { class: 'login' }, mark(68, 'wait'), title, words, form, help);
 }
 
-export function loginPage({ new: isNew, closed }, done) {
+export function loginPage({ new: isNew, closed }, done, why = '') {
   if (closed) return closedPage();
   const { input: field, box } = passwordBox({ autocomplete: isNew ? 'new-password' : 'current-password' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const button = h('button', { class: 'button main' }, isNew ? 'Start' : 'Sign in');
+  const ready = () => {
+    button.disabled = false;
+    button.textContent = isNew ? 'Start' : 'Sign in';
+  };
+  // Too many tries: the button says how long, and then it works again.
+  const count = (left) => {
+    if (left <= 0) {
+      wrong.textContent = '';
+      ready();
+      return field.focus();
+    }
+    button.textContent = `Wait ${left} second${left === 1 ? '' : 's'}`;
+    setTimeout(() => count(left - 1), 1000);
+  };
   const send = async (e) => {
     e.preventDefault();
+    if (button.disabled) return;
     button.disabled = true;
+    button.textContent = isNew ? 'Starting' : 'Signing in';
+    wrong.textContent = '';
     try {
       const { ticket } = await ask('POST', isNew ? 'start' : 'login', {
         password: field.value,
         zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       });
       if (!ticket) return done();
-      button.disabled = false;
+      ready();
       field.value = '';
       const second = codePage(ticket, done, (words) => {
         second.replaceWith(page);
@@ -108,7 +140,9 @@ export function loginPage({ new: isNew, closed }, done) {
       page.replaceWith(second);
     } catch (err) {
       wrong.textContent = err.message;
-      button.disabled = false;
+      const [, seconds] = err.message.match(/Wait (\d+) second/) ?? [];
+      if (seconds) return count(Number(seconds));
+      ready();
       field.select();
     }
   };
@@ -116,14 +150,14 @@ export function loginPage({ new: isNew, closed }, done) {
   const page = h(
     'main',
     { class: 'login' },
-    mark(68, isNew ? 'wait' : 'on'),
+    mark(68, 'wait'), // the light goes on after the sign-in
     h('h1', {}, isNew ? 'Welcome to Porchlight' : 'Porchlight'),
     h(
       'p',
       { class: 'soft' },
       isNew
         ? 'It watches your servers and websites, and tells you when something is wrong. First, choose a password.'
-        : 'Sign in to see how everything is.',
+        : why || 'Sign in to see how everything is.',
     ),
     h(
       'form',

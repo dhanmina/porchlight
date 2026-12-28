@@ -10,16 +10,17 @@ import {
   kept,
   moment,
   ms,
-  pauseButton,
   pausedWords,
   percent,
   span,
   statusOf,
 } from './ui.js';
+import { pauseButton } from './pause.js';
 import { backLink, lastView } from './nav.js';
 import { drivesPart } from './drives.js';
 import { settingsPanel } from './panel.js';
 import { pinButton } from './pins.js';
+import { RANGES } from './lines.js';
 import { graphCard, heatCard, noteFor } from './cards.js';
 
 export function thingPage(app, id, more) {
@@ -29,7 +30,7 @@ export function thingPage(app, id, more) {
   let data = null;
   let failed = '';
   let left = false;
-  let range = kept('range', ['hour', 'day'], 'hour'); // the hour moves while you look
+  let range = kept('range', RANGES, 'hour'); // the hour moves while you look
   let turn = 0;
   const before = lastView();
   let wide = before.wide || ''; // the drive that is open
@@ -71,7 +72,7 @@ export function thingPage(app, id, more) {
         h(
           'div',
           { class: 'buttons' },
-          ['', id].includes(t.pausedBy ?? '') && pauseButton(id, t.pausedTill, app.refresh),
+          ['', id].includes(t.pausedBy ?? '') && pauseButton(id, t.pausedTill, app.refresh, t.name),
           h(
             'a',
             {
@@ -263,7 +264,10 @@ function howLong(state, t) {
   if (t.status !== 'working') return why;
   const backup = t.backup ? ` Last backup ${moment(t.backup)}.` : '';
   if (t.uptime) return `On for ${span(t.uptime)}.${backup}`;
-  if (t.since === Math.max(t.added, t.cleared || 0)) return `No problems so far, in ${span(state.now - t.since)}.`;
+  if (t.since === Math.max(t.added, t.cleared || 0)) {
+    if (state.now - t.since < 3600) return t.cleared ? 'Its history starts now.' : 'Just added.';
+    return `No problems so far, in ${span(state.now - t.since)}.`;
+  }
   return `No problems for ${span(state.now - t.since)}.`;
 }
 
@@ -347,13 +351,12 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
         ),
     ),
   ];
-  const shown = (Object.values(data.graphs)[0]?.length || 0) * data.step;
   return [
     cards.length > 0 &&
       h(
         'div',
         { class: 'ranges', role: 'group', 'aria-label': 'How far back' },
-        ['hour', 'day'].map((r) =>
+        RANGES.map((r) =>
           h('button', { 'aria-pressed': String(r === range), 'data-key': r, onclick: () => pick(r) }, big(r)),
         ),
       ),
@@ -382,14 +385,7 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
           cards,
         )
       : t.kind !== 'container' && h('div', { class: 'card soft' }, 'The graphs start after the first few checks.'),
-    cards.length > 0 &&
-      h(
-        'p',
-        { class: 'small soft under-graph' },
-        shown < (range === 'day' ? 86000 : 3500) &&
-          `Only the last ${span(shown)} so far. The graph fills up by itself. `,
-        graphHint('a graph'),
-      ),
+    cards.length > 0 && h('p', { class: 'small soft under-graph' }, graphHint('a graph')),
     disks.length && !view.narrow && !view.wide
       ? h('div', { class: 'halves' }, h('div', {}, disks), h('div', {}, happened))
       : [disks, happened],

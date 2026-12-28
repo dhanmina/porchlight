@@ -82,7 +82,8 @@ func (a *App) watchedContainers() map[string]string {
 	return out
 }
 
-// followDocker adds containers that came later, and forgets the ones that the owner removed.
+// followDocker adds containers that came later. One that is gone stays, because an update of
+// it could have failed. judgeUnsure tells the owner.
 func (a *App) followDocker(now time.Time) {
 	d := a.settings.Docker
 	if !d.Watch || d.First {
@@ -105,13 +106,6 @@ func (a *App) followDocker(now time.Time) {
 	for _, c := range a.docker.List {
 		if d.New && c.Runs() && watched[c.Name] == "" && !slices.Contains(d.Left, c.Name) && long(c.Name) {
 			fresh = append(fresh, c.Name)
-		}
-	}
-	for name, id := range watched {
-		if _, there := a.container(name); !there && !slices.Contains(a.settings.Docker.Missing, name) && long(name) {
-			if err := a.remove(id); err != nil {
-				logs.Error("docker", "could not forget a container", err)
-			}
 		}
 	}
 	if len(fresh) > 0 {

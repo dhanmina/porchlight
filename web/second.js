@@ -7,17 +7,25 @@ import { qr } from './qr.js';
 const LAST_WAY = 'docker exec -it porchlight /porchlight password';
 const APPS = 'Works with Apple Passwords, Google Authenticator, 1Password, Bitwarden and others.';
 
-// A box for the 6 digits. It goes on by itself after the last one.
-export function codeBox(full) {
+const SPARE = /^[a-z0-9]{5}[-\s]?[a-z0-9]{5}$/i;
+export const isSpare = (text) => SPARE.test(text.trim());
+
+// A box for the 6 digits. It goes on by itself after the last one. Somebody who pastes a spare
+// code here gets it back in the right box, when there is one.
+/** @param {() => void} full @param {(text: string) => void} [spare] */
+export function codeBox(full, spare) {
   const input = h('input', {
     class: 'field code',
     type: 'text',
     name: 'code',
     inputmode: 'numeric',
     autocomplete: 'one-time-code',
-    maxlength: 7,
     required: true,
-    oninput: () => input.value.replace(/\D/g, '').length === 6 && full(),
+    oninput: () => {
+      if (spare && isSpare(input.value)) return spare(input.value.trim());
+      input.value = input.value.replace(/\D/g, '').slice(0, 6);
+      if (input.value.length === 6) full();
+    },
   });
   return input;
 }

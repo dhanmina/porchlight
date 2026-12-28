@@ -100,9 +100,10 @@ var anyAddress = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}\b|(?i:\b(?:[0-9a-
 const crashFile = "crash.txt"
 
 // keepCrash writes the reason of a crash to a file, because after the restart nobody sees it.
-func keepCrash(dir string) {
+func keepCrash(dir string) (crashed bool) {
 	path := filepath.Join(dir, crashFile)
 	if data, err := os.ReadFile(path); err == nil && len(data) > 0 {
+		crashed = true
 		logs.Error("start", "Porchlight crashed the last time. "+firstLine(string(data)), nil)
 		if err := os.Rename(path, path+".last"); err != nil {
 			logs.Warn("start", "could not keep the reason of the crash", err)
@@ -115,6 +116,7 @@ func keepCrash(dir string) {
 	if err != nil {
 		logs.Warn("start", "a crash would not be remembered", err)
 	}
+	return crashed
 }
 
 func firstLine(s string) string {
@@ -138,6 +140,7 @@ func (a *App) details(w http.ResponseWriter, r *http.Request) (any, error) {
 	var b strings.Builder
 	say := func(name string, value any) { fmt.Fprintf(&b, "%s: %v\n", name, value) }
 	say("Porchlight", Version)
+	say("This version", a.countWords(time.Now()))
 	say("System", runtime.GOOS+" "+runtime.GOARCH)
 	say("Runs since", started.UTC().Format("2006-01-02 15:04")+" UTC")
 	say("Uses", feel())

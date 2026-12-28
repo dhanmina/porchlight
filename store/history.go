@@ -137,6 +137,12 @@ func (s *Store) Fit(name string, things []string, often int, now time.Time) (Spa
 	return span, nil
 }
 
+// HasHeat tells if there is any temperature of this thing.
+func (s *Store) HasHeat(thing string) bool {
+	var one int
+	return s.DB.QueryRow("SELECT 1 FROM history WHERE step IN (0, 300, 3600) AND thing = ? AND heat IS NOT NULL LIMIT 1", thing).Scan(&one) == nil
+}
+
 var Columns = map[string]string{"time": "ms", "cpu": "cpu", "memory": "memory", "disk": "disk", "heat": "heat"}
 
 // Line gives one value for every step. Empty steps are nil.

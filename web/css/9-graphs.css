@@ -79,8 +79,9 @@ input::-webkit-contacts-auto-fill-button {
 .back + .head {
   margin-top: 16px;
 }
-.when {
-  white-space: nowrap;
+.from-when {
+  min-height: 1.5em;
+  margin: 10px 4px;
 }
 .graph-row {
   display: grid;

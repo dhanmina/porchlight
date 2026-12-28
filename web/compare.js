@@ -2,10 +2,11 @@
 import { focusKey, WHAT, ask, big, fromHeat, h, heatUnit, icon, isPhone, lookNow, s, say, toHeat } from './ui.js';
 import { backLink, lastView } from './nav.js';
 import { connected } from './messages.js';
-import { choice, line, saver, select, toggle } from './rows.js';
-import { draw, follow, missing, secondsAt, timeAt } from './chart.js';
+import { choice, line, select, toggle } from './rows.js';
+import { draw, follow, fromWhen, missing, secondsAt, timeAt } from './chart.js';
 import { colorHint, nextColor, paintOf, picker } from './colors.js';
-import { toast } from './toast.js';
+import { notSaved, tell } from './toast.js';
+import { farBack } from './pins.js';
 import { MOST, MOST_PINNED, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
@@ -135,34 +136,45 @@ export function comparePage(app, id) {
   };
   giveColors();
 
-  const { word, save } = saver(async (graphs) => {
-    await ask('PATCH', 'settings', { graphs });
-    await app.refresh();
-  });
+  // Colors and names save while you choose, so all of it is one card. "Undo" is in the panel.
+  const save = async (graphs, card) => {
+    try {
+      await ask('PATCH', 'settings', { graphs });
+      await app.refresh();
+      if (card !== null) tell(card ?? { key: 'graph', title: `${titleOf(g, state())}: the graph is saved` });
+      return true;
+    } catch (e) {
+      notSaved(e.message, 'The graph was not saved');
+      return false;
+    }
+  };
   const isReady = () => !g.warn || g.limit > 0;
-  const store = () => {
+  const store = (card) => {
     delete g.quick; // you changed it, so now it is your own graph
     clearTimeout(timer);
     timer = null;
-    return save(state().settings.graphs.map((x) => (x.id === id ? { ...g, id } : x)));
+    return save(
+      state().settings.graphs.map((x) => (x.id === id ? { ...g, id } : x)),
+      card,
+    );
   };
   // A kept graph saves every change by itself. A new one waits for the button.
   const changed = (keepUndo) => {
     if (!keepUndo) undo = null;
-    back.textContent = undo ? 'Undo' : 'Back to normal';
+    back.textContent = undo ? 'Undo' : 'Normal colors and style';
     if (!old || !isReady()) return;
     clearTimeout(timer);
-    timer = setTimeout(store, 500);
+    timer = setTimeout(() => store(), 500);
   };
 
   const title = h('h1', {});
   const spans = h('div', { class: 'ranges', role: 'group', 'aria-label': 'How far back' });
-  const when = h('span', { class: 'soft when' }, 'Now');
+  const when = h('p', { class: 'small soft from-when' });
   const chart = s('svg', { class: 'chart' });
   const names = h('div', { class: 'names' });
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const guess = h('p', { class: 'small soft' });
-  const back = h('button', { class: 'link', type: 'button', onclick: () => normal() }, 'Back to normal');
+  const back = h('button', { class: 'link', type: 'button', onclick: () => normal() }, 'Normal colors and style');
   const gear = h(
     'button',
     {
@@ -185,7 +197,7 @@ export function comparePage(app, id) {
     pin.setAttribute('aria-pressed', String(Boolean(g.pin)));
     pin.setAttribute('aria-label', words);
     pin.dataset.tip = words;
-    pin.lastChild.textContent = g.pin ? 'Pinned' : 'Pin';
+    pin.lastChild.textContent = g.pin ? 'On your Overview' : 'Show on Overview';
   };
   const setPin = async (on) => {
     const others = state().settings.graphs.filter((x) => x.pin && x.id !== id).length;
@@ -198,14 +210,19 @@ export function comparePage(app, id) {
     g = { ...g, pin: on };
     if (undo) undo.pin = on;
     showPin();
-    if (await store()) {
-      if (on) toast('Now on your Overview', ['Show it', () => app.go('/', { main: true })]);
-      else toast('Taken off your Overview', ['Undo', () => setPin(true)]);
+    const card = { key: 'pin', title: `The graph is ${on ? '' : 'not '}on your Overview` };
+    if (await store(on ? { ...card, action: ['Show it', () => app.go('/', { main: true })] } : null)) {
+      if (!on) {
+        const undo = async () => {
+          await setPin(true);
+          return 'The graph is on your Overview';
+        };
+        tell({ ...card, undo });
+      }
       return;
     }
     g = { ...g, pin: was };
     showPin();
-    full.textContent = word.textContent;
   };
   const pin = h(
     'button',
@@ -228,8 +245,9 @@ export function comparePage(app, id) {
       { class: 'card' },
       h('div', { class: 'compare-top' }, title, h('span', { class: 'buttons' }, pin, gear)),
       full,
-      h('div', { class: 'compare-bar' }, spans, when),
+      h('div', { class: 'compare-bar' }, spans),
       chart,
+      when,
       names,
       wrong,
     ),
@@ -248,6 +266,8 @@ export function comparePage(app, id) {
               range = r;
               showSpans();
               load();
+              if (old) farBack(app, { ...g, id }, r);
+              g = { ...g, range: r };
             },
           },
           big(r),
@@ -292,7 +312,7 @@ export function comparePage(app, id) {
         data.step,
       );
     };
-    when.textContent = at === null ? 'Now' : timeAt(at, count, data.end, data.step);
+    when.textContent = at === null ? fromWhen(data, count, range) : timeAt(at, count, data.end, data.step);
     chart.classList.toggle('pointing', at !== null);
     draw(chart, {
       lines: lines
@@ -394,7 +414,7 @@ export function comparePage(app, id) {
       undo = g;
       // How it looks goes back, what it does stays.
       const { what, things, warn, side, limit, pin } = g;
-      g = { what, things, warn, side, limit, pin, id: g.id, range: 'day' };
+      g = { what, things, warn, side, limit, pin, id: g.id, range };
       giveColors();
     }
     range = g.range;
@@ -478,7 +498,7 @@ export function comparePage(app, id) {
     const single = g.things.length === 1;
     panel.replaceChildren(
       ...[
-        h('div', { class: 'panel-top' }, h('h2', {}, 'This graph'), word),
+        h('div', { class: 'panel-top' }, h('h2', {}, 'This graph')),
         h(
           'div',
           { class: 'group' },
@@ -527,25 +547,7 @@ export function comparePage(app, id) {
                 )
               : h('p', { class: 'small soft' }, `${MOST} is the most, so you can still see each line.`)),
         ),
-        h(
-          'div',
-          { class: 'group' },
-          choice({
-            name: 'Opens with',
-            field: select(
-              'Opens with',
-              RANGES.map((r) => [r, big(r)]),
-              g.range,
-              (r) => {
-                range = r;
-                set({ range: r });
-                showSpans();
-                load();
-              },
-            ),
-          }),
-          message(),
-        ),
+        h('div', { class: 'group' }, message()),
         moreGroup(),
         endGroup(),
       ].filter(Boolean),
@@ -608,7 +610,24 @@ export function comparePage(app, id) {
               onclick: async () => {
                 clearTimeout(timer);
                 timer = null;
-                if (await save(state().settings.graphs.filter((x) => x.id !== id))) app.back('/graphs');
+                const name = titleOf(g, state());
+                const before = state().settings.graphs;
+                const card = {
+                  title: `${name}: the graph is removed`,
+                  undo: async () => {
+                    await ask('PATCH', 'settings', { graphs: before });
+                    await app.refresh();
+                    app.redraw();
+                    return `${name}: the graph is back`;
+                  },
+                };
+                if (
+                  await save(
+                    before.filter((x) => x.id !== id),
+                    card,
+                  )
+                )
+                  app.back('/graphs');
               },
             },
             'Remove',
@@ -681,7 +700,8 @@ export function comparePage(app, id) {
       return;
     }
     const mine = { ...g, id: crypto.getRandomValues(new Uint32Array(1))[0].toString(16) };
-    if (await save([mine, ...state().settings.graphs])) app.finished('/graphs/' + mine.id);
+    if (await save([mine, ...state().settings.graphs], { title: `${titleOf(g, state())} is in your graphs` }))
+      app.finished('/graphs/' + mine.id);
   }
 
   follow(chart, (next) => {

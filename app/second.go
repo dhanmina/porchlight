@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"time"
@@ -116,7 +115,7 @@ func (a *App) wrongCode(err error, known bool, now time.Time) error {
 			"Somebody typed the right password for Porchlight " + model.Count(wrongToTell, "time") + ", but not the right code.",
 			"If it was not you, change your password in Settings, Password and backup.",
 		}}
-		a.side.Go(func() { a.tellWith(context.Background(), m, nil, "porchlight-password", false) })
+		a.post(model.Letter{Title: m.Title, Lines: m.Lines, Loud: true}, now)
 	}
 	if saveErr := a.keepSignIn(); saveErr != nil {
 		return saveErr

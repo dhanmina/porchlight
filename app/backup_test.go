@@ -53,6 +53,7 @@ func TestBackups(t *testing.T) {
 		h.app.mu.Unlock()
 		h.app.sendAll(t.Context(), h.now)
 	}
+	h.app.settings.Alerts.Remind = 0
 	look()
 	h.want(0)
 	if u := h.app.unsaved(); len(u) != 1 || u[0].Thing != "files" || u[0].Last != day(5) {

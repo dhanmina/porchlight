@@ -36,6 +36,10 @@ func (p *Problem) Choices(now time.Time) []string {
 		return []string{DoUndo}
 	}
 	switch p.Kind {
+	case IsLost:
+		if p.Side == LostGone {
+			return []string{DoKnow, DoOut, DoDay}
+		}
 	case IsGone:
 		return []string{DoKnow, DoOut, DoDay}
 	case IsHealth:
@@ -65,7 +69,12 @@ func (p *Problem) Keys(now time.Time) []Key {
 		DoKnow: "I know", DoHour: "Remind me in 1 hour", DoDay: "Remind me tomorrow",
 		DoWeek: "Remind me in a week", DoOut: "I took it out", DoUndo: "Undo",
 	}
-	if len(p.Drives) > 1 {
+	switch {
+	case p.Kind == IsLost && len(p.Members) > 1:
+		words[DoOut] = "I removed them"
+	case p.Kind == IsLost:
+		words[DoOut] = "I removed it"
+	case len(p.Drives) > 1:
 		words[DoOut] = "I took them out"
 	}
 	var out []Key
@@ -109,7 +118,7 @@ func remindTime(do, thing string, s Settings, now time.Time) int64 {
 // Again makes it a new message, because it got more serious than what somebody knows.
 func (p *Problem) Again() {
 	p.Known, p.By, p.RemindAt, p.Asked = false, "", 0, 0
-	p.Done = nil
+	p.Done, p.Batch = nil, 0
 	for way, sent := range p.Messages {
 		sent.Retire()
 		p.Messages[way] = Sent{Old: sent.Old}
@@ -177,6 +186,9 @@ func (p *Problem) Answer(do string, look Look, zone *time.Location) string {
 	case DoHour, DoDay, DoWeek:
 		return "Okay, I will remind you " + p.RemindWords(look, zone) + "."
 	case DoOut:
+		if p.Kind == IsLost {
+			return "Okay, it is not in Porchlight any more."
+		}
 		if len(p.Drives) > 1 {
 			return "Okay, they are off the list. They come back by themselves when you plug them in."
 		}
@@ -202,6 +214,8 @@ func (p *Problem) StillTitle(look Look) string {
 		return title
 	case IsSpace:
 		return "The disk of Porchlight is still almost full"
+	case IsMany, IsLost, IsWatch:
+		return title
 	case IsBlind:
 		return "Porchlight still cannot reach your network"
 	}
@@ -227,7 +241,7 @@ func (p *Problem) Still(s Settings, now time.Time) Message {
 	m := Message{Title: p.StillTitle(s.Look)}
 	switch p.Kind {
 	case IsCert:
-	case IsDomain, IsBackup, IsHealth:
+	case IsDomain, IsBackup, IsHealth, IsMany, IsLost, IsWatch:
 		m.Lines = p.Lines(s)
 	default:
 		m.Lines = []string{"For " + SpanWords(now.Sub(time.Unix(p.Start, 0))) + " now."}

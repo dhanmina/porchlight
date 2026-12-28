@@ -1,6 +1,7 @@
 // The page to share: what others see, its link, and a note for them.
 import { h, ask, command, counted, moment, sure } from './ui.js';
 import { choice, oneAtATime, select, toggle } from './rows.js';
+import { tell } from './toast.js';
 import { MOST_LETTERS, qr } from './qr.js';
 
 const GUIDE = 'https://github.com/dhanmina/porchlight#on-the-internet';
@@ -24,7 +25,7 @@ function rowsOf(app) {
   return { picked, first, others: all.filter((t) => !first.includes(t)) };
 }
 
-export function sharePart(app, _save, again, say) {
+export function sharePart(app, _save, again) {
   const { share, trying } = app.state.settings;
   if (!share) {
     const start = async () => {
@@ -46,7 +47,22 @@ export function sharePart(app, _save, again, say) {
   const redraw = async (what, words) => {
     await change(what);
     again();
-    if (words) say(words);
+    tell(words);
+  };
+  const turn = async (on) => {
+    const words = (v) => (v ? 'Others can open the page now' : 'Nobody can open the page now');
+    await redraw(
+      { on },
+      {
+        key: 'share',
+        title: words(on),
+        undo: async () => {
+          await change({ on: !on });
+          app.redraw();
+          return words(!on);
+        },
+      },
+    );
   };
   const look = (words) => h('a', { class: 'button', href: link, target: '_blank', rel: 'noopener' }, words);
 
@@ -85,7 +101,10 @@ export function sharePart(app, _save, again, say) {
                 onclick: async () => {
                   if (!(await sure('Make a new link?', 'The old one stops working for everybody.', 'New link', 'main')))
                     return;
-                  await redraw({ newLink: true }, 'The old link does not work any more');
+                  await redraw(
+                    { newLink: true },
+                    { title: 'The page has a new link', text: 'The old one does not work any more' },
+                  );
                 },
               },
               'New link',
@@ -95,7 +114,7 @@ export function sharePart(app, _save, again, say) {
               {
                 class: 'button',
                 type: 'button',
-                onclick: () => redraw({ on: false }, 'Turned off. Nobody can open it now'),
+                onclick: () => turn(false),
               },
               'Turn off',
             ),
@@ -109,7 +128,15 @@ export function sharePart(app, _save, again, say) {
         h(
           'div',
           { class: 'buttons' },
-          h('button', { class: 'button main', type: 'button', onclick: () => redraw({ on: true }) }, 'Turn on'),
+          h(
+            'button',
+            {
+              class: 'button main',
+              type: 'button',
+              onclick: () => turn(true),
+            },
+            'Turn on',
+          ),
           look('See it first'),
         ),
       );
@@ -124,7 +151,12 @@ export function sharePart(app, _save, again, say) {
       help: `${counted(share.things.length, 'name', 'names')}, under the title "${share.title}"`,
       field: button(
         'Change',
-        open('What others see', 'Everything that you change is saved right away.', () => listPart(app, change)),
+        open('What others see', 'Everything that you change is saved right away.', () =>
+          listPart(app, async (what, words) => {
+            await change(what);
+            tell({ key: words, title: words });
+          }),
+        ),
       ),
     }),
     ...(share.on
@@ -133,7 +165,7 @@ export function sharePart(app, _save, again, say) {
             name: 'Note',
             help: share.note ? h('span', {}, share.note, h('br'), untilWords(share)) : 'Tell others what is going on',
             field: share.note
-              ? button('Remove it', () => redraw({ note: '' }, 'Removed'))
+              ? button('Remove it', () => redraw({ note: '' }, { title: 'The note is off the page' }))
               : button(
                   'Write one',
                   open('A note for others', 'It is at the top of the page.', () => noteForm(change, page.back)),
@@ -155,7 +187,7 @@ const untilWords = ({ until }) =>
 function listPart(app, change) {
   const { share } = app.state.settings;
   const { picked, first, others } = rowsOf(app);
-  const send = () => change({ things: [...picked.values()] });
+  const send = (words) => change({ things: [...picked.values()] }, words);
   const row = (t) => {
     const on = picked.get(t.id);
     const name = h('input', {
@@ -168,7 +200,7 @@ function listPart(app, change) {
         const typed = name.value.trim();
         if (!typed) name.value = t.name;
         picked.set(t.id, { id: t.id, name: typed === t.name ? '' : typed });
-        await send();
+        await send(`${t.name} is called "${typed || t.name}" there`);
       },
     });
     const line = h(
@@ -180,7 +212,7 @@ function listPart(app, change) {
         if (now) picked.set(t.id, { id: t.id, name: '' });
         else picked.delete(t.id);
         try {
-          await send();
+          await send(now ? `Others see ${t.name} now` : `Others do not see ${t.name} any more`);
         } catch (e) {
           picked.clear();
           for (const [id, x] of before) picked.set(id, x);
@@ -216,7 +248,7 @@ function listPart(app, change) {
     value: share.title,
     onchange: async () => {
       try {
-        await change({ title: title.value });
+        await change({ title: title.value }, `Title of the page: ${title.value.trim()}`);
       } catch (e) {
         title.value = share.title;
         throw e;
@@ -254,7 +286,7 @@ function noteForm(change, back) {
     const at = { fine: WHEN_FINE, day: Math.round(Date.now() / 1000) + 86400, never: 0 }[until];
     try {
       await change({ note: text.value, until: at });
-      back('It is on the page now');
+      back({ title: 'Your note is on the page' });
     } catch (err) {
       wrong.textContent = err.message;
     }
@@ -297,6 +329,7 @@ export function shareSwitch(app, t) {
         const things = app.state.settings.share.things.filter((x) => x.id !== t.id);
         await ask('PATCH', 'share', { things: on ? [...things, { id: t.id }] : things });
         await app.refresh();
+        tell({ key: 'share ' + t.id, title: on ? `Others see ${t.name} now` : `Others do not see ${t.name} any more` });
       },
     ),
   });

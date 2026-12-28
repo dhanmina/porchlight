@@ -78,8 +78,8 @@ func TestContainersComeAndGo(t *testing.T) {
 		t.Fatal(got, openTitles(h.app))
 	}
 	tell(6 * time.Minute)
-	if got := containerNames(h.app); got != "" || openTitles(h.app) != "" {
-		t.Fatal("the owner removed it, so it goes without a word:", got, openTitles(h.app))
+	if got := containerNames(h.app); got != "web" || openTitles(h.app) != "" {
+		t.Fatal("it stays until the owner knows:", got, openTitles(h.app))
 	}
 }
 
@@ -303,7 +303,7 @@ func TestContainersThatAreNotHereYet(t *testing.T) {
 	}
 	// From now on it is like any other.
 	page(6*time.Minute, box("db", "running"))
-	if got := containerNames(h.app); got != "db" {
+	if got := containerNames(h.app); got != "web db" {
 		t.Fatal(got)
 	}
 	h.app.settings.Docker.Missing = []string{"db"}

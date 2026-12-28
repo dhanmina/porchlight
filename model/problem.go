@@ -18,7 +18,51 @@ const (
 	IsBackup = "backup"
 	IsDomain = "domain"
 	IsHealth = "health" // of a drive
+	IsMany   = "many"   // things that broke in the same moment, only for the messages
+	IsLost   = "lost"   // nobody can tell how something is
+	IsWatch  = "watch"  // a device stopped watching Porchlight
 )
+
+// Of what is lost: which part we cannot see.
+const (
+	LostGone    = "gone"    // containers that Docker does not have any more
+	LostDocker  = "docker"  // all containers, because the helper is silent
+	LostProxmox = "proxmox" // all containers and VMs
+)
+
+// Part is one of many things that broke together.
+type Part struct {
+	ID   int64  `json:"id"` // of its own problem
+	Name string `json:"name"`
+	Over bool   `json:"over,omitempty"`
+}
+
+// Apart tells if this problem is not about one thing on the list.
+func (p *Problem) Apart() bool {
+	switch p.Kind {
+	case IsBlind, IsSpace, IsGraph, IsBackup, IsMany, IsLost, IsWatch:
+		return true
+	}
+	return false
+}
+
+// Finished tells if it is really over, and worth a message that says so.
+func (p *Problem) Finished() bool {
+	return p.End != 0 && !p.Paused && !p.Removed && !p.Allowed && !p.CanWait() && p.Kind != IsHealth && !(p.Flaps && p.Side == Stays) && p.Kind != IsCert && p.Kind != IsDomain
+}
+
+// CanWait is for what nobody has to fix today. It never makes a sound, and it comes by day.
+func (p *Problem) CanWait() bool {
+	switch p.Kind {
+	case IsSlow, IsCPU, IsBackup, IsWatch:
+		return true
+	case IsCert, IsDomain:
+		return p.Value > 1
+	case IsHealth:
+		return p.Side == Worn || p.Side == Used
+	}
+	return false
+}
 
 // Problem is one thing to fix. One problem is always one message.
 type Problem struct {
@@ -46,6 +90,13 @@ type Problem struct {
 	Allowed bool     `json:"allowed,omitempty"` // the owner said it may be off
 	Told    bool     `json:"told"`              // the last word was said
 
+	Batch  int64  `json:"batch,omitempty"`  // the problem that tells about this one too
+	Parts  []Part `json:"parts,omitempty"`  // of many
+	Flaps  bool   `json:"flaps,omitempty"`  // it goes up and down
+	Times  int    `json:"times,omitempty"`  // how often it went down since Start
+	Steady int64  `json:"steady,omitempty"` // it works since then, but nobody trusts it yet
+	Worse  bool   `json:"worse,omitempty"`  // the owner heard that it got worse
+
 	RemindAt int64 `json:"remindAt,omitempty"` // somebody asked for one more message then
 	Asked    int64 `json:"asked,omitempty"`    // when somebody pressed a button
 
@@ -58,6 +109,7 @@ const (
 	Stopped = "stopped"
 	Loops   = "loops"
 	Sick    = "sick"
+	Stays   = "stays" // it went up and down, and then it stayed down
 )
 
 // Why a problem with the health of a drive is over.
@@ -85,6 +137,7 @@ type Sent struct {
 	Text     string `json:"text"`
 	At       int64  `json:"at"`
 	Reminded int64  `json:"reminded,omitempty"`
+	Back     bool   `json:"back,omitempty"` // it said that everything is fine again
 
 	// Only for Telegram. The buttons are always under the newest message.
 	Plain      string       `json:"plain,omitempty"` // the text without what a button added

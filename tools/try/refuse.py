@@ -1,5 +1,6 @@
 """Every press that Porchlight refuses must say so. Here it refuses everything: each button,
 switch and list of each page is used once, and the words of the answer must be on the page.
+Then each switch and list of the settings is used once more and works, and "Saved" must be there.
 
 Run: python3 tools/try/refuse.py ./porchlight
 """
@@ -13,10 +14,11 @@ from pages import pages, sign_in
 
 WORDS = 'Refused on purpose.'
 PARTS = '#app button:visible, #app input[type=checkbox]:visible, #app select:visible, .popup button:visible, dialog button:visible'
+SETTINGS = '.panel input:visible, .panel select:visible, .panel textarea:visible, .sides .card input:visible, .sides .card select:visible'
 
 
 def main(binary):
-    home, silent, tried = Home(binary, 8063, 21200), {}, 0
+    home, silent, tried, saves = Home(binary, 8063, 21200), {}, 0, 0
     try:
         home.world()
         home.start()
@@ -75,11 +77,40 @@ def main(binary):
                     tried += bool(asked)
                     if bad:
                         silent.setdefault(f'{bad} | {name}: {what[:60]!r}', True)
+            page.unroute('**/api/**')
+            page.on('request', lambda r: asked.append(r.url) if r.method in ('PATCH', 'PUT', 'DELETE') else None)
+            for name, path in pages(home):
+                if 'settings' not in name:
+                    continue
+                page.goto(f'http://127.0.0.1:{home.port}{path}')
+                page.wait_for_timeout(300)
+                for k in range(page.locator(SETTINGS).count()):
+                    page.goto(f'http://127.0.0.1:{home.port}{path}')
+                    page.wait_for_timeout(150)
+                    el = page.locator(SETTINGS).nth(k)
+                    asked.clear()
+                    try:
+                        what = el.get_attribute('aria-label') or el.evaluate('e => e.closest(".choice")?.innerText')
+                        if el.evaluate('e => e.tagName') == 'SELECT':
+                            was = el.input_value()
+                            el.select_option(next(v for v in el.locator('option').evaluate_all('o => o.map((x) => x.value)') if v != was))
+                        elif el.get_attribute('type') == 'checkbox':
+                            el.click()
+                        else:
+                            el.fill('41' if el.get_attribute('type') == 'number' else 'http://127.0.0.1:1' if 'http' in el.input_value() else 'Something new')
+                            el.press('Tab')
+                            page.wait_for_timeout(900)
+                        page.wait_for_timeout(350)
+                    except (Error, StopIteration):
+                        continue
+                    saves += bool(asked)
+                    if asked and not page.locator('.toast').count():
+                        silent[f'saves without a word | {name}: {what!r}'] = True
     finally:
         home.close()
     for bad in silent:
         print('*', bad)
-    print(f'{tried} refused presses, {len(silent)} finds')
+    print(f'{tried} refused presses, {saves} that worked, {len(silent)} finds')
     return bool(silent)
 
 

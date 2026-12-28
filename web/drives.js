@@ -16,6 +16,7 @@ import {
   keepHere,
 } from './ui.js';
 import { choice, number, saver } from './rows.js';
+import { tell } from './toast.js';
 import { graphCard, peak } from './cards.js';
 import { pinButton } from './pins.js';
 
@@ -173,6 +174,7 @@ function goneDrive(t, d, again) {
         onclick: async () => {
           await ask('DELETE', `things/${t.id}/drives/${encodeURIComponent(d.id)}`);
           again();
+          tell({ title: `${d.name} is off the list`, text: 'It comes back when you plug it in' });
         },
       },
       'I took it out',
@@ -182,9 +184,16 @@ function goneDrive(t, d, again) {
 
 function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, narrow, redraw }) {
   const lines = data.drives?.[d.id] || {};
-  const { word, save } = saver(async (change) => {
-    await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...mine, ...change } } });
-  });
+  const save = saver(
+    app,
+    async (change) => {
+      const own = app.state.things.find((x) => x.id === t.id)?.ownDrives?.[d.id];
+      await ask('PATCH', 'things/' + t.id, { ownDrives: { [d.id]: { ...own, ...change } } });
+      await app.refresh();
+    },
+    () => app.state.things.find((x) => x.id === t.id)?.ownDrives?.[d.id],
+    d.name,
+  );
   const limit = (key, name, value, unit, show, read) =>
     choice({
       name,
@@ -272,6 +281,5 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
         ),
       ),
     (tiles ? [one] : parts).map((p) => h('div', { class: 'part' }, p.show())),
-    word,
   );
 }

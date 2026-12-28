@@ -59,6 +59,18 @@ func (g *guesses) allow(remote string, now time.Time) bool {
 	return true
 }
 
+// wait is how many seconds it takes until the next try counts.
+func (g *guesses) wait(remote string, now time.Time) int {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	list := g.tries[network(remote)]
+	if len(list) == 0 {
+		return 0
+	}
+	left := time.Minute - now.Sub(list[max(0, len(list)-cmp.Or(g.most, maxTries))])
+	return max(0, int(left/time.Second)+1)
+}
+
 func (g *guesses) forget(remote string) {
 	g.mu.Lock()
 	defer g.mu.Unlock()

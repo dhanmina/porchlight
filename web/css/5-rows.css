@@ -30,12 +30,6 @@
 .choice.tall .field {
   margin-top: 10px;
 }
-.saved {
-  color: var(--good);
-  font-size: 15px;
-  font-weight: 600;
-}
-
 .field {
   width: 100%;
   min-height: 44px;

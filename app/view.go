@@ -16,28 +16,30 @@ import (
 // ThingView is one thing with everything the page shows about it.
 type ThingView struct {
 	model.Thing
-	Server     bool          `json:"server"`
-	Host       bool          `json:"host"`   // a real computer, so it has a temperature and drives
-	Status     string        `json:"status"` // working, trying, down, off, unknown, new
-	Why        string        `json:"why,omitempty"`
-	How        string        `json:"how,omitempty"` // stopped, loops or sick, for a container
-	Domain     *check.Domain `json:"domain,omitempty"`
-	MS         *float64      `json:"ms"`
-	Since      int64         `json:"since"` // working or down since
-	Downs      int           `json:"downs"` // in the last 30 days
-	DownFor    int64         `json:"downFor"`
-	PausedBy   string        `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
-	PausedTill int64         `json:"pausedTill,omitempty"`
-	Hot        bool          `json:"hot,omitempty"`       // the CPU is above its limit
-	Backup     int64         `json:"backup,omitempty"`    // last good backup
-	Shown      model.Shown   `json:"shown"`               // the drive for the overview
-	NoHealth   bool          `json:"noHealth,omitempty"`  // it cannot ask the drives how they are
-	OldScript  bool          `json:"oldScript,omitempty"` // its script cannot see drives yet
-	At         []string      `json:"at,omitempty"`        // its addresses
-	TurnedOff  bool          `json:"turnedOff,omitempty"`
-	FullIn     int           `json:"fullIn,omitempty"` // days until the disk is full
-	HasScript  bool          `json:"hasScript"`
-	Reported   int64         `json:"reported,omitempty"` // when its script sent something
+	Server     bool              `json:"server"`
+	Host       bool              `json:"host"`   // a real computer, so it has a temperature and drives
+	Status     string            `json:"status"` // working, trying, down, off, unknown, new
+	Why        string            `json:"why,omitempty"`
+	How        string            `json:"how,omitempty"` // stopped, loops or sick, for a container
+	Domain     *check.Domain     `json:"domain,omitempty"`
+	MS         *float64          `json:"ms"`
+	Since      int64             `json:"since"` // working or down since
+	Downs      int               `json:"downs"` // in the last 30 days
+	DownFor    int64             `json:"downFor"`
+	PausedBy   string            `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
+	PausedTill int64             `json:"pausedTill,omitempty"`
+	Hot        bool              `json:"hot,omitempty"`       // the CPU is above its limit
+	Backup     int64             `json:"backup,omitempty"`    // last good backup
+	Shown      model.Shown       `json:"shown"`               // the drive for the overview
+	NoHealth   bool              `json:"noHealth,omitempty"`  // it cannot ask the drives how they are
+	OldScript  bool              `json:"oldScript,omitempty"` // its script cannot see drives yet
+	At         []string          `json:"at,omitempty"`        // its addresses
+	TurnedOff  bool              `json:"turnedOff,omitempty"`
+	FullIn     int               `json:"fullIn,omitempty"` // days until the disk is full
+	HasScript  bool              `json:"hasScript"`
+	Reported   int64             `json:"reported,omitempty"`   // when its script sent something
+	WasHot     bool              `json:"wasHot,omitempty"`     // it has a temperature, also when it says nothing now
+	DriveNames map[string]string `json:"driveNames,omitempty"` // while it does not say which drives it has
 	model.Numbers
 }
 
@@ -74,6 +76,12 @@ func (a *App) viewOf(t model.Thing, outages []store.Outage, now time.Time) Thing
 	}
 	v.NoHealth = a.settings.Alerts.Health && len(report.Drives) > 0 && report.Script == 2
 	v.OldScript = t.IsHost() && !report.Waiting && now.Sub(report.At) < 5*time.Minute && report.Script < 2
+	if t.IsHost() {
+		v.WasHot = v.Heat != nil || a.wasHot(t.ID)
+		if len(v.Drives) == 0 {
+			v.DriveNames = a.driveNames(t.ID)
+		}
+	}
 	for i, o := range outages {
 		end := now.Unix()
 		if o.End != nil {
@@ -89,6 +97,32 @@ func (a *App) viewOf(t model.Thing, outages []store.Outage, now time.Time) Thing
 		v.DownFor += end - max(o.Start, since.Unix())
 	}
 	return v
+}
+
+// wasHot looks into the history only once for each server.
+func (a *App) wasHot(id string) bool {
+	yes, known := a.hot[id]
+	if !known {
+		if a.hot == nil {
+			a.hot = map[string]bool{}
+		}
+		yes = a.store.HasHeat(id)
+		a.hot[id] = yes
+	}
+	return yes
+}
+
+// driveNames is for the graphs of drives, right after a start or while the server is down.
+func (a *App) driveNames(id string) map[string]string {
+	drives, err := a.store.Drives(id)
+	if err != nil || len(drives) == 0 {
+		return nil
+	}
+	names := map[string]string{}
+	for _, d := range drives {
+		names[d.ID] = d.Name
+	}
+	return names
 }
 
 // statusOf says how a thing is, also while it is paused.
@@ -136,7 +170,7 @@ func (a *App) view() (any, error) {
 	}
 	problems := []ProblemView{}
 	for _, p := range a.problems {
-		if p.End == 0 {
+		if p.End == 0 && p.Kind != model.IsMany { // each of the many has its own card
 			v := ProblemView{Problem: *p, Title: p.Title(a.settings.Look), Lines: p.Lines(a.settings), Choices: p.Choices(now)}
 			if p.RemindAt > now.Unix() {
 				v.Next = p.RemindWords(a.settings.Look, a.settings.Location())
@@ -190,7 +224,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	v := a.viewOf(t, recent, now)
 	graphs := map[string][]*float64{}
 	name := cmp.Or(r.URL.Query().Get("range"), "day")
-	if name != "hour" && name != "day" {
+	if _, ok := store.Spans[name]; !ok {
 		return nil, bad("Porchlight cannot draw that.")
 	}
 	span, err := a.store.Fit(name, []string{id}, a.settings.Often, now)

@@ -80,21 +80,28 @@ type Limits struct {
 }
 
 type Alerts struct {
-	After    int  `json:"after"` // seconds down before a message
-	Disk     int  `json:"disk"`
-	Memory   int  `json:"memory"`
-	Heat     int  `json:"heat"` // Celsius, of the CPU
-	HeatNVMe int  `json:"heatNvme"`
-	HeatHDD  int  `json:"heatHdd"`
-	CPUFor   int  `json:"cpuFor"` // minutes above 90%, 0 is off
-	Slow     bool `json:"slow"`
-	Cert     bool `json:"cert"`
-	Domain   bool `json:"domain"`
-	Backup   int  `json:"backup"`  // days a backup may be old, 0 is off
-	Remind   int  `json:"remind"`  // minutes, 0 is off. 60 is once, longer repeats.
-	Health   bool `json:"health"`  // of the drives
-	Buttons  bool `json:"buttons"` // under the messages in Telegram
+	After    int    `json:"after"` // seconds down before a message
+	Disk     int    `json:"disk"`
+	Memory   int    `json:"memory"`
+	Heat     int    `json:"heat"` // Celsius, of the CPU
+	HeatNVMe int    `json:"heatNvme"`
+	HeatHDD  int    `json:"heatHdd"`
+	CPUFor   int    `json:"cpuFor"` // minutes above 90%, 0 is off
+	Slow     bool   `json:"slow"`
+	Cert     bool   `json:"cert"`
+	Domain   bool   `json:"domain"`
+	Backup   int    `json:"backup"`         // days a backup may be old, 0 is off
+	Remind   int    `json:"remind"`         // minutes, 0 is off. 60 is once, longer repeats.
+	Health   bool   `json:"health"`         // of the drives
+	Buttons  bool   `json:"buttons"`        // under the messages in Telegram
+	Back     string `json:"back,omitempty"` // when it is over: empty is without a sound, "sound", or "change" for no new message
 }
+
+// What happens when a problem is over.
+const (
+	BackSound  = "sound"
+	BackChange = "change"
+)
 
 // Overview is what the first page shows beside the lists.
 type Overview struct {
@@ -211,7 +218,35 @@ type Secrets struct {
 	Ntfy    NtfyLink  `json:"ntfy,omitzero"`
 	Email   EmailLink `json:"email,omitzero"`
 
+	Letters   []Letter         `json:"letters,omitempty"`
+	Morning   int64            `json:"morning,omitempty"`   // the end of the last quiet hours that we told about
+	Broken    map[string]int64 `json:"broken,omitempty"`    // ways that stopped, and since when the others know
+	PauseSaid int64            `json:"pauseSaid,omitempty"` // the last time we said that everything is paused
+	Tally     Tally            `json:"tally,omitzero"`
+
 	BackupKey *backup.Key `json:"backupKey,omitempty"` // locks the backups that go out by themselves
+}
+
+// Letter is a message that is not about a problem. It waits here until every way has it.
+type Letter struct {
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Lines []string `json:"lines,omitempty"`
+	At    int64    `json:"at"`
+	Loud  bool     `json:"loud,omitempty"`
+	ByDay bool     `json:"byDay,omitempty"`
+	To    []string `json:"to"` // the ways that do not have it yet
+}
+
+// Tally is how well this version of Porchlight did.
+type Tally struct {
+	Version string `json:"version"`
+	Since   int64  `json:"since"`
+	Starts  int    `json:"starts"`
+	Crashes int    `json:"crashes"`
+	Errors  int    `json:"errors"`
+	Late    int    `json:"late"` // checks that came much too late
+	Arrived int    `json:"arrived"`
 }
 
 // Device is one that is signed in.
@@ -386,6 +421,9 @@ func (s *Settings) Check() error {
 		if v < 1 || v > 150 {
 			return errors.New("Type a temperature from 1 to 150 °C.")
 		}
+	}
+	if s.Alerts.Back != "" && s.Alerts.Back != BackSound && s.Alerts.Back != BackChange {
+		return errors.New("Porchlight did not understand that.")
 	}
 	if s.Alerts.Backup < 0 || s.Alerts.Backup > 365 {
 		return errors.New("A backup can be up to a year old.")

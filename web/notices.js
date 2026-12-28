@@ -1,8 +1,10 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
-import { ask, clock, counted, fromProxmox, h, isForever, moment, pauseButton, pausedWords } from './ui.js';
+import { ask, clock, counted, fromProxmox, h, isForever, moment, pausedWords } from './ui.js';
 import { aboutBackup, dayAndTime, undoRestore } from './backup.js';
 import { STOPS, STUCK, dayName, everyWord, openAuto } from './autobackup.js';
 import { awayOf } from './containers.js';
+import { pauseButton } from './pause.js';
+import { notSaved, tell } from './toast.js';
 import { WAYS, broken, connected, openWay } from './messages.js';
 import { moveCard } from './move.js';
 import { openSave } from './settings.js';
@@ -30,7 +32,7 @@ export function pauses(app) {
           h('span', { class: 'strong' }, p.name + ' is paused'),
           h('small', {}, `No messages ${pausedWords(p.till)}`),
         ),
-        pauseButton(p.id, p.till, app.refresh),
+        pauseButton(p.id, p.till, app.refresh, p.name),
       ),
     ),
   );
@@ -63,7 +65,7 @@ export function oldHealth(app) {
       things.map((t) =>
         h('a', { class: 'button', href: '/thing/' + t.id }, things.length > 1 ? 'See ' + t.name : 'See it'),
       ),
-      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'health/okay')) }, 'Okay'),
+      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'health/okay'), NO_MORE) }, 'Okay'),
     ),
   );
 }
@@ -100,7 +102,10 @@ export function unsaved(app) {
       ),
       h(
         'button',
-        { class: 'button', onclick: press(app, () => ask('POST', 'no', { backup: list.map((u) => u.thing) })) },
+        {
+          class: 'button',
+          onclick: press(app, () => ask('POST', 'no', { backup: list.map((u) => u.thing) }), NO_MORE),
+        },
         'That is okay',
       ),
     ),
@@ -188,7 +193,11 @@ export function backups(app) {
       over ? 'Some graphs are missing there.' : 'Soon some graphs will be missing there.',
       there('Choose another place', openAuto),
       h('a', { class: 'button', href: '/settings/checks' }, 'Keep less history'),
-      h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'backup/auto/okay')) }, 'Okay'),
+      h(
+        'button',
+        { class: 'button plain', onclick: press(app, () => ask('POST', 'backup/auto/okay'), NO_MORE) },
+        'Okay',
+      ),
     );
   }
   if (!backup.old) return null;
@@ -201,7 +210,7 @@ export function backups(app) {
     there('Save one', openSave),
     h(
       'button',
-      { class: 'button plain', onclick: press(app, () => ask('PATCH', 'settings', { noAskSave: true })) },
+      { class: 'button plain', onclick: press(app, () => ask('PATCH', 'settings', { noAskSave: true }), NO_MORE) },
       'Do not ask',
     ),
   );
@@ -283,17 +292,20 @@ export function notice(app) {
 }
 
 // press runs what a button does. If it fails, the button says why.
-export const press = (app, work) => async (e) => {
+// card is what the corner says when it worked.
+export const press = (app, work, card) => async (e) => {
   const button = e.currentTarget;
   button.disabled = true;
   try {
     await work();
     await app.refresh();
+    if (card) tell(card);
   } catch (err) {
-    button.parentElement.after(h('p', { class: 'wrong-text', role: 'alert' }, err.message));
+    notSaved(err.message);
   }
   button.disabled = false;
 };
+export const NO_MORE = { title: 'Okay, it does not ask again' };
 
 // Something new is in Proxmox. Never add it without asking.
 export function freshGuests(app) {
@@ -318,10 +330,19 @@ export function freshGuests(app) {
           { class: 'buttons' },
           h(
             'button',
-            { class: 'button', onclick: press(app, () => ask('POST', 'things', [fromProxmox(g)])) },
+            {
+              class: 'button',
+              onclick: press(app, () => ask('POST', 'things', [fromProxmox(g)]), {
+                title: `${g.name || g.ref} is watched now`,
+              }),
+            },
             'Watch it',
           ),
-          h('button', { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { guest: g.ref })) }, 'No'),
+          h(
+            'button',
+            { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { guest: g.ref }), NO_MORE) },
+            'No',
+          ),
         ),
       ),
     ),
@@ -338,6 +359,9 @@ export function links(app) {
     { class: 'card rows offers' },
     [...servers].map(([server, list]) => {
       const names = list.map((l) => nameOf(l.thing));
+      const link = async (to) => {
+        for (const l of list) await ask('PATCH', 'things/' + l.thing, { runsOn: to });
+      };
       const all = names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names.at(-1) : names[0];
       return h(
         'div',
@@ -363,15 +387,23 @@ export function links(app) {
             'button',
             {
               class: 'button',
-              onclick: press(app, async () => {
-                for (const l of list) await ask('PATCH', 'things/' + l.thing, { runsOn: server });
+              onclick: press(app, () => link(server), {
+                title: `${all} ${names.length > 1 ? 'run' : 'runs'} on ${nameOf(server)} now`,
+                undo: async () => {
+                  await link('');
+                  await app.refresh();
+                  return `${all}: not linked`;
+                },
               }),
             },
             'Link',
           ),
           h(
             'button',
-            { class: 'button plain', onclick: press(app, () => ask('POST', 'no', { link: list.map((l) => l.thing) })) },
+            {
+              class: 'button plain',
+              onclick: press(app, () => ask('POST', 'no', { link: list.map((l) => l.thing) }), NO_MORE),
+            },
             'No',
           ),
         ),
