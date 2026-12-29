@@ -1,5 +1,6 @@
 // Settings, Messages: Telegram, Discord, ntfy and email. More than one can be on.
 import { ask, command, h, moment, sure } from './ui.js';
+import { watchRows } from './watch.js';
 import { choice, oneAtATime, openers, saver, toggle } from './rows.js';
 
 export const WAYS = {
@@ -374,7 +375,8 @@ function row(app, page, way) {
 }
 
 export function messagesPart(app) {
-  const page = oneAtATime('Messages');
+  const page = oneAtATime('Where they go');
   page.list.append(...Object.keys(WAYS).map((way) => row(app, page, way)));
+  if (connected(app.state).length) page.list.append(watchRows(app));
   return page.el;
 }

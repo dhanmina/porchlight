@@ -27,7 +27,7 @@ export function watchCommand(app, text) {
     return h(
       'p',
       { class: 'small soft' },
-      'The script cannot send email. Set up Telegram, Discord or ntfy in Messages, and it can use that.',
+      'The script cannot send email. Set up Telegram, Discord or ntfy too, and it can use that.',
     );
   }
   return [

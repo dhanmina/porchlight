@@ -22,7 +22,7 @@ import { paintOf } from './colors.js';
 import { comparePage, linesFor } from './compare.js';
 import { lastView } from './nav.js';
 import { pinButton } from './pins.js';
-import { RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
+import { gapsFor, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const KINDS = ['memory', 'cpu', 'disk', 'heat', 'time'];
 const TITLES = { memory: 'Memory', cpu: 'CPU', disk: 'Disk', heat: 'Temp', time: 'Answer time' };
@@ -219,6 +219,7 @@ function browsePage(app) {
           height: 44,
           plain: true,
           sides: same,
+          gaps: data.gaps[r.id],
         }),
       );
     return [
@@ -257,7 +258,7 @@ function browsePage(app) {
           : timeAt(at, values.length, end, step) +
               ': ' +
               (values[at] === null
-                ? missing(secondsAt(at, values.length, end, step), thing?.added ?? 0, downs[r.id], gaps, step)
+                ? missing(secondsAt(at, values.length, end, step), thing?.added ?? 0, downs[r.id], gaps[r.id], step)
                 : say(data.what, values[at])),
       );
       chart.classList.toggle('pointing', at !== null);
@@ -270,6 +271,7 @@ function browsePage(app) {
         filled: true,
         fit: true,
         downs: downs[r.id],
+        gaps: gaps[r.id],
         at,
         label: `${big(WHAT[data.what])} of ${r.name} for the last ${data.range}. ${r.words}`,
       });
@@ -360,6 +362,7 @@ function small(app, g) {
         step: d.step,
         height: 130,
         filled: true,
+        gaps: gapsFor(lines, d),
         fit: g.scale !== 'all',
       });
     })

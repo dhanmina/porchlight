@@ -3,6 +3,32 @@
 <!-- Porchlight shows these lines to people. A new thing is "- What you can do now: why it helps, and where it is."
 What was wrong goes under "### Fixed": "- How it is now: how it was." Say everything that people can notice. -->
 
+## v1.20
+- Know when your server was off: After a power cut you get one message without a sound, with how long it took and what is still down. A box on your Overview says it too.
+- See in every graph when nobody checked: That part is grey, with "Off" or "Not checked". It never counts as down.
+- Read why a number is too high: The message says your limit, what is normal, and what Porchlight sees, like "Only this drive is warmer" or "Most of it is media, 6 GB".
+- Keep years of history in a small file: It needs about a fifth of the space, and your backup is much smaller too. The change happens at the first start.
+- Let others see the page that you share live: It changes by itself every 10 seconds, and says so when your server cannot be reached.
+- Find every setting faster: The menu has three groups, and Alerts has headings. "Pause everything" is the first line there.
+- Choose what makes a sound at night from a list: With search, "Choose all" and "Choose none", in Settings, Quiet hours.
+- Write a note for others right on your Overview: When something on the page that you share is down.
+- Look at your servers in peace: What you know about leaves the top of your Overview. Its line says "Down, you know", and "Tell me again" is on its page.
+- See which time a graph on your Overview shows: The menu has a check at the chosen one.
+
+### Fixed
+- A message about very many things arrives: Before, with 90 long names, it was too long for Telegram and never came.
+- "Undo" goes back to before your first change: Before, it went back only one step.
+- After a start, Porchlight is calm for 30 minutes: Before, it could say that a website is slow, or that the name of a website is wrong, while the internet was still waking up.
+- "No problems" tells the truth after a power cut: Before, an app said "No problems in 365 days", and nothing about the hours without a check.
+- A server that started again is noticed: Also when Porchlight went off together with it.
+- Looking at a graph saves nothing: Before, the buttons for hour, day, week and month changed the graph on your Overview.
+- "Check now" for updates says why it did not work: Before, it said nothing.
+- The card after a switch in Updates says what you changed: Before, it only said "empty".
+- Each number in Compare stands under its name: Before, a long sentence pushed them to the side.
+- A small card never covers the last line of the settings: And it goes away softly.
+- A wrong link to the page that you share has a proper page: Before, it was only "404 page not found".
+- When the page that you share is off, you see that it is off: Before, it looked to you as if others could open it.
+
 ## v1.19
 - See what you changed, and take it back: A small card says it, like "Disk is above: 90%, before: 85%", with "Undo".
 - Hear when something works again: A new message without a sound. Choose how in Settings, Alerts, "When it works again".

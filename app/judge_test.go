@@ -53,11 +53,16 @@ type house struct {
 	now   time.Time
 	fail  map[string]bool
 	mem   float64
-	gone  bool // Proxmox does not answer
+	away  bool                 // it tells when it was off. The other tests only jump over some hours.
+	gone  bool                 // Proxmox does not answer
+	boot  map[string]time.Time // when a server started, and "" is ours
 }
 
 func newHouse(t *testing.T) *house {
-	h := &house{t: t, dir: t.TempDir(), phone: &phone{}, now: time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC), fail: map[string]bool{}, mem: 40}
+	h := &house{t: t, dir: t.TempDir(), phone: &phone{}, now: time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC), fail: map[string]bool{}, mem: 40, boot: map[string]time.Time{}}
+	h.boot[""] = h.now.Add(-240 * time.Hour)
+	uptime = func() time.Duration { return h.now.Sub(h.boot[""]) }
+	t.Cleanup(func() { uptime = check.Uptime })
 	server := httptest.NewServer(h.phone)
 	t.Cleanup(server.Close)
 	check.TelegramAPI = server.URL
@@ -98,7 +103,11 @@ func (h *house) pass(long time.Duration) {
 				results[thing.ID] = check.Failed("It does not answer.")
 			case thing.IsServer():
 				mem := h.mem
-				results[thing.ID] = check.Result{OK: true, Numbers: model.Numbers{CPU: &cpu, Memory: &mem}}
+				numbers := model.Numbers{CPU: &cpu, Memory: &mem}
+				if boot, ok := h.boot[thing.ID]; ok {
+					numbers.Uptime = int64(h.now.Sub(boot).Seconds())
+				}
+				results[thing.ID] = check.Result{OK: true, Numbers: numbers}
 			default:
 				results[thing.ID] = check.Result{OK: true, MS: &ms}
 			}
@@ -106,8 +115,12 @@ func (h *house) pass(long time.Duration) {
 		h.app.mu.Lock()
 		h.app.judge(results, h.now)
 		h.app.store.Add(h.now, results)
+		h.app.checked = h.now
 		h.app.mu.Unlock()
 		h.app.sendAll(context.Background(), h.now)
+		if h.away {
+			h.app.tellAway(context.Background(), h.now)
+		}
 	}
 }
 

@@ -12,7 +12,7 @@ import (
 
 // lately tells the last things that happened, newest first. What is wrong right now
 // is already at the top of the page.
-func (a *App) lately(now time.Time) ([]store.Event, error) {
+func (a *App) lately(gaps []store.Gap, now time.Time) ([]store.Event, error) {
 	since := now.AddDate(0, 0, -7).Unix()
 	past, err := a.store.PastProblems()
 	if err != nil {
@@ -54,6 +54,11 @@ func (a *App) lately(now time.Time) ([]store.Event, error) {
 			main.Text = strings.TrimSuffix(main.Text, " restarted") + " and " + model.Count(len(names)-1, "other") + " restarted"
 		}
 		out = append(out, main)
+	}
+	for _, night := range nights(gaps) {
+		if night.End >= since {
+			out = append(out, store.Event{T: night.Start, Text: night.words().Short()})
+		}
 	}
 	slices.SortStableFunc(out, func(x, y store.Event) int { return cmp.Compare(y.T, x.T) })
 	return out[:min(len(out), 5)], nil

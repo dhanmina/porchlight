@@ -61,13 +61,28 @@ export function titleOf(g, state) {
   return one ? `${one} ${WHAT[g.what]}` : big(WHAT[g.what]);
 }
 
+// When nobody checked, for all lines of one graph together.
+export function gapsFor(lines, { gaps }) {
+  const all = lines.map((l) => gaps[l.id] ?? []);
+  const whole = all.toSorted((a, b) => b.length - a.length)[0] ?? [];
+  return whole.map((g) => {
+    const same = all.every((list) => (list.find((x) => x.end === g.end)?.word ?? g.word) === g.word);
+    return { ...g, word: same || !g.word ? g.word : 'Not checked' };
+  });
+}
+
 // Porchlight gives 40 lines at a time.
 export async function historyOf(what, range, ids) {
   let all = null;
   for (let i = 0; i < ids.length; i += 40) {
     const next = await ask('GET', `history?what=${what}&range=${range}&things=${ids.slice(i, i + 40).join(',')}`);
     all = all
-      ? { ...all, lines: { ...all.lines, ...next.lines }, downs: { ...all.downs, ...next.downs } }
+      ? {
+          ...all,
+          lines: { ...all.lines, ...next.lines },
+          downs: { ...all.downs, ...next.downs },
+          gaps: { ...all.gaps, ...next.gaps },
+        }
       : { ...next, what, range };
   }
   return all;

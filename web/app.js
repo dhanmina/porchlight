@@ -123,6 +123,8 @@ function show() {
 // Undo can change what is on the page. Whoever types goes on typing.
 function redraw() {
   if (!app.state || document.activeElement?.matches('input:not([type=checkbox]), textarea')) return;
+  // What is open inside a page changes itself, or it would close.
+  if (document.querySelector('.inside:not([hidden])')) return dispatchEvent(new Event('undone'));
   const y = scrollY;
   const inner = document.querySelector('.sides > .card')?.scrollTop ?? 0;
   show();

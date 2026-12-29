@@ -45,6 +45,7 @@
   --c7: #00808f;
   --c8: #66706c;
   --down: #f7d3cc;
+  --gap: #e3e8e6;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -75,6 +76,7 @@
   --c7: #56c4d3;
   --c8: #a9b3ae;
   --down: #5a2620;
+  --gap: #2d3633;
 }
 
 * {

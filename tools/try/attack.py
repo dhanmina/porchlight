@@ -120,7 +120,8 @@ def shared(home):
     home.ok('PATCH', '/api/share', {'on': True, 'title': '<script>x</script>', 'note': '"><img src=x onerror=alert(1)>'})
     code, text = raw(home, 'GET', page)[:2]
     ok('it is open when it is on', code == 200, code)
-    ok('nothing typed there becomes code', '<script' not in text and '<img' not in text, text)
+    # One script is ours, and the browser runs nothing else.
+    ok('nothing typed there becomes code', text.count('<script') == 1 and '<script>x' not in text and '<img' not in text, text)
     ok('no address or port on it', not re.search(r'\b\d+\.\d+\.\d+\.\d+\b|:\d{4}\b', text.split('</style>')[1]), text[-900:])
     for wrong in ('/status/', '/status/' + link[:-1], page + '/..', page + '%00', '/status/' + 'a' * 4000, '/status/' + link.upper()):
         ok(f'no page at {wrong[:30]}', raw(home, 'GET', wrong)[0] in (301, 307, 400, 404), wrong[:60])

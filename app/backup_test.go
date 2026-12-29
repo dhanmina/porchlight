@@ -98,7 +98,7 @@ func TestLately(t *testing.T) {
 	h.pass(5 * time.Minute)
 	h.app.store.AddNote("media", "Restarted", h.now)
 	h.app.store.AddNote("pve", "Restarted", h.now.Add(-20*time.Second))
-	list, err := h.app.lately(h.now)
+	list, err := h.app.lately(nil, h.now)
 	if err != nil || len(list) != 2 {
 		t.Fatalf("%v %+v", err, list)
 	}

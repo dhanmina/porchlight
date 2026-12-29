@@ -219,6 +219,7 @@ type Secrets struct {
 	Email   EmailLink `json:"email,omitzero"`
 
 	Letters   []Letter         `json:"letters,omitempty"`
+	Away      *AwayNote        `json:"away,omitempty"`      // Porchlight was off, and tells about it
 	Morning   int64            `json:"morning,omitempty"`   // the end of the last quiet hours that we told about
 	Broken    map[string]int64 `json:"broken,omitempty"`    // ways that stopped, and since when the others know
 	PauseSaid int64            `json:"pauseSaid,omitempty"` // the last time we said that everything is paused

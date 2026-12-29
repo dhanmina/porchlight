@@ -9,5 +9,5 @@
     "types": [],
     "strict": false
   },
-  "include": ["../web/*.js"]
+  "include": ["../web/*.js", "../web/share/*.js"]
 }

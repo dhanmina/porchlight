@@ -238,22 +238,34 @@ class Home:
         servers['nas'] = (0.07, 0.61, 0.19)
         broke = now - 3 * 3600 - 900
         fixed = broke + 720
-        rows = []
+        # A thing has a short number, and a value is a whole number.
+        numbers, rows = {}, []
+
+        def number(thing):
+            if thing not in numbers:
+                db.execute('INSERT OR IGNORE INTO name (thing) VALUES (?)', (thing,))
+                numbers[thing] = db.execute('SELECT id FROM name WHERE thing = ?', (thing,)).fetchone()[0]
+            return numbers[thing]
+
+        def row(step, thing, t, *values):
+            rows.append((step, number(thing), t, *(None if v is None else round(v * many) for v, many in zip(values, (10, 10, 10, 100, 10)))))
+
+        spans = ((0, 1, 30), (300, 9, 300), (3600, 35, 3600), (86400, 365, 86400))
         for name, id in self.ids.items():
-            for step, days, every in ((0, 2, 30), (300, 9, 300), (3600, 365, 3600)):
+            for step, days, every in spans:
                 for t in range((now - days * 86400) // every * every, now, every):
                     if broke <= t < fixed and name in ('media', 'Jellyfin', 'Navidrome', 'Immich'):
                         continue
                     wave = math.sin(t / 13750) + 0.4 * math.sin(t / 2100 + len(name)) + rnd.gauss(0, 0.3)
                     if name in servers:
                         cpu, memory, disk = servers[name]
-                        rows.append((step, id, t, None, max(0.3, 100 * cpu * (1 + 0.4 * wave)), min(99, 100 * memory * (1 + 0.04 * wave)), None if not disk else 100 * disk - 4 * (now - t) / 86400 / 365, 45 + 3 * wave if name in ('pve', 'nas') else None))
+                        row(step, id, t, None, max(0.3, 100 * cpu * (1 + 0.4 * wave)), min(99, 100 * memory * (1 + 0.04 * wave)), None if not disk else 100 * disk - 4 * (now - t) / 86400 / 365, 45 + 3 * wave if name in ('pve', 'nas') else None)
                     else:
-                        rows.append((step, id, t, max(1, (38 if name == 'Internet' else 9 + len(name)) * (1 + 0.15 * wave)), None, None, None, None))
+                        row(step, id, t, max(1, (38 if name == 'Internet' else 9 + len(name)) * (1 + 0.15 * wave)), None, None, None, None)
         for d in self.DRIVES:
-            for step, days, every in ((300, 9, 300), (3600, 365, 3600)):
+            for step, days, every in spans[1:]:
                 for t in range((now - days * 86400) // every * every, now, every):
-                    rows.append((step, f"{self.ids['nas']}:{d['id']}", t, None, None, None, 100 * d['used'] / d['total'] - 6 * (now - t) / 86400 / 365, d['heat'] + 2 * math.sin(t / 13750)))
+                    row(step, f"{self.ids['nas']}:{d['id']}", t, None, None, None, 100 * d['used'] / d['total'] - 6 * (now - t) / 86400 / 365, d['heat'] + 2 * math.sin(t / 13750))
         db.executemany('INSERT OR REPLACE INTO history VALUES (?,?,?,?,?,?,?,?)', rows)
         for name in (x for x in ('media', 'Jellyfin', 'Navidrome', 'Immich') if x in self.ids):
             db.execute('INSERT INTO outage (thing, start, end) VALUES (?,?,?)', (self.ids[name], broke, fixed))

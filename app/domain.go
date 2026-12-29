@@ -28,16 +28,19 @@ func (a *App) watchDomains(ctx context.Context) {
 
 func (a *App) askDomains(ctx context.Context, tried map[string]time.Time, now time.Time) {
 	a.mu.Lock()
-	hosts := []string{}
+	hosts, again := []string{}, time.Hour
+	if a.away.ran < calmStart {
+		again = 10 * time.Minute // after a power cut the internet comes back later than we do
+	}
 	for _, t := range a.settings.Things {
 		host := domainHost(t)
-		if a.settings.Alerts.Domain && host != "" && now.Sub(tried[host]) > time.Hour && now.Unix()-a.domains[host].Checked > 24*3600 {
+		if a.settings.Alerts.Domain && host != "" && now.Sub(tried[host]) >= again && now.Unix()-a.domains[host].Checked > 24*3600 {
 			hosts = append(hosts, host)
 		}
 	}
 	a.mu.Unlock()
 	for _, host := range hosts {
-		if now.Sub(tried[host]) < time.Hour { // two pages of one website
+		if now.Sub(tried[host]) < again { // two pages of one website
 			continue
 		}
 		tried[host] = now

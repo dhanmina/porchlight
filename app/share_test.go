@@ -1,10 +1,14 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -86,13 +90,24 @@ func TestSharedPageHasNoSecrets(t *testing.T) {
 	if strings.Count(text, "<ul>") != 1 || !strings.Contains(text, "%ROWS% &amp;amp;") {
 		t.Error("the note became a part of the page")
 	}
-	for _, bad := range []string{"SECRET", "<script", "<img", "<b>Home", ">media", "pve", "Manila", "node/", Version + "<", "8096", "%TITLE%", "%LIGHT%"} {
+	for _, bad := range []string{"SECRET", "<script>alert", "<img", "<b>Home", ">media", "pve", "Manila", "node/", Version + "<", "8096", "%TITLE%", "%LIGHT%"} {
 		if strings.Contains(text, bad) {
 			t.Errorf("%q is on the page", bad)
 		}
 	}
-	if csp := head.Get("Content-Security-Policy"); strings.Contains(csp, "script") || !strings.Contains(csp, "default-src 'none'") || head.Get("X-Robots-Tag") == "" || head.Get("Set-Cookie") != "" {
+	if csp := head.Get("Content-Security-Policy"); strings.Count(csp, "script") != 1 || !strings.Contains(csp, "script-src '"+shareScript+"'") || !strings.Contains(csp, "default-src 'none'") || head.Get("X-Robots-Tag") == "" || head.Get("Set-Cookie") != "" {
 		t.Error(head)
+	}
+	script := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllStringSubmatch(text, -1)
+	if len(script) != 1 {
+		t.Fatal("scripts on the page:", len(script))
+	}
+	if sum := sha256.Sum256([]byte(script[0][1])); "sha256-"+base64.StdEncoding.EncodeToString(sum[:]) != shareScript {
+		t.Error("the browser would not run the script")
+	}
+	code, live, head := get("/status/" + page.Link + "/now")
+	if code != 200 || strings.Contains(live, "SECRET") || strings.Contains(live, onlyOwner) || !strings.Contains(live, "is down") || head.Get("Cache-Control") != "no-store" {
+		t.Error(code, live)
 	}
 	same := ""
 	for _, path := range []string{"/status/x", "/status/" + page.Link + "0", "/status/" + page.Link[1:], "/status/", "/status/home", "/status/" + strings.Repeat("a", 5000), "/status/..%2f" + page.Link, "/status/" + page.Link + "/x"} {
@@ -108,6 +123,9 @@ func TestSharedPageHasNoSecrets(t *testing.T) {
 		h.app.change(func(s *model.Settings) error { off(s); return nil })
 		if code, text, _ := get("/status/" + page.Link); code != 404 || text != same {
 			t.Error("still open")
+		}
+		if code, text, _ := get("/status/" + page.Link + "/now"); code != 404 || !strings.Contains(text, "gone") || strings.Contains(text, "Jellyfin") {
+			t.Error("still open", text)
 		}
 		h.app.change(func(s *model.Settings) error { s.Share.On = true; return nil })
 	}
@@ -240,5 +258,45 @@ func TestNote(t *testing.T) {
 	write(0)
 	if run(48*time.Hour) == "" {
 		t.Fatal("it stays until the owner takes it away")
+	}
+}
+
+// Only the owner sees the page while it is off, and the line about it is never for others.
+func TestSharedPageForTheOwner(t *testing.T) {
+	h := newHouse(t)
+	h.pass(20 * time.Minute)
+	page := share(h)
+	h.app.checked = time.Now()
+	h.app.change(func(s *model.Settings) error { s.Share.On = false; return nil })
+	w := httptest.NewRecorder()
+	if err := h.app.signIn(w, httptest.NewRequest("POST", "/", nil)); err != nil {
+		t.Fatal(err)
+	}
+	all := w.Result().Cookies()
+	cookie := all[slices.IndexFunc(all, func(c *http.Cookie) bool { return c.Name == cookieName })]
+	get := func(owner bool, end string) (int, string) {
+		r := httptest.NewRequest("GET", "/status/"+page.Link+end, nil)
+		if owner {
+			r.AddCookie(cookie)
+		}
+		w := httptest.NewRecorder()
+		h.app.routes().ServeHTTP(w, r)
+		return w.Code, w.Body.String()
+	}
+	for _, end := range []string{"", "/now"} {
+		if code, text := get(true, end); code != 200 || !strings.Contains(text, onlyOwner) {
+			t.Error(end, code, text)
+		}
+		if code, text := get(false, end); code != 404 || strings.Contains(text, onlyOwner) {
+			t.Error(end, code)
+		}
+	}
+	h.app.change(func(s *model.Settings) error { s.Share.On = true; return nil })
+	for _, owner := range []bool{true, false} {
+		for _, end := range []string{"", "/now"} {
+			if code, text := get(owner, end); code != 200 || strings.Contains(text, onlyOwner) {
+				t.Error(owner, end, code)
+			}
+		}
 	}
 }

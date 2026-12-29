@@ -4,8 +4,10 @@ import (
 	"cmp"
 	"fmt"
 	"html"
+	"slices"
 	"strings"
 	"time"
+	"unicode/utf16"
 )
 
 // Title is the first line of the message, and the sentence on the main page.
@@ -184,16 +186,16 @@ func (p *Problem) Lines(s Settings) []string {
 			}
 		}
 		if len(down) > 0 {
-			out = append(out, "Down: "+strings.Join(down, ", ")+".")
+			out = append(out, "Down: "+Names(down)+".")
 			if len(over) > 0 {
-				out = append(out, "Over: "+strings.Join(over, ", ")+".")
+				out = append(out, "Over: "+Names(over)+".")
 			}
 			return append(out, "Since "+clockWords(start, s.Look)+".")
 		}
-		return []string{strings.Join(over, ", ") + "."}
+		return []string{Names(over) + "."}
 	case p.Kind == IsLost && p.End == 0 && p.Side == LostGone:
 		if len(p.Members) > 1 {
-			return []string{strings.Join(p.Members, ", ") + ".", "Docker does not have them any more. If you removed them, remove them in Porchlight too."}
+			return []string{Names(p.Members) + ".", "Docker does not have them any more. If you removed them, remove them in Porchlight too."}
 		}
 		return []string{"Docker does not have it any more. If you removed it, remove it in Porchlight too."}
 	case p.Kind == IsLost && p.End == 0:
@@ -246,10 +248,10 @@ func (p *Problem) Lines(s Settings) []string {
 		out = append(out, fmt.Sprintf("It answers in %s, normally %s.", msWords(p.Value), msWords(p.Limit)))
 	}
 	if len(p.Members) > 0 {
-		out = append(out, "Stopped with it: "+strings.Join(p.Members, ", ")+".")
+		out = append(out, "Stopped with it: "+Names(p.Members)+".")
 	}
 	if p.Clue != "" {
-		out = append(out, p.Clue)
+		out = append(out, strings.Split(p.Clue, "\n")...)
 	}
 	return out
 }
@@ -273,13 +275,51 @@ func (p *Problem) Words(s Settings) Message {
 	return m
 }
 
+// Telegram refuses a message above 4096 letters, and then nothing arrives. A name can have 80
+// and the note of the owner 1000, so there is room for both and for what a button adds.
+const (
+	mostLetters = 3800
+	mostNames   = 1000 // in one line
+)
+
+// Names is a list for a message, like "a, b and 75 more".
+func Names(all []string) string {
+	long := 0
+	for i, name := range all {
+		if long += letters(name) + 2; long > mostNames && i > 0 && i < len(all)-1 {
+			return strings.Join(all[:i], ", ") + fmt.Sprintf(" and %d more", len(all)-i)
+		}
+	}
+	return strings.Join(all, ", ")
+}
+
+// letters counts the way Telegram does.
+func letters(text string) int {
+	n := 0
+	for _, r := range text {
+		n += utf16.RuneLen(r)
+	}
+	return n
+}
+
+// fits gives the lines that have room, and says how many do not.
+func (m Message) fits(most int) []string {
+	left := most - letters(m.Title) - letters(m.Note) - letters(m.State) - 40
+	for i, line := range m.Lines {
+		if left -= letters(line) + 1; left < 0 {
+			return append(slices.Clone(m.Lines[:i]), fmt.Sprintf("And %d more.", len(m.Lines)-i))
+		}
+	}
+	return m.Lines
+}
+
 // HTML is the message for Telegram.
 func (m Message) HTML() string {
 	lines := []string{m.Ready}
 	if m.Ready == "" {
 		lines[0] = "<b>" + html.EscapeString(m.Title) + "</b>"
 	}
-	for _, line := range m.Lines {
+	for _, line := range m.fits(mostLetters) {
 		lines = append(lines, html.EscapeString(line))
 	}
 	if m.Note != "" {

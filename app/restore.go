@@ -366,7 +366,9 @@ func (a *App) prepare(dir, password string, at int64) (what model.Restored, err 
 	if settings.Form > model.Form {
 		return what, bad("This backup is from a newer Porchlight. Update this one first.")
 	}
-	if err := store.Settle(dir, time.Unix(at, 0)); errors.Is(err, store.ErrBroken) {
+	if err := store.Settle(dir, time.Unix(at, 0)); errors.Is(err, store.ErrNewer) {
+		return what, bad("This backup is from a newer Porchlight. Update this one first.")
+	} else if errors.Is(err, store.ErrBroken) {
 		return what, bad(backup.ErrHalf.Error())
 	} else if err != nil {
 		return what, err

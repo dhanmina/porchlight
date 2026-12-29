@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/dhanmina/porchlight/check"
@@ -10,16 +11,23 @@ import (
 type Gap struct {
 	Start int64 `json:"start"`
 	End   int64 `json:"end"`
+
+	// Only when it took long enough to talk about it.
+	Why  string   `json:"why,omitempty"`
+	Off  []string `json:"off,omitempty"` // servers that were off too
+	Okay bool     `json:"-"`
 }
 
 func (s *Store) Gaps(since time.Time) ([]Gap, error) {
-	return s.readGaps("SELECT start, end FROM gap WHERE end > ? ORDER BY start DESC LIMIT 200", since.Unix())
+	return s.readGaps(selectGap+"end > ? ORDER BY gap.start DESC LIMIT 200", since.Unix())
 }
 
 // EmptyGaps are not filled yet. Proxmox needs a moment to write down the last minutes.
 func (s *Store) EmptyGaps(now time.Time) ([]Gap, error) {
-	return s.readGaps("SELECT start, end FROM gap WHERE filled = 0 AND start > ? AND end < ?", now.Add(-23*time.Hour).Unix(), now.Add(-2*time.Minute).Unix())
+	return s.readGaps(selectGap+"filled = 0 AND gap.start > ? AND end < ?", now.Add(-23*time.Hour).Unix(), now.Add(-2*time.Minute).Unix())
 }
+
+const selectGap = "SELECT gap.start, end, ifnull(why, ''), ifnull(off, 'null'), ifnull(okay, 0) FROM gap LEFT JOIN away ON away.start = gap.start WHERE "
 
 func (s *Store) readGaps(query string, args ...any) ([]Gap, error) {
 	rows, err := s.DB.Query(query, args...)
@@ -30,7 +38,11 @@ func (s *Store) readGaps(query string, args ...any) ([]Gap, error) {
 	out := []Gap{}
 	for rows.Next() {
 		var g Gap
-		if err := rows.Scan(&g.Start, &g.End); err != nil {
+		var off string
+		if err := rows.Scan(&g.Start, &g.End, &g.Why, &off, &g.Okay); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(off), &g.Off); err != nil {
 			return nil, err
 		}
 		out = append(out, g)
@@ -53,6 +65,10 @@ func (s *Store) FillGap(thing string, g Gap, past []check.Past, every int64) err
 		return err
 	}
 	defer tx.Rollback()
+	n, err := s.numberOf(tx, thing)
+	if err != nil {
+		return err
+	}
 	between := func(a, b *float64, part float64) *float64 {
 		if a == nil || b == nil {
 			return nil
@@ -72,17 +88,17 @@ func (s *Store) FillGap(thing string, g Gap, past []check.Past, every int64) err
 				continue
 			}
 			part := float64(t-from) / float64(to-from)
-			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (0, ?, ?, NULL, ?, ?, ?, NULL)", thing, t, between(c1, c2, part), between(m1, m2, part), between(d1, d2, part)); err != nil {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (0, ?, ?, NULL, ?, ?, ?, NULL)", n, t, s.small("cpu", between(c1, c2, part)), s.small("memory", between(m1, m2, part)), s.small("disk", between(d1, d2, part))); err != nil {
 				return err
 			}
 		}
 	}
 	// The bigger steps of that time may be finished already.
-	for _, step := range []int64{StepFive, StepHour} {
+	for _, step := range []int64{StepFive, StepHour, StepDay} {
 		_, err := tx.Exec(`INSERT OR IGNORE INTO history
-			SELECT ?1, thing, t / ?1 * ?1, avg(ms), avg(cpu), avg(memory), avg(disk), avg(heat)
+			SELECT ?1, thing, t / ?1 * ?1, `+s.averages()+`
 			FROM history WHERE step = 0 AND thing = ?2 AND t >= ?3 / ?1 * ?1 AND t < ?4 AND t / ?1 * ?1 <= (SELECT max(t) FROM history WHERE step = ?1) GROUP BY t / ?1`,
-			step, thing, g.Start, g.End)
+			step, n, g.Start, g.End)
 		if err != nil {
 			return err
 		}

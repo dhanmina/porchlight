@@ -1,7 +1,19 @@
 // The settings of one server or website.
 import { ask, fromHeat, h, heatUnit, icon, isPhone, scriptCommand, sure, toHeat, span } from './ui.js';
 import { tabNow } from './nav.js';
-import { AFTER, choice, line, number, openers, sameWidth, saver, select, toggle, wordFor } from './rows.js';
+import {
+  AFTER,
+  choice,
+  line,
+  number,
+  openers,
+  roomForCards,
+  sameWidth,
+  saver,
+  select,
+  toggle,
+  wordFor,
+} from './rows.js';
 import { shareSwitch } from './share.js';
 import { tell } from './toast.js';
 import { hide } from './settings.js';
@@ -217,7 +229,7 @@ export function settingsPanel(app, id, panel, cleared) {
       ),
       t.server && group('Script', scriptRow(app, t)),
       group(
-        'History',
+        'Delete',
         h(
           'div',
           { class: 'choice' },
@@ -274,6 +286,7 @@ export function settingsPanel(app, id, panel, cleared) {
   );
   requestAnimationFrame(grow);
   sameWidth(panel);
+  requestAnimationFrame(() => roomForCards(panel));
   panel.scrollTop = place;
 }
 

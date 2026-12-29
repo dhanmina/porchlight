@@ -368,7 +368,7 @@ export const isForever = (t) => t >= FOREVER;
 export const pausedWords = (t) =>
   isForever(t) ? 'until you turn it on' : 'until ' + (t - Date.now() / 1000 > 72000 ? moment(t) : clock(t));
 
-// A button that opens a small list. Each line has its words and what it does.
+// A button that opens a small list. Each line has its words, what it does, and if it is chosen.
 export function menuButton(words, lines, look = '') {
   const popup = h('div', { class: 'popup', hidden: true });
   const show = (yes) => {
@@ -378,12 +378,19 @@ export function menuButton(words, lines, look = '') {
     const { left, right } = popup.getBoundingClientRect();
     if (yes && (left < 8 || right > innerWidth - 8)) popup.classList.add('other-side');
   };
-  for (const [text, work] of lines) {
+  for (const [text, work, chosen] of lines) {
     const pick = (e) => {
       show(false);
       return work(e);
     };
-    popup.append(h('button', { type: 'button', onclick: pick }, text));
+    popup.append(
+      h(
+        'button',
+        { type: 'button', 'aria-current': chosen && 'true', onclick: pick },
+        text,
+        chosen && icon('check', 18),
+      ),
+    );
   }
   const open = () => show(popup.hidden);
   const button = h('button', { class: 'button ' + look, 'aria-expanded': 'false', onclick: open }, words);

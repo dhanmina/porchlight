@@ -119,7 +119,7 @@ export function draw(svg, data) {
   const paint = () => {
     const width = svg.clientWidth;
     if (!width) return;
-    const { lines, what, end, step, height = 280, plain, filled, downs = [], limit, at, label } = data;
+    const { lines, what, end, step, height = 280, plain, filled, downs = [], gaps = [], limit, at, label } = data;
     const names = data.names && !(data.names === 'only' && width < 520);
     const count = lines[0]?.values.length || 1;
     const left = plain ? 0 : LEFT,
@@ -152,6 +152,27 @@ export function draw(svg, data) {
       const v = least + (most - least) * share;
       parts.push(s('path', { d: `M${left} ${y(v)}H${width - right}`, stroke: 'var(--grid)' }));
       if (!plain) parts.push(s('text', { x: 0, y: y(v) + 4 }, say(what, v).replace('under 1 ms', '0 ms')));
+    }
+    // Nobody checked in this time. What Proxmox remembers of it is still a line.
+    for (const g of gaps) {
+      const from = where(g.start),
+        to = where(g.end);
+      const middle = (g.start + g.end) / 2;
+      const block = Math.round((middle - start) / step - 0.5);
+      if (!g.word || to - from < 3 || lines.some((l) => (l.values[block] ?? null) !== null)) continue;
+      parts.push(
+        s('rect', {
+          x: from,
+          y: top,
+          width: to - from,
+          height: floor - top,
+          fill: 'var(--gap)',
+          opacity: plain ? 0.4 : 0.75,
+        }),
+      );
+      if (plain || to - from < g.word.length * 7.4 + 8) continue;
+      const words = { x: (from + to) / 2, y: (top + floor) / 2 + 4, 'text-anchor': 'middle' };
+      parts.push(s('text', words, g.word));
     }
     let taken = Infinity;
     // From new to old, so the newest name wins when two are too close.
@@ -250,7 +271,8 @@ export function draw(svg, data) {
 // What to say about a moment without a value.
 export function missing(t, watched, downs, gaps = [], step = 0) {
   if (t < watched) return 'not watched yet';
-  if (gaps.some((g) => g.start <= t && t - step <= g.end)) return 'Porchlight was off';
+  const gap = gaps.find((g) => g.start <= t && t - step <= g.end);
+  if (gap) return gap.word?.toLowerCase() || 'Porchlight was off';
   return downs.some((d) => d.start <= t && t <= (d.end ?? Infinity)) ? 'down' : 'no answer';
 }
 

@@ -113,6 +113,7 @@ func (a *App) routes() http.Handler {
 	private("POST /api/containers", a.chooseContainers)
 	private("POST /api/here", a.watchHere)
 	private("POST /api/order", a.reorder)
+	private("POST /api/away/okay", a.okayAway)
 	private("GET /api/news", a.newsOf)
 	private("POST /api/pause", a.pause)
 	private("POST /api/problems/{id}/{do}", a.choose)
@@ -160,7 +161,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("GET /healthz", a.healthy)
 	mux.HandleFunc("GET /status/{link}", a.sharedPage)
 	mux.HandleFunc("GET /status/figtree.woff2", sharedFont)
-	mux.HandleFunc("/status/", http.NotFound)
+	mux.HandleFunc("GET /status/{link}/now", a.sharedNow)
+	mux.HandleFunc("/status/", noSharedPage)
 	mux.HandleFunc("/api/", http.NotFound)
 	mux.HandleFunc("/", webPages())
 

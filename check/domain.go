@@ -136,7 +136,7 @@ func getJSON(ctx context.Context, address string, most int64, into any) (int, er
 	req.Header.Set("Accept", "application/rdap+json, application/json")
 	res, err := registryHTTP.Do(req)
 	if err != nil {
-		return 0, errors.New(PlainError(err))
+		return 0, errors.New(serviceError(err))
 	}
 	defer res.Body.Close()
 	if res.StatusCode != 200 {

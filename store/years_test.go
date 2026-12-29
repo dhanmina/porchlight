@@ -31,15 +31,21 @@ func TestYears(t *testing.T) {
 	}
 	fill := func(step, seconds int, length time.Duration) {
 		_, err := s.DB.Exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?), k(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM k WHERE i < ?)
-			INSERT INTO history SELECT ?, 'thing-' || printf('%02d', k.i), ? - n.i * ?, 20 + n.i % 7 + 0.31, 5 + n.i % 11 + 0.27, 40.5, 30 + n.i % 3 + 0.1, 45.0 FROM k, n`,
+			INSERT INTO history SELECT ?, k.i + 1, ? - n.i * ?, 203 + n.i % 70, 52 + n.i % 110, 405, 3001 + n.i % 30, 450 FROM k, n`,
 			int(length.Seconds())/seconds-1, things-1, step, now.Unix()/int64(seconds)*int64(seconds), seconds)
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
-	fill(StepRaw, 30, 48*time.Hour)
+	for i := range things {
+		if _, err := s.DB.Exec("INSERT INTO name VALUES (?, ?)", i+1, fmt.Sprintf("thing-%02d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fill(StepRaw, 30, 24*time.Hour)
 	fill(StepFive, 300, 9*24*time.Hour)
-	fill(StepHour, 3600, time.Duration(years)*365*24*time.Hour)
+	fill(StepHour, 3600, hourDays*24*time.Hour)
+	fill(StepDay, 86400, time.Duration(years)*365*24*time.Hour)
 	if _, err := s.DB.Exec("WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO outage (thing, start, end) SELECT 'thing-' || printf('%02d', i % ?), ? - i * 7200, ? - i * 7200 + 600 FROM n", years*4000, things, now.Unix(), now.Unix()); err != nil {
 		t.Fatal(err)
 	}

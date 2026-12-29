@@ -94,6 +94,7 @@ func (a *App) messenger(ctx context.Context) {
 			a.checkWays(ctx)
 		}
 		a.sendAll(ctx, time.Now())
+		a.tellAway(ctx, time.Now())
 		a.mu.Lock()
 		holds := a.holds(time.Now())
 		a.mu.Unlock()
@@ -695,16 +696,12 @@ func (a *App) tellAll(ctx context.Context, m model.Message, old map[string]strin
 			sent[ways[i]] = first
 			continue
 		}
-		id, err := send(ctx, m, first, "porchlight-update", true)
-		var refused *check.Refused
-		if first != "" && errors.As(err, &refused) && refused.Code != 429 { // somebody deleted it
-			id, err = send(ctx, m, "", "porchlight-update", true)
-		}
+		id, err := sendOrChange(ctx, send, m, first, "porchlight-update")
 		if err != nil {
 			logs.Warn("messages", "could not send a message with "+ways[i], err)
 			continue
 		}
-		sent[ways[i]] = cmp.Or(id, first)
+		sent[ways[i]] = id
 	}
 	return sent
 }

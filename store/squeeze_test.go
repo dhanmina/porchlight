@@ -44,12 +44,12 @@ func TestFastWayIsRight(t *testing.T) {
 			}
 		}
 	}
-	for _, step := range []struct{ from, to int }{{StepRaw, StepFive}, {StepFive, StepHour}} {
+	for _, step := range []struct{ from, to int }{{StepRaw, StepFive}, {StepFive, StepHour}, {StepHour, StepDay}} {
 		var wrong, all int
-		err := s.DB.QueryRow(`WITH plain AS (SELECT thing, t / ?2 * ?2 AS b, avg(ms) AS ms, avg(cpu) AS cpu FROM history WHERE step = ?1 AND t < ?3 GROUP BY 1, 2)
-			SELECT count(*), total(h.t IS NULL OR abs(ifnull(plain.ms, -1) - ifnull(h.ms, -1)) > 0.001 OR abs(ifnull(plain.cpu, -1) - ifnull(h.cpu, -1)) > 0.001)
+		err := s.DB.QueryRow(`WITH plain AS (SELECT thing, t / ?2 * ?2 AS b, avg(ms) AS ms, avg(cpu) AS cpu FROM history WHERE step = ?1 AND t < ?3 AND t >= (SELECT min(t) / ?2 * ?2 + ?2 FROM history WHERE step = ?1) GROUP BY 1, 2)
+			SELECT count(*), total(h.t IS NULL OR abs(ifnull(plain.ms, -1) - ifnull(h.ms, -1)) > 0.501 OR abs(ifnull(plain.cpu, -1) - ifnull(h.cpu, -1)) > 0.501)
 			FROM plain LEFT JOIN history h ON h.step = ?2 AND h.thing = plain.thing AND h.t = plain.b`, step.from, step.to, s.finished(step.to)).Scan(&all, &wrong)
-		if err != nil || wrong != 0 || all < 50 {
+		if err != nil || wrong != 0 || step.to != StepDay && all < 30 {
 			t.Fatalf("%d of %d blocks of %d s are wrong: %v", wrong, all, step.to, err)
 		}
 	}
@@ -82,7 +82,7 @@ func TestFastWayIsRight(t *testing.T) {
 	// What is too old goes, and nothing else.
 	var before, after int
 	count := func(n *int) {
-		s.DB.QueryRow("SELECT count(*) FROM history WHERE step = 0 AND t >= ?", now.AddDate(0, 0, -2).Unix()).Scan(n)
+		s.DB.QueryRow("SELECT count(*) FROM history WHERE step = 0 AND t >= ?", now.AddDate(0, 0, -1).Unix()).Scan(n)
 	}
 	count(&before)
 	s.swept = time.Time{}
@@ -91,7 +91,7 @@ func TestFastWayIsRight(t *testing.T) {
 	}
 	count(&after)
 	var left int
-	s.DB.QueryRow("SELECT count(*) FROM history WHERE step = 0 AND t < ?", now.AddDate(0, 0, -2).Unix()).Scan(&left)
+	s.DB.QueryRow("SELECT count(*) FROM history WHERE step = 0 AND t < ?", now.AddDate(0, 0, -1).Unix()).Scan(&left)
 	if left != 0 || before != after || after == 0 {
 		t.Fatalf("%d old ones left, %d before, %d after", left, before, after)
 	}

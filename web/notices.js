@@ -1,5 +1,5 @@
 // The boxes above the lists: what waits for an answer, or is easy to forget.
-import { ask, clock, counted, fromProxmox, h, isForever, moment, pausedWords } from './ui.js';
+import { ask, clock, counted, day, fromProxmox, h, isForever, moment, pausedWords, span } from './ui.js';
 import { aboutBackup, dayAndTime, undoRestore } from './backup.js';
 import { STOPS, STUCK, dayName, everyWord, openAuto } from './autobackup.js';
 import { awayOf } from './containers.js';
@@ -35,6 +35,34 @@ export function pauses(app) {
         pauseButton(p.id, p.till, app.refresh, p.name),
       ),
     ),
+  );
+}
+
+// Porchlight or the whole server was off. It goes away by itself after a week.
+export function nobodyChecked(app) {
+  const { away, now } = app.state;
+  if (!away) return null;
+  const { times, long, start, end, why } = away;
+  const at = (t, near) => (day(t) === day(near) ? clock(t) : moment(t));
+  const until = at(end, day(start) === day(now) ? now : start);
+  return h(
+    'div',
+    { class: 'card notice', role: 'status' },
+    h(
+      'span',
+      {},
+      h(
+        'b',
+        { class: 'strong' },
+        (why === 'server' ? 'Your server was off' : 'Porchlight was off') + (times > 1 ? ` ${times} times. ` : '. '),
+      ),
+      h(
+        'span',
+        { class: 'soft' },
+        `For ${span(long)}${times > 1 ? ' together' : ''}, from ${at(start, now)} to ${until}. Nothing was checked in that time.`,
+      ),
+    ),
+    h('button', { class: 'button plain', type: 'button', onclick: press(app, () => ask('POST', 'away/okay')) }, 'Okay'),
   );
 }
 
@@ -192,7 +220,6 @@ export function backups(app) {
       `Your backup is ${over ? '' : 'almost '}too big for ${place}.`,
       over ? 'Some graphs are missing there.' : 'Soon some graphs will be missing there.',
       there('Choose another place', openAuto),
-      h('a', { class: 'button', href: '/settings/checks' }, 'Keep less history'),
       h(
         'button',
         { class: 'button plain', onclick: press(app, () => ask('POST', 'backup/auto/okay'), NO_MORE) },

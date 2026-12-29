@@ -18,10 +18,12 @@ export function pauseButton(thing, until, changed, name) {
       key: 'pause ' + thing,
       title: wordsFor(t),
       text: t === 0 ? '' : 'You get no messages about it',
-      undo: async () => {
-        await send(until > now ? until : 0);
+      was: until > now ? until : 0,
+      now: t < 0 ? 2 ** 40 : t,
+      undo: async (first) => {
+        await send(first);
         await changed();
-        return wordsFor(until > now ? until : 0);
+        return wordsFor(first);
       },
     });
     changed();

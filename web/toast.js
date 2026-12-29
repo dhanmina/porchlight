@@ -5,19 +5,59 @@ import { h, icon, isPhone } from './ui.js';
 
 /**
  * title is what changed, by its name. A new card with the same key takes the place of the old one.
- * @typedef {{title: any, text?: any, undo?: () => Promise<any>, action?: [string, () => void], bad?: boolean, key?: string}} Card
+ * was and now are what it was before and is now. When the old card is still there, its "was" counts,
+ * so Undo goes back to the value before the first change.
+ * @typedef {{title: any, text?: any, undo?: (first?: any) => Promise<any>, action?: [string, () => void], bad?: boolean, key?: string, was?: any, now?: any}} Card
  */
 
 const place = h('div', { class: 'toasts' });
 let cards = []; // the oldest first
 let held = false; // a mouse is on them, so nothing moves
+let leaving = []; // fading, and the mouse can still bring them back
 
 const most = () => (isPhone() ? 1 : 3);
 
-function drop(card) {
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FAR = () => (isPhone() ? -8 : 8); // it sinks to where it came from
+
+function remove(card) {
+  // The others glide to their new place.
+  const others = [...place.children].filter((el) => el !== card.el);
+  const tops = others.map((el) => el.getBoundingClientRect().top);
+  card.el.remove();
+  if (calm()) return;
+  others.forEach((el, i) => {
+    const far = tops[i] - el.getBoundingClientRect().top;
+    if (Math.abs(far) > 1) {
+      el.animate([{ transform: `translateY(${far}px)` }, { transform: 'none' }], { duration: 200, easing: 'ease-out' });
+    }
+  });
+}
+
+// quick is for a press. A card that goes by itself comes back when the mouse is on it.
+function drop(card, quick = false) {
   clearTimeout(card.timer);
   cards = cards.filter((x) => x !== card);
-  card.el.remove();
+  if (!card.el.isConnected) return;
+  if (calm()) return remove(card);
+  card.el.inert = quick;
+  const end = { opacity: 0, transform: `translateY(${FAR()}px)` };
+  card.leaves = card.el.animate([{ opacity: 1, transform: 'none' }, end], {
+    duration: quick ? 150 : 300,
+    easing: 'ease-in',
+    fill: 'forwards',
+  });
+  card.leaves.onfinish = () => remove(card);
+  if (!quick) leaving.push(card);
+}
+
+function comeBack(card) {
+  leaving = leaving.filter((x) => x !== card);
+  if (card.leaves?.playState !== 'running' || (card.key && cards.some((x) => x.key === card.key))) return;
+  card.leaves.onfinish = null;
+  card.leaves.cancel();
+  const order = [...place.children];
+  cards = [...cards, card].toSorted((a, b) => order.indexOf(a.el) - order.indexOf(b.el));
 }
 
 function wait(card) {
@@ -27,6 +67,8 @@ function wait(card) {
 
 function hold(yes) {
   held = yes;
+  if (yes) for (const card of leaving) comeBack(card);
+  leaving = [];
   for (const card of cards) {
     if (yes) clearTimeout(card.timer);
     else wait(card);
@@ -57,16 +99,20 @@ function makeSpace() {
 /** @param {Card & {count?: number}} what */
 function add(what) {
   if (!place.isConnected) document.body.append(place);
-  const { title, text, undo, action, bad = false, key = '', count = 1 } = what;
+  const { title, action, bad = false, key = '', count = 1 } = what;
   const old = key && cards.find((x) => x.key === key);
-  const card = { title, text, undo, bad, action, key, count, timer: 0, el: null };
+  const was = old && old.was !== undefined && what.was !== undefined ? old.was : what.was;
+  // Back at the first value there is nothing to undo.
+  const undo = was !== undefined && JSON.stringify(was) === JSON.stringify(what.now) ? undefined : what.undo;
+  const text = typeof what.text === 'function' ? what.text(was) : what.text;
+  const card = { title, text, undo, bad, action, key, count, was, timer: 0, el: null, leaves: null };
   const press = async (work) => {
-    drop(card);
+    drop(card, true);
     await work();
   };
   const back = async () => {
     try {
-      const words = await undo();
+      const words = await undo(was);
       add({ title: words || 'Undone', text: words ? 'Like before' : '', key });
     } catch (e) {
       add({ title: 'That could not be undone', text: e.message, bad: true });
@@ -77,7 +123,7 @@ function add(what) {
     {
       class: 'toast' + (bad ? ' bad' : ''),
       role: bad ? 'alert' : 'status',
-      onclick: (e) => e.target.closest('button') || drop(card),
+      onclick: (e) => e.target.closest('button') || drop(card, true),
     },
     icon(bad ? 'close' : 'check', 22),
     h('span', {}, h('b', {}, title), text && h('small', {}, text)),

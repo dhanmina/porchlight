@@ -278,7 +278,7 @@ func (a *App) judgeNumber(t model.Thing, kind, part, name string, v *float64, li
 	start := a.lasted(key, high, long, now)
 	switch {
 	case p == nil && start:
-		a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: part, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix, Worse: kind == model.IsDisk && *v >= veryFull})
+		a.openProblem(&model.Problem{Thing: t.ID, Name: name, Kind: kind, Graph: part, Start: a.over[key].Unix(), Value: *v, Limit: limit, Fix: t.Fix, Worse: kind == model.IsDisk && *v >= veryFull, Clue: a.reason(t, kind, nil, *v, limit, now)})
 	case p != nil && a.calm(key, kind, v == nil, v != nil && *v < limit-1, now):
 		a.endProblem(p, now)
 	case p != nil && v != nil && *v > p.Value:
@@ -300,7 +300,7 @@ func (a *App) judgeSlow(t model.Thing, now time.Time) {
 	for _, s := range all {
 		recent += s.ms / float64(len(all))
 	}
-	if len(all) < 5 || (p == nil && recent < 300) {
+	if len(all) < 5 || (p == nil && (recent < 300 || a.away.ran < a.away.calm)) {
 		return // under 0.3 seconds nobody notices
 	}
 	usual, hours, err := a.store.Usual(t.ID, now)

@@ -144,7 +144,7 @@ func (a *App) details(w http.ResponseWriter, r *http.Request) (any, error) {
 	say("System", runtime.GOOS+" "+runtime.GOARCH)
 	say("Runs since", started.UTC().Format("2006-01-02 15:04")+" UTC")
 	say("Uses", feel())
-	say("History", fmt.Sprintf("%d MB, %d days", a.store.Size()>>20, a.settings.Keep))
+	say("History", fmt.Sprintf("%d MB with its copies, %d days", a.store.WholeSize()>>20, a.settings.Keep))
 	say("Checks every", fmt.Sprintf("%d s, last one %d s ago", a.settings.Often, int(time.Since(a.checked).Seconds())))
 	for _, kind := range slices.Sorted(maps.Keys(kinds)) {
 		say("Things, "+kind, kinds[kind])

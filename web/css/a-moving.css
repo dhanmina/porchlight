@@ -305,3 +305,90 @@
 .lost .meter i {
   background: var(--bar);
 }
+
+/* The menu of the settings in three groups. */
+.menu-head {
+  margin: 14px 14px 2px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--soft);
+}
+.menu-head:first-child {
+  margin-top: 0;
+}
+.sides .group select.field {
+  max-width: none;
+}
+/* All of it fits on the screen of a small Mac. */
+@media (min-width: 761px) {
+  .menu {
+    gap: 2px;
+  }
+  .menu .pick {
+    min-height: 42px;
+  }
+}
+@media (max-width: 760px) {
+  .menu-head,
+  .menu-head:first-child {
+    margin: 0;
+    padding: 20px 0 4px;
+  }
+  .menu .menu-head + .pick {
+    border-top: 0;
+  }
+}
+.has-room::after {
+  content: '';
+  display: block;
+  height: 88px;
+}
+.from-until {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.loud-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+}
+.loud-top .links {
+  margin: 0;
+}
+.loud-top .link:disabled {
+  color: var(--soft);
+  text-decoration: none;
+  cursor: default;
+}
+.empty-line {
+  padding: 18px 0;
+}
+.popup button[aria-current] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-weight: 600;
+}
+.known-part > p {
+  margin: 0 4px;
+}
+.known-part > .problem {
+  margin-top: 12px;
+}
+.known.card {
+  margin-bottom: 20px;
+}
+.note-here .form {
+  padding-bottom: 0;
+}
+
+.inside > .filter {
+  margin: 16px 0 8px;
+}
+.note-here .form {
+  margin-top: 12px;
+}

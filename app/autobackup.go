@@ -460,7 +460,7 @@ func (a *App) setAutoBackup(w http.ResponseWriter, r *http.Request) (any, error)
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if slices.ContainsFunc(in.To, func(way string) bool { return !a.hasWay(way) }) {
-		return nil, bad("Connect it first, in Messages.")
+		return nil, bad("Connect it first, in Settings, Where they go.")
 	}
 	if a.secrets.Password != hash || key == nil && a.secrets.BackupKey == nil {
 		return nil, bad("Something changed in the meantime. Try again.")

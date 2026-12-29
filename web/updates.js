@@ -128,8 +128,8 @@ export function updatesPart(app, save, again) {
   const { update: u, version, settings } = app.state;
   if (u.busy) return (steps = busy(app));
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
-  const patch = async (change) => {
-    return (await save(change)) && again();
+  const patch = async (change, field, words) => {
+    return (await save(change, field, words)) && again();
   };
   const press = (name, waiting, work, main) => {
     const button = h('button', { class: 'button' + (main ? ' main' : ''), type: 'button' }, name);
@@ -154,7 +154,12 @@ export function updatesPart(app, save, again) {
   const failed = u.ready && u.last && !u.last.ok && u.last.version === u.version && u.last;
   const skip = h(
     'button',
-    { class: 'button', type: 'button', onclick: () => patch({ skip: u.version }) },
+    {
+      class: 'button',
+      type: 'button',
+      onclick: () =>
+        patch({ skip: u.version }, null, { title: `${u.version} is skipped`, back: `${u.version} is offered again` }),
+    },
     'Skip this version',
   );
 
@@ -189,8 +194,17 @@ export function updatesPart(app, save, again) {
       ? `${u.version} is there too. You skipped it.`
       : 'This is the newest one. Checked ' + moment(u.checked);
   };
-  const show = h('button', { class: 'button', type: 'button', onclick: () => patch({ skip: '' }) }, 'Show it');
-  const look = press('Check now', 'Checking', () => ask('POST', 'update').catch(() => {}), false);
+  const show = h(
+    'button',
+    {
+      class: 'button',
+      type: 'button',
+      onclick: () =>
+        patch({ skip: '' }, null, { title: `${u.version} is offered again`, back: `${u.version} is skipped` }),
+    },
+    'Show it',
+  );
+  const look = press('Check now', 'Checking', () => ask('POST', 'update'), false);
 
   const checked = () => choice({ name: 'Last checked', help: moment(u.checked), field: look });
 
@@ -198,7 +212,7 @@ export function updatesPart(app, save, again) {
     choice({
       name: 'Update by itself',
       help: 'At night, when nothing is wrong',
-      field: toggle('Update by itself', settings.autoUpdate, (autoUpdate) => patch({ autoUpdate })),
+      field: toggle('Update by itself', settings.autoUpdate, (autoUpdate, f) => patch({ autoUpdate }, f)),
     }),
     settings.autoUpdate &&
       choice({
@@ -240,7 +254,7 @@ export function updatesPart(app, save, again) {
     choice({
       name: 'Look for new versions',
       help: 'Once a day. It asks GitHub, and sends nothing about you.',
-      field: toggle('Look for new versions', !settings.noUpdates, (x) => patch({ noUpdates: !x })),
+      field: toggle('Look for new versions', !settings.noUpdates, (x, f) => patch({ noUpdates: !x }, f)),
     }),
     details(),
   ];

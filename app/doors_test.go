@@ -17,7 +17,7 @@ var openDoors = []string{
 	"POST /api/report", "POST /api/health", "GET /script/{key}", // the script, with its own key
 	"POST /updater",                                              // the helper, with its own key
 	"GET /watch.sh", "GET /healthz", "GET /status/figtree.woff2", // nothing private
-	"GET /status/{link}",     // the page for other people, with a link that nobody can guess
+	"GET /status/{link}", "GET /status/{link}/now", // the page for other people, with a link that nobody can guess
 	"/api/", "/status/", "/", // not found, and the empty page
 }
 

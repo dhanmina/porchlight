@@ -220,7 +220,7 @@ input::-webkit-contacts-auto-fill-button {
 }
 .name-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 72px minmax(72px, auto);
+  grid-template-columns: minmax(0, 1fr) 84px 84px;
   align-items: center;
   gap: 8px;
   width: 100%;

@@ -54,8 +54,8 @@ func TestSqueezeInSteps(t *testing.T) {
 		}
 	}
 	var five, hours int
-	h.app.store.DB.QueryRow("SELECT count(*) FROM history WHERE step = 300 AND thing = 'media'").Scan(&five)
-	h.app.store.DB.QueryRow("SELECT count(*) FROM history WHERE step = 3600 AND thing = 'media'").Scan(&hours)
+	h.app.store.DB.QueryRow("SELECT count(*) FROM history WHERE step = 300 AND thing = (SELECT id FROM name WHERE thing = 'media')").Scan(&five)
+	h.app.store.DB.QueryRow("SELECT count(*) FROM history WHERE step = 3600 AND thing = (SELECT id FROM name WHERE thing = 'media')").Scan(&hours)
 	if five != 14 || hours != 1 {
 		t.Fatal(five, hours)
 	}

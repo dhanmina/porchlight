@@ -34,6 +34,7 @@ type App struct {
 	update   Update
 	looking  sync.Mutex    // one look for a new version at a time
 	guests   []check.Guest // what Proxmox had the last time
+	flows    map[string][]flow
 	backups  Backups
 	ips      map[string][]string     // server, its addresses
 	names    map[string]string       // name of a host, its address
@@ -72,6 +73,7 @@ type App struct {
 	posting     sync.Mutex    // one at a time sends the letters
 	learn       chan struct{} // Proxmox may know something new
 	waking      time.Time     // until then, what did not work yet may still be starting
+	away        away          // the time before the start
 }
 
 // wakes is how long things may take to start after the whole server started.
@@ -143,6 +145,9 @@ func newApp(dir string) (*App, error) {
 		return nil, err
 	}
 	if a.health, err = history.Health(); err != nil {
+		return nil, err
+	}
+	if a.away.compare, err = history.Seen(); err != nil {
 		return nil, err
 	}
 	// Go on where we stopped: what was down is still down until a check says no.
@@ -277,6 +282,7 @@ func (a *App) round(ctx context.Context) {
 	defer a.mu.Unlock()
 	if found != nil {
 		a.seeGuests(found)
+		a.rememberFlow(found, now)
 	}
 	a.addReports(results, now)
 	a.addContainers(results, now)
@@ -339,6 +345,7 @@ func (a *App) addReports(results map[string]check.Result, now time.Time) {
 
 // judge decides what the results mean. This is the heart of Porchlight.
 func (a *App) judge(results map[string]check.Result, now time.Time) {
+	a.judgeAway(results, now)
 	a.judgeBlind(results, now)
 	a.applyPauses(now)
 	for _, t := range a.settings.Things {
@@ -348,6 +355,9 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 		}
 		st := a.state(t.ID)
 		reason := st.Why
+		if r.Why == check.NoSuchName && (st.Worked || a.away.ran < a.away.calm) {
+			r.Why = check.NotFoundNow // it worked with this name before, or the DNS server only starts
+		}
 		st.Unknown, st.Off, st.Why, st.How = r.Unknown, r.Off, r.Why, r.How
 		if r.Unknown {
 			if st.Unsure.IsZero() || r.Why != reason {
@@ -375,6 +385,9 @@ func (a *App) judge(results map[string]check.Result, now time.Time) {
 				if err := a.store.EndOutage(t.ID, now); err != nil {
 					logs.Error("history", "could not save the history", err)
 				}
+			}
+			if st.Down && t.Kind == model.KindInternet {
+				a.away.calm = a.away.ran + calmStart // everything is slow for a moment
 			}
 			if !st.FirstFail.IsZero() {
 				st.BackAt = now
@@ -471,7 +484,7 @@ func (a *App) nightly(ctx context.Context) {
 		a.mu.Lock()
 		now := time.Now().In(a.settings.Location())
 		keep := a.settings.Keep
-		due := (now.Hour()*60+now.Minute() >= 150) && a.copied != "history-"+now.Format("2006-01-02")+".db"
+		due := (now.Hour()*60+now.Minute() >= 150) && a.copied != store.CopyName(now)
 		a.mu.Unlock()
 		if block := now.Unix() / store.StepFive; block != squeezed {
 			squeezed = block
@@ -480,13 +493,15 @@ func (a *App) nightly(ctx context.Context) {
 			}
 		}
 		a.dropBefore(now)
+		free, ok := freeSpace(a.files.Dir)
+		a.store.DropFirst(now, ok && free < lowSpace)
 		if due && now.Sub(failed) > time.Hour {
 			if err := a.store.Copy(now); err != nil {
 				failed = now
 				logs.Error("history", "could not make the nightly copy", err)
 			} else {
 				a.mu.Lock()
-				a.copied = "history-" + now.Format("2006-01-02") + ".db"
+				a.copied = store.CopyName(now)
 				a.mu.Unlock()
 			}
 		}

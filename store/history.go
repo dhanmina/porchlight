@@ -12,18 +12,21 @@ import (
 	"github.com/dhanmina/porchlight/model"
 )
 
-// History is kept in three sizes: every check for 2 days, 5 minutes for 9 days,
-// and one hour for as long as the owner wants.
+// History is kept in four sizes: every check for 1 day, 5 minutes for 9 days, one hour for 35
+// days, and one number a day for as long as the owner wants. The longest graph is a month.
 const (
 	StepRaw  = 0
 	StepFive = 300
 	StepHour = 3600
+	StepDay  = 86400
+
+	hourDays = 35
 )
 
 const tables = `
 CREATE TABLE IF NOT EXISTS history (
-  step INTEGER, thing TEXT, t INTEGER,
-  ms REAL, cpu REAL, memory REAL, disk REAL, heat REAL,
+  step INTEGER, thing INTEGER, t INTEGER,
+  ms INTEGER, cpu INTEGER, memory INTEGER, disk INTEGER, heat INTEGER,
   PRIMARY KEY (step, thing, t)
 ) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS outage (id INTEGER PRIMARY KEY, thing TEXT, start INTEGER, end INTEGER);
@@ -34,6 +37,8 @@ CREATE TABLE IF NOT EXISTS past (thing TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS drive (thing TEXT, id TEXT, name TEXT, kind TEXT, PRIMARY KEY (thing, id));
 CREATE TABLE IF NOT EXISTS health (thing TEXT, id TEXT, data TEXT, PRIMARY KEY (thing, id));
 CREATE TABLE IF NOT EXISTS gap (start INTEGER PRIMARY KEY, end INTEGER, filled INTEGER);
+CREATE TABLE IF NOT EXISTS away (start INTEGER PRIMARY KEY, why TEXT, off TEXT, okay INTEGER);
+CREATE TABLE IF NOT EXISTS seen (thing TEXT PRIMARY KEY, up INTEGER, t INTEGER);
 CREATE TABLE IF NOT EXISTS problem (id INTEGER PRIMARY KEY, open INTEGER, data TEXT);
 `
 
@@ -51,13 +56,17 @@ func (s *Store) AddPast(thing string, step int64, past []check.Past, now time.Ti
 	// Only the time before Porchlight. After that, a gap is a real gap, or fillGap knows it.
 	last := now.Unix()
 	var own sql.NullInt64
-	if err := tx.QueryRow("SELECT min(t) FROM history WHERE step = 0 AND thing = ?", thing).Scan(&own); err != nil {
+	if err := tx.QueryRow("SELECT min(t) FROM history WHERE step = 0 AND thing = "+short, thing).Scan(&own); err != nil {
 		return err
 	}
 	if own.Valid {
 		last = min(last, own.Int64)
 	}
 	last = last / step * step
+	n, err := s.numberOf(tx, thing)
+	if err != nil {
+		return err
+	}
 	for i, p := range past {
 		if p.CPU == nil {
 			continue // it was off, or Proxmox does not know
@@ -70,7 +79,7 @@ func (s *Store) AddPast(thing string, step int64, past []check.Past, now time.Ti
 			end = min(int64(past[i+1].Time), start+13*3600)
 		}
 		for t := start / step * step; t < end && t < last; t += step {
-			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (?,?,?,NULL,?,?,?,NULL)", step, thing, t, cpu, memory, disk); err != nil {
+			if _, err := tx.Exec("INSERT OR IGNORE INTO history VALUES (?,?,?,NULL,?,?,?,NULL)", step, n, t, s.small("cpu", cpu), s.small("memory", memory), s.small("disk", disk)); err != nil {
 				return err
 			}
 		}
@@ -116,7 +125,7 @@ func (s *Store) Fit(name string, things []string, often int, now time.Time) (Spa
 	var first int64
 	for _, id := range things {
 		var t sql.NullInt64
-		if err := s.DB.QueryRow("SELECT min(t) FROM (SELECT min(t) AS t FROM history WHERE step = 0 AND thing = ?1 UNION ALL SELECT min(t) FROM history WHERE step = 300 AND thing = ?1 UNION ALL SELECT min(t) FROM history WHERE step = 3600 AND thing = ?1)", id).Scan(&t); err != nil {
+		if err := s.DB.QueryRow("SELECT min((SELECT min(t) FROM history WHERE step = s.step AND thing = n.id)) FROM name n, (SELECT 0 AS step UNION ALL SELECT 300 UNION ALL SELECT 3600 UNION ALL SELECT 86400) s WHERE n.thing = ?", id).Scan(&t); err != nil {
 			return span, err
 		}
 		if t.Valid && (first == 0 || t.Int64 < first) {
@@ -140,10 +149,8 @@ func (s *Store) Fit(name string, things []string, often int, now time.Time) (Spa
 // HasHeat tells if there is any temperature of this thing.
 func (s *Store) HasHeat(thing string) bool {
 	var one int
-	return s.DB.QueryRow("SELECT 1 FROM history WHERE step IN (0, 300, 3600) AND thing = ? AND heat IS NOT NULL LIMIT 1", thing).Scan(&one) == nil
+	return s.DB.QueryRow("SELECT 1 FROM history WHERE step IN (0, 300, 3600, 86400) AND thing = "+short+" AND heat IS NOT NULL LIMIT 1", thing).Scan(&one) == nil
 }
-
-var Columns = map[string]string{"time": "ms", "cpu": "cpu", "memory": "memory", "disk": "disk", "heat": "heat"}
 
 // Line gives one value for every step. Empty steps are nil.
 func (s *Store) Line(thing, what string, span Span, now time.Time) ([]*float64, error) {
@@ -163,11 +170,11 @@ func (s *Store) Lines(thing string, whats []string, span Span, now time.Time) (m
 	average, values, into := "", make([]sql.NullFloat64, len(whats)), []any{new(int64)}
 	for i, what := range whats {
 		out[what] = make([]*float64, count)
-		average += ", avg(" + Columns[what] + ")"
+		average += ", avg(" + s.column(what) + ")"
 		into = append(into, &values[i])
 	}
 	fill := func(step int, from int64) error {
-		rows, err := s.DB.Query("SELECT t / ?"+average+" FROM history WHERE step = ? AND thing = ? AND t >= ? AND t < ? GROUP BY 1", span.Step, step, thing, from, end)
+		rows, err := s.DB.Query("SELECT t / ?"+average+" FROM history WHERE step = ? AND thing = "+short+" AND t >= ? AND t < ? GROUP BY 1", span.Step, step, thing, from, end)
 		if err != nil {
 			return err
 		}
@@ -205,7 +212,7 @@ func (s *Store) Lines(thing string, whats []string, span Span, now time.Time) (m
 	for _, what := range whats {
 		line, seen := out[what], slices.Clone(asked)
 		if span.From == StepRaw && span.Length >= time.Hour {
-			if err := s.coarse(line, seen, thing, Columns[what], start, span.Step); err != nil {
+			if err := s.coarse(line, seen, thing, s.column(what), start, span.Step); err != nil {
 				return nil, err
 			}
 		}
@@ -222,7 +229,7 @@ func (s *Store) Lines(thing string, whats []string, span Span, now time.Time) (m
 // coarse fills an hour with 5 minute numbers where there are no single checks,
 // like the time before Porchlight was here.
 func (s *Store) coarse(out []*float64, asked []bool, thing, column string, start, step int64) error {
-	rows, err := s.DB.Query("SELECT t, "+column+" FROM history WHERE step = 300 AND thing = ? AND t > ? AND "+column+" IS NOT NULL", thing, start-StepFive)
+	rows, err := s.DB.Query("SELECT t, "+column+" FROM history WHERE step = 300 AND thing = "+short+" AND t > ? AND "+column+" IS NOT NULL", thing, start-StepFive)
 	if err != nil {
 		return err
 	}
@@ -244,7 +251,7 @@ func (s *Store) coarse(out []*float64, asked []bool, thing, column string, start
 
 // Usual is the normal answer time of the last week, and how many hours it knows.
 func (s *Store) Usual(thing string, now time.Time) (float64, int, error) {
-	rows, err := s.DB.Query("SELECT ms FROM history WHERE step = 3600 AND thing = ? AND t >= ? AND ms IS NOT NULL ORDER BY ms", thing, now.AddDate(0, 0, -7).Unix())
+	rows, err := s.DB.Query("SELECT "+s.column("time")+" FROM history WHERE step = 3600 AND thing = "+short+" AND t >= ? AND ms IS NOT NULL ORDER BY ms", thing, now.AddDate(0, 0, -7).Unix())
 	if err != nil {
 		return 0, 0, err
 	}
@@ -411,7 +418,7 @@ func (s *Store) Clear(thing string) error {
 		return err
 	}
 	for _, q := range []string{
-		"DELETE FROM history WHERE step IN (0, 300, 3600) AND (thing = ?1 OR thing LIKE ?1 || ':%')",
+		"DELETE FROM history WHERE step IN (0, 300, 3600, 86400) AND thing IN (SELECT id FROM name WHERE thing = ?1 OR thing LIKE ?1 || ':%')",
 		"DELETE FROM outage WHERE thing = ? AND end IS NOT NULL",
 		"DELETE FROM note WHERE thing = ?",
 	} {
@@ -427,11 +434,15 @@ func (s *Store) Forget(thing string) error {
 	if err := s.Clear(thing); err != nil {
 		return err
 	}
-	for _, q := range []string{"DELETE FROM outage WHERE thing = ?", "DELETE FROM past WHERE thing = ?", "DELETE FROM drive WHERE thing = ?", "DELETE FROM health WHERE thing = ?"} {
+	for _, q := range []string{"DELETE FROM outage WHERE thing = ?", "DELETE FROM past WHERE thing = ?", "DELETE FROM drive WHERE thing = ?", "DELETE FROM health WHERE thing = ?", "DELETE FROM seen WHERE thing = ?", "DELETE FROM name WHERE thing = ?1 OR thing LIKE ?1 || ':%'"} {
 		if _, err := s.DB.Exec(q, thing); err != nil {
 			return err
 		}
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.number = nil
+	delete(s.seen, thing)
 	return nil
 }
 
@@ -493,18 +504,30 @@ func (s *Store) ForgetDrive(thing, id string) error {
 func (s *Store) Knows(thing string) bool {
 	s.flush()
 	var n int
-	s.DB.QueryRow("SELECT count(*) FROM (SELECT 1 FROM history WHERE step IN (0, 300, 3600) AND thing = ? LIMIT 1)", thing).Scan(&n)
+	s.DB.QueryRow("SELECT count(*) FROM (SELECT 1 FROM history WHERE step IN (0, 300, 3600, 86400) AND thing = "+short+" LIMIT 1)", thing).Scan(&n)
 	return n > 0
 }
 
+// Size is the history itself.
 func (s *Store) Size() int64 {
-	var total int64
-	for _, end := range []string{"", "-wal"} {
-		if info, err := os.Stat(filepath.Join(s.Dir, "history.db"+end)); err == nil {
-			total += info.Size()
-		}
+	return sizeOf(filepath.Join(s.Dir, historyName)) + sizeOf(filepath.Join(s.Dir, historyName+"-wal"))
+}
+
+// WholeSize also has the copies, and the one from before the update.
+func (s *Store) WholeSize() int64 {
+	total := s.Size() + sizeOf(filepath.Join(s.Dir, firstName))
+	for _, name := range ListCopies(s.Dir) {
+		total += sizeOf(filepath.Join(s.Dir, copiesName, name))
 	}
 	return total
+}
+
+func sizeOf(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
 }
 
 // Event is one line of "Lately".
@@ -512,4 +535,16 @@ type Event struct {
 	T     int64  `json:"t"`
 	Thing string `json:"thing,omitempty"`
 	Text  string `json:"text"`
+}
+
+// Range is the lowest, the highest and the middle of a number between two moments, and how many
+// hours it knows.
+func (s *Store) Range(thing, what string, from, to time.Time) (low, high, middle float64, hours int, err error) {
+	if err := s.flush(); err != nil {
+		return 0, 0, 0, 0, err
+	}
+	var values [3]sql.NullFloat64
+	column := s.column(what)
+	err = s.DB.QueryRow("SELECT min(v), max(v), avg(v), count(v) FROM (SELECT "+column+" AS v FROM history WHERE step = 3600 AND thing = "+short+" AND t >= ? AND t < ?)", thing, from.Unix(), to.Unix()).Scan(&values[0], &values[1], &values[2], &hours)
+	return values[0].Float64, values[1].Float64, values[2].Float64, hours, err
 }

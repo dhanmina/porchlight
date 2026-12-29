@@ -105,7 +105,7 @@ func (a *App) judgeWatchers(now time.Time) {
 			if others > 0 {
 				why = "Another device still watches it."
 			}
-			a.openProblem(&model.Problem{Thing: "watch-" + name, Name: name, Kind: model.IsWatch, Why: why, Start: last})
+			a.openProblem(&model.Problem{Thing: "watch-" + name, Name: name, Kind: model.IsWatch, Why: why, Start: max(last, started.Unix())})
 		}
 	}
 	for _, p := range a.problems {

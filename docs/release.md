@@ -16,6 +16,17 @@ Porchlight offers a version only when its image is there. So a bad one goes away
 2. Delete its tag too: `git push origin :refs/tags/v1.18`. Then run the "Image" action of the version before it again, so that one gets the name `latest`.
 3. Fix it, and give the fix a higher number. Who already has the bad one gets it with one press.
 
+## Go back to v1.19 or older by hand
+
+Since v1.20 the history is in a smaller format, and older versions cannot read it. An update that fails goes back by itself. By hand:
+
+1. Stop Porchlight.
+2. In its data folder, delete `history.db`, `history.db-wal` and `history.db-shm`.
+3. Rename `history-v1.db` to `history.db`. It is there for 7 days after the update.
+4. Start the old version.
+
+The time since the update is then missing in the graphs.
+
 ## Only new versions can be installed
 
 After a version was good for a while, delete the images of the old ones in the same place. Keep the last two. Who already runs an old one keeps it, and can still update.

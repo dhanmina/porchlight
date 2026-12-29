@@ -89,6 +89,13 @@ def main(binary, tags):
             assert b.call('GET', '/api/things/' + ids['Wiki'])[0] == 200, tag
             b.stop()
 
+            # An update that fails does this by itself, with its copy.
+            first = os.path.join(data, 'history-v1.db')
+            if os.path.exists(first):
+                for end in ('-wal', '-shm'):
+                    if os.path.exists(os.path.join(data, 'history.db' + end)):
+                        os.remove(os.path.join(data, 'history.db' + end))
+                os.replace(first, os.path.join(data, 'history.db'))
             c = One(old, data)
             assert c.call('POST', '/api/login', {'password': PASSWORD})[0] == 200, (tag, 'going back')
             assert seen(c.call('GET', '/api/state')[1])[0] == before[0], (tag, 'going back')

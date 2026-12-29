@@ -270,7 +270,7 @@ const UNTIL = [
   ['never', 'When I remove it'],
 ];
 
-function noteForm(change, back) {
+function noteForm(change, back, cancel) {
   let until = 'fine';
   const wrong = h('p', { class: 'wrong-text', role: 'alert' });
   const text = h('textarea', {
@@ -303,16 +303,58 @@ function noteForm(change, back) {
       }),
     }),
     wrong,
-    h('div', {}, h('button', { class: 'button main' }, 'Put it on the page')),
+    h(
+      'div',
+      { class: 'buttons' },
+      h('button', { class: 'button main' }, 'Put it on the page'),
+      cancel && h('button', { class: 'button', type: 'button', onclick: cancel }, 'Cancel'),
+    ),
   );
 }
 
-// On the Overview, when something on the page is down and there is no note yet.
-export function noteHint({ settings: { share, trying }, things }) {
-  if (!share?.on || trying || share.note) return null;
+// On the Overview, when something on the page is down and there is no note yet. The page draws
+// itself again while somebody writes, so the form stays the same one.
+export const noteOpen = {
+  form: null,
+  // Gives the box that you type in its focus back.
+  typing() {
+    const active = document.activeElement;
+    const mine = active instanceof HTMLElement && this.form?.contains(active) && active;
+    return () => mine && mine.isConnected && mine.focus({ preventScroll: true });
+  },
+};
+export function noteHint(app) {
+  const { settings, things } = app.state;
+  const { share, trying } = settings;
+  if (!share?.on || trying || share.note) return (noteOpen.form = null);
   const ids = share.things.map((x) => x.id);
-  if (!things.some((t) => t.status === 'down' && ids.includes(t.id))) return null;
-  return h('a', { class: 'link quiet note-hint', href: '/settings/share' }, 'Write a note on the page that you share');
+  if (!noteOpen.form && !things.some((t) => t.status === 'down' && ids.includes(t.id))) return null;
+  const close = () => {
+    const box = noteOpen.form;
+    noteOpen.form = null;
+    box?.replaceWith(link);
+  };
+  const open = () => {
+    const change = async (what) => {
+      await ask('PATCH', 'share', what);
+      noteOpen.form = null;
+      await app.refresh();
+    };
+    noteOpen.form = h(
+      'div',
+      { class: 'card note-here' },
+      h('h2', {}, 'A note for others'),
+      h('p', { class: 'soft' }, 'It is at the top of the page that you share.'),
+      noteForm(change, tell, close),
+    );
+    link.replaceWith(noteOpen.form);
+  };
+  const link = h(
+    'button',
+    { class: 'link quiet note-hint', type: 'button', onclick: open },
+    'Write a note on the page that you share',
+  );
+  return noteOpen.form ?? link;
 }
 
 // In the settings of one thing.

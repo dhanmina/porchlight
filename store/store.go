@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,9 +35,13 @@ type Store struct {
 	leapt int64      // and the last one before it
 
 	mu     sync.Mutex
-	new    []row         // not on the disk yet
-	blocks map[int]int64 // the newest finished block of each step
-	swept  time.Time     // when old rows were removed
+	new    []row           // not on the disk yet
+	seen   map[string]Seen // the same, how long each server ran
+	number map[string]any  // the short number of each thing
+	blocks map[int]int64   // the newest finished block of each step
+	swept  time.Time       // when old rows were removed
+
+	first bool // the format of v1.19 and before, because there was no space for the new one
 }
 
 // row is one line of the history.
@@ -48,55 +53,127 @@ type row struct {
 
 // Open opens the history. If the file is damaged it goes back to the newest good copy.
 func Open(dir string) (s *Store, repaired string, err error) {
-	path := filepath.Join(dir, "history.db")
-	if s, err = tryStore(dir, path); err == nil {
+	path := filepath.Join(dir, historyName)
+	if err := finishUpgrade(dir); err != nil {
+		return nil, "", err
+	}
+	if s, err = openNewest(dir, path); err == nil {
 		return s, "", nil
 	}
-	logs.Warn("history", "history is damaged", err)
+	if IsFull(err) {
+		return nil, "", err // the file is fine, only the disk is not
+	}
+	end, what := ".damaged-", "The history file was damaged"
+	if errors.Is(err, ErrNewer) {
+		end, what = ".newer-", "The history was from a newer Porchlight"
+	}
+	logs.Warn("history", what, err)
 	stamp := time.Now().Format("2006-01-02-150405")
-	for _, end := range []string{"", "-wal", "-shm"} {
-		os.Rename(path+end, path+".damaged-"+stamp+end)
+	for _, part := range []string{"", "-wal", "-shm"} {
+		os.Rename(path+part, path+end+stamp+part)
 	}
 	copies := ListCopies(dir)
 	slices.Reverse(copies)
 	for _, name := range copies {
-		data, readErr := os.ReadFile(filepath.Join(dir, "copies", name))
-		if readErr != nil || os.WriteFile(path, data, 0o600) != nil {
+		if err := takeCopy(filepath.Join(dir, copiesName, name), path); err != nil {
+			os.Remove(path)
 			continue
 		}
-		if s, err = tryStore(dir, path); err == nil {
-			return s, "The history file was damaged. Porchlight went back to the copy from " + strings.TrimSuffix(strings.TrimPrefix(name, "history-"), ".db") + ".", nil
+		if s, err = openNewest(dir, path); err == nil {
+			return s, what + ". Porchlight went back to the copy from " + DayOfCopy(name) + ".", nil
 		}
 		os.Remove(path)
 	}
 	s, err = tryStore(dir, path)
-	return s, "The history file was damaged and there was no copy, so the history starts again.", err
+	return s, what + " and there was no copy, so the history starts again.", err
 }
+
+const (
+	historyName = "history.db"
+	copiesName  = "copies"
+)
 
 // Synchronous is how careful SQLite writes. Tests do not wait for the disk.
 var Synchronous = "NORMAL"
 
+// Two numbers in the head of the file say whose it is, and how it is written.
+const (
+	ours       = 0x506f7263 // "Porc"
+	formFirst  = 1          // long names and numbers in every row, up to v1.19
+	formShort  = 2
+	markFormat = "PRAGMA application_id = %d; PRAGMA user_version = %d"
+)
+
+var (
+	// ErrBroken means that a history cannot be read.
+	ErrBroken = errors.New("the history is damaged")
+	// ErrNewer means that a newer Porchlight wrote it.
+	ErrNewer = errors.New("the history is from a newer Porchlight")
+)
+
+func openFile(path, more string) (*sql.DB, error) {
+	db, err := sql.Open("sqlite3", "file:"+path+"?_busy_timeout=5000&_synchronous="+Synchronous+more)
+	if err == nil {
+		db.SetMaxOpenConns(1)
+	}
+	return db, err
+}
+
+// formOf looks at whose file it is, and how it is written. An empty file gives 0.
+func formOf(db *sql.DB) (form int, err error) {
+	var app int
+	var state, kind string
+	if err := db.QueryRow("PRAGMA quick_check").Scan(&state); err != nil || state != "ok" {
+		return 0, errors.Join(ErrBroken, fmt.Errorf("%s %v", state, err))
+	}
+	if err := errors.Join(db.QueryRow("PRAGMA application_id").Scan(&app), db.QueryRow("PRAGMA user_version").Scan(&form)); err != nil {
+		return 0, err
+	}
+	err = db.QueryRow("SELECT type FROM pragma_table_info('history') WHERE name = 'thing'").Scan(&kind)
+	switch {
+	case err != nil && !errors.Is(err, sql.ErrNoRows):
+		return 0, err
+	case app != 0 && app != ours:
+		return 0, errors.Join(ErrBroken, errors.New("this file belongs to another program"))
+	case form > formShort:
+		return 0, ErrNewer
+	case kind == "TEXT":
+		return formFirst, nil
+	case kind == "":
+		return 0, nil
+	}
+	return formShort, nil
+}
+
 func tryStore(dir, path string) (*Store, error) {
-	db, err := sql.Open("sqlite3", "file:"+path+"?_journal_mode=WAL&_busy_timeout=5000&_synchronous="+Synchronous)
+	db, err := openFile(path, "&_journal_mode=WAL")
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 	defer func() {
 		for _, end := range []string{"", "-wal", "-shm"} {
 			os.Chmod(path+end, 0o600)
 		}
 	}()
-	var state string
-	if err := db.QueryRow("PRAGMA quick_check").Scan(&state); err != nil || state != "ok" {
-		db.Close()
-		return nil, fmt.Errorf("%s %v", state, err)
+	form, err := formOf(db)
+	if err == nil {
+		text := tables
+		switch form {
+		case formFirst:
+			text += namesOfFirst
+		case formShort:
+			text += namesOfShort
+		default: // a new file
+			form = formShort
+			text += namesOfShort + fmt.Sprintf(markFormat, ours, form)
+		}
+		_, err = db.Exec(text)
 	}
-	if _, err := db.Exec(tables); err != nil {
+	if err != nil {
 		db.Close()
 		return nil, err
 	}
-	return &Store{DB: db, Dir: dir}, nil
+	return &Store{DB: db, Dir: dir, first: form == formFirst}, nil
 }
 
 // weeksOff is how long Porchlight may be off before we ask if the clock is wrong.
@@ -104,7 +181,9 @@ const weeksOff = 7 * 24 * 3600
 
 // tick looks at the clock before a check is remembered. Some computers start in 1970, and
 // some jump to a far year. That must not delete a history or stop a new one.
-func (s *Store) tick(now time.Time) error {
+//
+// It gives the time when Porchlight was off, when that just ended.
+func (s *Store) Tick(now time.Time) (*Gap, error) {
 	s.clock.Lock()
 	defer s.clock.Unlock()
 	t := now.Unix()
@@ -115,7 +194,7 @@ func (s *Store) tick(now time.Time) error {
 		}{{&s.last, t}, {&s.ahead, math.MaxInt64}} {
 			var last sql.NullInt64
 			if err := s.DB.QueryRow(newest, StepRaw, moment.to).Scan(&last); err != nil {
-				return err
+				return nil, err
 			}
 			*moment.into = last.Int64
 		}
@@ -125,27 +204,27 @@ func (s *Store) tick(now time.Time) error {
 	}
 	defer func() { s.last = t }()
 	if s.last == 0 {
-		return nil
+		return nil, nil
 	}
 	if t < s.last-60 {
 		if s.leap != 0 && t < s.leap {
 			// The far year was wrong, so what we wrote there goes away.
 			if err := s.flush(); err != nil {
-				return err
+				return nil, err
 			}
 			// The blocks of the moment before it were not finished either.
 			if _, err := s.DB.Exec("DELETE FROM history WHERE t >= ? OR step > 0 AND t > ? - step", s.leap, s.leapt); err != nil {
-				return err
+				return nil, err
 			}
 		} else {
 			s.ahead = s.last
 		}
 		s.leap = 0
 		s.forgetBlocks()
-		return nil
+		return nil, nil
 	}
 	if t-s.last <= max(90, 3*s.Often) {
-		return nil
+		return nil, nil
 	}
 	// No check came for a while, so Porchlight itself was off.
 	from := s.last
@@ -158,7 +237,7 @@ func (s *Store) tick(now time.Time) error {
 		s.leap, s.leapt = t, from
 	}
 	_, err := s.DB.Exec("INSERT OR REPLACE INTO gap VALUES (?, ?, 0)", from, t)
-	return err
+	return &Gap{Start: from, End: t}, err
 }
 
 func (s *Store) forgetBlocks() {
@@ -170,12 +249,15 @@ func (s *Store) forgetBlocks() {
 // Add remembers one check. The rows wait in memory and go to the disk together every five
 // minutes, or as soon as someone looks. One row at a time would write 500 MB a day.
 func (s *Store) Add(now time.Time, results map[string]check.Result) error {
-	if err := s.tick(now); err != nil {
+	if _, err := s.Tick(now); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for id, r := range results {
+		if r.OK && r.Uptime > 0 {
+			s.saw(id, Seen{r.Uptime, now.Unix()})
+		}
 		if r.Unknown || r.Bare {
 			continue
 		}
@@ -225,15 +307,35 @@ func (s *Store) write() error {
 		return err
 	}
 	defer put.Close()
+	fresh := map[string]any{}
 	for _, r := range s.new {
-		if _, err := put.Exec(r.thing, r.t, r.ms, r.cpu, r.memory, r.disk, r.heat); err != nil {
+		n, ok := s.number[r.thing]
+		if !ok {
+			n, ok = fresh[r.thing]
+		}
+		if !ok {
+			if n, err = s.numberOf(tx, r.thing); err != nil {
+				return err
+			}
+			fresh[r.thing] = n
+		}
+		if _, err := put.Exec(n, r.t, s.small("ms", r.ms), s.small("cpu", r.cpu), s.small("memory", r.memory), s.small("disk", r.disk), s.small("heat", r.heat)); err != nil {
+			return err
+		}
+	}
+	for thing, one := range s.seen {
+		if _, err := tx.Exec("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", thing, one.Up, one.At); err != nil {
 			return err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return err
 	}
-	s.new = s.new[:0]
+	if s.number == nil {
+		s.number = map[string]any{}
+	}
+	maps.Copy(s.number, fresh)
+	s.new, s.seen = s.new[:0], nil
 	return nil
 }
 
@@ -279,7 +381,7 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 	}
 	if s.blocks == nil {
 		blocks := map[int]int64{}
-		for _, step := range []int{StepFive, StepHour} {
+		for _, step := range []int{StepFive, StepHour, StepDay} {
 			var last sql.NullInt64
 			if err := s.DB.QueryRow(newest, step, now.Unix()).Scan(&last); err != nil {
 				return err
@@ -290,7 +392,7 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 		s.blocks = blocks
 		s.mu.Unlock()
 	}
-	for _, step := range []struct{ from, to int }{{StepRaw, StepFive}, {StepFive, StepHour}} {
+	for _, step := range []struct{ from, to int }{{StepRaw, StepFive}, {StepFive, StepHour}, {StepHour, StepDay}} {
 		size := int64(step.to)
 		start, end := s.blocks[step.to], now.Unix()/size*size
 		if start != 0 {
@@ -300,7 +402,7 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 			continue
 		}
 		_, err := s.DB.Exec(names+`INSERT OR REPLACE INTO history
-			SELECT ?2, h.thing, h.t / ?2 * ?2, avg(ms), avg(cpu), avg(memory), avg(disk), avg(heat)
+			SELECT ?2, h.thing, h.t / ?2 * ?2, `+s.averages()+`
 			FROM names CROSS JOIN history h ON h.step = ?1 AND h.thing = names.thing AND h.t >= ?3 AND h.t < ?4
 			GROUP BY h.thing, h.t / ?2`,
 			step.from, step.to, start, end)
@@ -325,12 +427,14 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 		query string
 		days  int
 	}{
-		{old(StepRaw), 2},
+		{old(StepRaw), 1},
 		{old(StepFive), 9},
-		{old(StepHour), keepDays},
+		{old(StepHour), hourDays},
+		{old(StepDay), keepDays},
 		{"DELETE FROM outage WHERE end IS NOT NULL AND end < ?", keepDays},
 		{"DELETE FROM note WHERE t < ?", keepDays},
-		{"DELETE FROM gap WHERE end < ?", 31},
+		{"DELETE FROM gap WHERE end < ? AND start NOT IN (SELECT start FROM away)", 31},
+		{"DELETE FROM gap WHERE end < ?", keepDays},
 	} {
 		if q.days == 0 {
 			continue // keep it forever
@@ -339,35 +443,14 @@ func (s *Store) Squeeze(now time.Time, keepDays int) error {
 			return err
 		}
 	}
-	return nil
-}
-
-// Copies are full and safe to read while Porchlight works. The newest three stay.
-func (s *Store) Copy(now time.Time) error {
-	dir := filepath.Join(s.Dir, "copies")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	path := filepath.Join(dir, "history-"+now.Format("2006-01-02")+".db")
-	os.Remove(path + ".new")
-	if err := s.CopyTo(path+".new", Whole); err != nil {
-		return err
-	}
-	if err := os.Rename(path+".new", path); err != nil {
-		return err
-	}
-	all := ListCopies(s.Dir)
-	for len(all) > 3 {
-		os.Remove(filepath.Join(dir, all[0]))
-		all = all[1:]
-	}
-	return nil
+	_, err := s.DB.Exec("DELETE FROM away WHERE start NOT IN (SELECT start FROM gap)")
+	return err
 }
 
 // How much of the history a copy has.
 const (
 	Whole    = iota
-	OnlyHour // without the small steps of the last days
+	OnlyHour // only hours and days
 	NoGraphs // only what happened, without any numbers
 )
 
@@ -409,14 +492,18 @@ func (s *Store) CopyTo(path string, less int) error {
 	}
 	step := StepHour
 	if less == NoGraphs {
-		step = -1
+		step = math.MaxInt32
 	}
-	do := []string{"BEGIN"}
+	var app, form int
+	if err := errors.Join(line.QueryRowContext(ctx, "PRAGMA main.application_id").Scan(&app), line.QueryRowContext(ctx, "PRAGMA main.user_version").Scan(&form)); err != nil {
+		return err
+	}
+	do := []string{fmt.Sprintf("PRAGMA small.application_id = %d", app), fmt.Sprintf("PRAGMA small.user_version = %d", form), "BEGIN"}
 	for name, text := range makes {
 		do = append(do, strings.Replace(text, "CREATE TABLE ", "CREATE TABLE small.", 1), "INSERT INTO small."+name+" SELECT * FROM main."+name)
 		switch {
 		case name == "history":
-			do[len(do)-1] += fmt.Sprintf(" WHERE step = %d", step)
+			do[len(do)-1] += fmt.Sprintf(" WHERE step >= %d", step)
 		case name == "past" && less == NoGraphs:
 			do[len(do)-1] += " WHERE 0" // so Proxmox gives its old numbers again
 		}
@@ -447,18 +534,22 @@ func IsWhole(path string) error {
 	return nil
 }
 
-// ErrBroken means that a history cannot be read.
-var ErrBroken = errors.New("the history is damaged")
-
 // Settle checks the history of a backup, and ends what was wrong at that moment. Nobody
 // watched after it, so nobody can say how long it really took.
 func Settle(dir string, at time.Time) (err error) {
 	s, err := tryStore(dir, filepath.Join(dir, "history.db"))
+	if errors.Is(err, ErrNewer) {
+		return err
+	}
 	if err != nil {
 		return errors.Join(ErrBroken, err)
 	}
 	defer func() { err = errors.Join(err, s.DB.Close()) }()
 	if _, err := s.DB.Exec("UPDATE outage SET end = max(start, ?) WHERE end IS NULL", at.Unix()); err != nil {
+		return err
+	}
+	// Maybe it goes to another server, so nobody can compare how long that one runs.
+	if _, err := s.DB.Exec("DELETE FROM seen"); err != nil {
 		return err
 	}
 	open, err := s.OpenProblems()
@@ -475,19 +566,6 @@ func Settle(dir string, at time.Time) (err error) {
 		}
 	}
 	return nil
-}
-
-// ListCopies gives the names of the copies, oldest first.
-func ListCopies(dir string) []string {
-	files, _ := os.ReadDir(filepath.Join(dir, "copies"))
-	var out []string
-	for _, f := range files {
-		if strings.HasPrefix(f.Name(), "history-") && strings.HasSuffix(f.Name(), ".db") {
-			out = append(out, f.Name())
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // IsFull tells if saving failed because the disk has no space left.

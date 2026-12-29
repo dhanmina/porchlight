@@ -6,8 +6,7 @@ import { choice, line, select, toggle } from './rows.js';
 import { draw, follow, fromWhen, missing, secondsAt, timeAt } from './chart.js';
 import { colorHint, nextColor, paintOf, picker } from './colors.js';
 import { notSaved, tell } from './toast.js';
-import { farBack } from './pins.js';
-import { MOST, MOST_PINNED, RANGES, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
+import { MOST, MOST_PINNED, RANGES, gapsFor, historyOf, limitOf, linesOf, nameOf, titleOf } from './lines.js';
 
 const START = { memory: 80, cpu: 80, disk: 80, heat: 70, time: 500 };
 const THICK = { thin: 1.5, thick: 4 };
@@ -266,8 +265,7 @@ export function comparePage(app, id) {
               range = r;
               showSpans();
               load();
-              if (old) farBack(app, { ...g, id }, r);
-              g = { ...g, range: r };
+              if (!old) g = { ...g, range: r }; // a kept graph only shows it, and saves nothing
             },
           },
           big(r),
@@ -303,16 +301,20 @@ export function comparePage(app, id) {
     const valueOf = (l) => {
       const thing = state().things.find((t) => t.id === l.id.split(':')[0]);
       if (at === null) return l.now == null ? (thing?.status === 'off' ? 'off' : '–') : say(g.what, l.now);
-      if (l.values[at] !== null) return say(g.what, l.values[at]);
-      return missing(
-        secondsAt(at, count, data.end, data.step),
-        thing?.added ?? 0,
-        data.downs[l.id],
-        data.gaps,
-        data.step,
-      );
+      return l.values[at] === null ? '–' : say(g.what, l.values[at]);
     };
-    when.textContent = at === null ? fromWhen(data, count, range) : timeAt(at, count, data.end, data.step);
+    // Why there is no number is said once, beside the time.
+    const whyNot = () => {
+      const empty = lines.filter((l) => l.values[at] === null);
+      const why = Map.groupBy(empty, (l) => {
+        const thing = state().things.find((t) => t.id === l.id.split(':')[0]);
+        const t = secondsAt(at, count, data.end, data.step);
+        return missing(t, thing?.added ?? 0, data.downs[l.id], data.gaps[l.id], data.step);
+      });
+      if (why.size === 1 && empty.length === lines.length) return ': ' + [...why.keys()][0];
+      return [...why].map(([word, list]) => `. ${list.map((l) => l.name).join(', ')}: ${word}`).join('');
+    };
+    when.textContent = at === null ? fromWhen(data, count, range) : timeAt(at, count, data.end, data.step) + whyNot();
     chart.classList.toggle('pointing', at !== null);
     draw(chart, {
       lines: lines
@@ -327,6 +329,7 @@ export function comparePage(app, id) {
       fit: g.scale !== 'all',
       only,
       at,
+      gaps: gapsFor(lines, data),
       downs: lines.flatMap((l) => data.downs[l.id].map((d) => ({ ...d, name: l.name }))),
       label: `${big(WHAT[g.what])} of ${lines.map((l) => `${l.name} ${valueOf(l)}`).join(', ')}, last ${range}`,
     });

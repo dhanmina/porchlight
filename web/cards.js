@@ -17,6 +17,7 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
     height,
     filled: true,
     downs: data.outages,
+    gaps: data.gaps,
     label: `${name} for the last ${range}, now ${now}`,
   };
   const point = (e) => {
@@ -85,6 +86,7 @@ export function heatCard(lines, t, data, range, height, pin, rest) {
       filled: true,
       names: true,
       downs: data.outages,
+      gaps: data.gaps,
       only,
       at,
       label: `Temperature for the last ${range}. ${lines.map((l) => `${l.name} ${heat(l.now)}`).join(', ')}`,

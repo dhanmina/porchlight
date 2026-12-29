@@ -17,12 +17,14 @@ import (
 
 // Guest is one container, VM or host that Proxmox knows.
 type Guest struct {
-	Ref    string `json:"ref"` // like "lxc/104" or "node/pve"
-	Name   string `json:"name"`
-	Type   string `json:"type"` // lxc, qemu or node
-	Node   string `json:"node"`
-	Up     bool   `json:"up"`
-	Result Result `json:"-"`
+	Ref    string  `json:"ref"` // like "lxc/104" or "node/pve"
+	Name   string  `json:"name"`
+	Type   string  `json:"type"` // lxc, qemu or node
+	Node   string  `json:"node"`
+	Up     bool    `json:"up"`
+	Moved  int64   `json:"-"` // bytes that it read and wrote since it started
+	Cores  float64 `json:"-"` // of the CPU that it uses now
+	Result Result  `json:"-"`
 }
 
 // proxmoxSessions makes the next connection cheaper for both sides.
@@ -97,7 +99,8 @@ func ProxmoxGet(ctx context.Context, link model.ProxmoxLink, secret, path string
 func AskProxmox(ctx context.Context, link model.ProxmoxLink, secret string) (guests []Guest, print string, err error) {
 	var answer []struct {
 		ID, Type, Name, Node, Status, Storage string
-		CPU                                   float64
+		CPU, MaxCPU                           float64
+		DiskRead, DiskWrite                   int64
 		MaxMem, Mem, MaxDisk, Disk, Uptime    int64
 		Template                              int
 	}
@@ -114,7 +117,7 @@ func AskProxmox(ctx context.Context, link model.ProxmoxLink, secret string) (gue
 		if (d.Type != "lxc" && d.Type != "qemu" && d.Type != "node") || d.Template == 1 {
 			continue
 		}
-		g := Guest{Ref: d.ID, Name: d.Name, Type: d.Type, Node: d.Node}
+		g := Guest{Ref: d.ID, Name: d.Name, Type: d.Type, Node: d.Node, Moved: d.DiskRead + d.DiskWrite, Cores: d.CPU * d.MaxCPU}
 		if d.Type == "node" {
 			g.Name = d.Node
 		}

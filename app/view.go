@@ -23,8 +23,11 @@ type ThingView struct {
 	How        string            `json:"how,omitempty"` // stopped, loops or sick, for a container
 	Domain     *check.Domain     `json:"domain,omitempty"`
 	MS         *float64          `json:"ms"`
-	Since      int64             `json:"since"` // working or down since
-	Downs      int               `json:"downs"` // in the last 30 days
+	Since      int64             `json:"since"`          // working or down since
+	Offs       int               `json:"offs,omitempty"` // how often it was off with Porchlight, in the last 30 days
+	OffFor     int64             `json:"offFor,omitempty"`
+	Unseen     int64             `json:"unseen,omitempty"` // seconds when it ran and nobody looked
+	Downs      int               `json:"downs"`            // in the last 30 days
 	DownFor    int64             `json:"downFor"`
 	PausedBy   string            `json:"pausedBy,omitempty"` // itself, a server it runs on, or "all"
 	PausedTill int64             `json:"pausedTill,omitempty"`
@@ -46,7 +49,7 @@ type ThingView struct {
 // recently is how far back the page counts how often something was down.
 const recently = 30 * 24 * time.Hour
 
-func (a *App) viewOf(t model.Thing, outages []store.Outage, now time.Time) ThingView {
+func (a *App) viewOf(t model.Thing, outages []store.Outage, gaps []store.Gap, now time.Time) ThingView {
 	st := a.state(t.ID)
 	v := ThingView{Thing: t, Server: t.IsServer(), Host: t.IsHost(), MS: st.MS, Numbers: st.Numbers, Why: st.Why, How: st.How, HasScript: a.secrets.Reports[t.ID] != "", At: a.ips[t.ID], TurnedOff: st.Off}
 	if v.PausedBy = a.pausedBy(t.ID, now); v.PausedBy != "" {
@@ -95,6 +98,11 @@ func (a *App) viewOf(t model.Thing, outages []store.Outage, now time.Time) Thing
 		}
 		v.Downs++
 		v.DownFor += end - max(o.Start, since.Unix())
+	}
+	var back int64
+	v.Offs, v.OffFor, v.Unseen, back = a.awayOf(t, gaps, since.Unix())
+	if !st.Down {
+		v.Since = max(v.Since, back)
 	}
 	return v
 }
@@ -164,9 +172,13 @@ func (a *App) view() (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	gaps, err := a.store.Gaps(now.Add(-recently))
+	if err != nil {
+		return nil, err
+	}
 	things := make([]ThingView, len(a.settings.Things))
 	for i, t := range a.settings.Things {
-		things[i] = a.viewOf(t, outages[t.ID], now)
+		things[i] = a.viewOf(t, outages[t.ID], gaps, now)
 	}
 	problems := []ProblemView{}
 	for _, p := range a.problems {
@@ -192,7 +204,7 @@ func (a *App) view() (any, error) {
 		}
 		return cmp.Or(cmp.Compare(rank(x), rank(y)), cmp.Compare(x.Start, y.Start))
 	})
-	lately, err := a.lately(now)
+	lately, err := a.lately(gaps, now)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +217,7 @@ func (a *App) view() (any, error) {
 		"things": things, "problems": problems, "settings": settings,
 		"ways": ways, "telegram": ways[model.Telegram], "update": a.updateView(), "watchKey": a.secrets.WatchKey,
 		"links": a.links(), "fresh": a.newGuests(), "unsaved": a.unsaved(), "oldHealth": a.oldHealth(), "lately": lately,
-		"proxmox": a.secrets.Proxmox != "", "size": a.store.Size(), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now), "second": a.secondView(),
+		"proxmox": a.secrets.Proxmox != "", "size": a.store.WholeSize(), "oldForm": a.store.IsFirst(), "away": awayBox(gaps, now), "watchers": a.watchers(now), "before": a.beforeView(), "backup": a.backupView(now), "second": a.secondView(),
 	}, nil
 }
 
@@ -221,7 +233,11 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	v := a.viewOf(t, recent, now)
+	away, err := a.store.Gaps(now.Add(-recently))
+	if err != nil {
+		return nil, err
+	}
+	v := a.viewOf(t, recent, away, now)
 	graphs := map[string][]*float64{}
 	name := cmp.Or(r.URL.Query().Get("range"), "day")
 	if _, ok := store.Spans[name]; !ok {
@@ -274,7 +290,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	gaps, err := a.store.Gaps(now.Add(-span.Length))
+	gaps, err := a.store.Gaps(now.AddDate(-1, 0, 0))
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +298,7 @@ func (a *App) oneThing(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "health": health, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "gaps": gaps, "notes": notes}, nil
+	return map[string]any{"thing": v, "graphs": graphs, "drives": drives, "health": health, "end": lineEnd(now, span), "step": span.Step, "outages": outages, "gaps": a.gapsOf(t, gaps), "notes": notes}, nil
 }
 
 func lineEnd(now time.Time, span store.Span) int64 { return now.Unix()/span.Step*span.Step + span.Step }
@@ -332,12 +348,18 @@ func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	lines, downs := map[string][]*float64{}, map[string][]store.Outage{}
+	all, err := a.store.Gaps(now.Add(-span.Length))
+	if err != nil {
+		return nil, err
+	}
+	lines, downs, gaps := map[string][]*float64{}, map[string][]store.Outage{}, map[string][]gapView{}
 	for _, id := range ids {
 		thing, _, _ := strings.Cut(id, ":") // after it, a drive
-		if _, ok := a.settings.Thing(thing); !ok {
+		t, ok := a.settings.Thing(thing)
+		if !ok {
 			continue
 		}
+		gaps[id] = a.gapsOf(t, all)
 		var err error
 		if lines[id], err = a.store.Line(id, what, span, now); err != nil {
 			return nil, err
@@ -345,10 +367,6 @@ func (a *App) historyFor(w http.ResponseWriter, r *http.Request) (any, error) {
 		if downs[id], err = a.store.Outages(thing, now.Add(-span.Length)); err != nil {
 			return nil, err
 		}
-	}
-	gaps, err := a.store.Gaps(now.Add(-span.Length))
-	if err != nil {
-		return nil, err
 	}
 	return map[string]any{"end": lineEnd(now, span), "step": span.Step, "lines": lines, "downs": downs, "gaps": gaps}, nil
 }

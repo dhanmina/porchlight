@@ -83,3 +83,15 @@ func ValueWords(what string, v float64, look Look) string {
 	}
 	return fmt.Sprintf("%.0f%%", v)
 }
+
+// ByteWords is a size that people know from the shop, like "6 GB".
+func ByteWords(n int64) string {
+	v := float64(n) / (1 << 30)
+	switch {
+	case v >= 1024:
+		return fmt.Sprintf("%.1f TB", v/1024)
+	case v >= 1:
+		return fmt.Sprintf("%.0f GB", v)
+	}
+	return fmt.Sprintf("%.0f MB", v*1024)
+}

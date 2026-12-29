@@ -16,8 +16,8 @@ import {
 import { pauseButton } from './pause.js';
 import { backLink, cameFrom } from './nav.js';
 import { sortable } from './drag.js';
-import { saver, choice, select, toggle, number, oneAtATime, AFTER, wordFor, sameWidth } from './rows.js';
-import { watchRows } from './watch.js';
+import { roomForCards, saver, choice, select, toggle, number, oneAtATime, AFTER, wordFor, sameWidth } from './rows.js';
+import { loudList, loudWords } from './loud.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
 import { lookAgain, moveSteps, updateMood, updatesPart } from './updates.js';
 import { draw } from './chart.js';
@@ -31,14 +31,21 @@ import { devicesRow } from './devices.js';
 import { sharePart } from './share.js';
 import { tell } from './toast.js';
 
+// The menu in three groups. The addresses are the old ones.
+const GROUPS = { messages: 'Messages', overview: 'Pages', proxmox: 'Porchlight', checks: 'Porchlight' };
 const SECTIONS = [
+  [
+    'messages',
+    'Where they go',
+    'plane',
+    'How Porchlight tells you when something is wrong. You can use more than one.',
+  ],
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
-  ['messages', 'Messages', 'plane', 'How Porchlight tells you when something is wrong. You can use more than one.'],
+  ['look', 'Look', 'look', 'The same on all your devices.'],
   ['share', 'A page to share', 'share', 'Others see if things work, without your password.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
-  ['look', 'Look', 'look', 'The same on all your devices.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and backup', 'lock', 'Your password, and one file to get everything back.'],
   ['updates', 'Updates', 'fresh', 'New versions of Porchlight.'],
@@ -47,6 +54,8 @@ const SECTIONS = [
 let saveNow = false;
 export const openSave = () => (saveNow = true);
 
+// The change to the small history needs space for both of them.
+const TIGHT = '. It can be much smaller, but your disk has no space for the change. It tries again at the next start.';
 const EVERYTHING = 'Everything in one file: settings, history and connections';
 const hasHeat = (s) => s.things.some((t) => t.heat != null || t.drives?.some((d) => d.heat != null));
 
@@ -105,11 +114,13 @@ export async function hide(app, t, hidden) {
   tell({
     key: 'hide ' + t.id,
     title: words(hidden),
-    undo: async () => {
-      await ask('PATCH', 'things/' + t.id, { hidden: !hidden });
+    was: !hidden,
+    now: hidden,
+    undo: async (first) => {
+      await ask('PATCH', 'things/' + t.id, { hidden: first });
       await app.refresh();
       app.redraw();
-      return words(!hidden);
+      return words(first);
     },
   });
 }
@@ -156,6 +167,7 @@ export function settingsPage(app, id) {
         h('div', {}, PARTS[key](app, save, again)),
       );
       sameWidth(card);
+      requestAnimationFrame(() => roomForCards(card));
     };
     fill();
     open = key;
@@ -174,7 +186,9 @@ export function settingsPage(app, id) {
         h(
           'nav',
           { class: 'menu', 'aria-label': 'Settings' },
-          sections.map(([x, title, shape]) =>
+          sections.map(([x, title, shape], n) => [
+            (GROUPS[x] && GROUPS[x] !== GROUPS[sections[n - 1]?.[0]] && h('h2', { class: 'menu-head' }, GROUPS[x])) ||
+              null,
             h(
               'a',
               {
@@ -189,7 +203,7 @@ export function settingsPage(app, id) {
               h('span', { class: 'hint' }, hints[x] || ''),
               chevron(),
             ),
-          ),
+          ]),
         ),
         card,
       ),
@@ -309,49 +323,84 @@ const PARTS = {
     const drives = things.flatMap((t) => t.drives || []).filter((d) => d.heat != null);
     const hot = hasHeat(app.state);
     const sites = things.some((t) => t.kind === 'website');
+    const paused = app.state.settings.paused[''] || 0;
+    const canSend = connected(app.state).length > 0;
+    const group = (title, ...rows) => {
+      const seen = rows.filter(Boolean);
+      return seen.length > 0 && h('div', { class: 'group' }, h('h3', { 'aria-level': isPhone() ? 2 : 3 }, title), seen);
+    };
     return [
-      list('after', 'Tell me after it is down for', AFTER),
-      servers && amount('disk', 'Disk is above'),
-      servers && amount('memory', 'Memory is above', 'For longer than 10 minutes'),
-      hot && degrees('heat', 'CPU is hotter than'),
-      drives.some((d) => d.kind !== 'hdd') && degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
-      drives.some((d) => d.kind === 'hdd') && degrees('heatHdd', 'A hard drive is hotter than'),
-      things.some((t) => (t.drives || []).some((d) => d.kind !== 'storage')) &&
-        one(
-          'health',
-          'A drive gets worse',
-          'When it shows signs that it may fail',
-          () => 'on',
-          toggle('A drive gets worse', a.health, change('health')),
-        ),
-      servers && list('cpuFor', 'CPU stays above 90%', CPU),
-      sites &&
-        one(
-          'slow',
-          'A website is slower than usual',
-          'Three times slower than in the last week',
-          () => 'on',
-          toggle('A website is slower than usual', a.slow, change('slow')),
-        ),
-      sites &&
-        one(
-          'cert',
-          'A certificate stops working soon',
-          'Two weeks before',
-          () => 'on',
-          toggle('A certificate stops working soon', a.cert, change('cert')),
-        ),
-      sites &&
-        one(
-          'domain',
-          'A domain ends soon',
-          '21 days before, then 7, then 1',
-          () => 'on',
-          toggle('A domain ends soon', a.domain, change('domain')),
-        ),
-      app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
-      list('remind', 'Remind me if it is still down', REMIND),
-      connected(app.state).length > 0 && list('back', 'When it works again', BACK),
+      (canSend || paused > app.state.now) &&
+        choice({
+          name: 'Pause everything',
+          help: 'No messages at all, while you work on something big',
+          field: pauseButton(
+            '',
+            paused,
+            async () => {
+              await app.refresh();
+              again();
+            },
+            'Everything',
+          ),
+        }),
+      group(
+        'When something is down',
+        list('after', 'Tell me after it is down for', AFTER),
+        list('remind', 'Remind me if it is still down', REMIND),
+        canSend && list('back', 'When it works again', BACK),
+      ),
+      group(
+        'Servers',
+        servers && amount('disk', 'Disk is above'),
+        servers && amount('memory', 'Memory is above', 'For longer than 10 minutes'),
+        servers && list('cpuFor', 'CPU stays above 90%', CPU),
+        hot && degrees('heat', 'CPU is hotter than'),
+      ),
+      group(
+        'Drives',
+        things.some((t) => (t.drives || []).some((d) => d.kind !== 'storage')) &&
+          one(
+            'health',
+            'A drive gets worse',
+            'When it shows signs that it may fail',
+            () => 'on',
+            toggle('A drive gets worse', a.health, change('health')),
+          ),
+        drives.some((d) => d.kind !== 'hdd') && degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
+        drives.some((d) => d.kind === 'hdd') && degrees('heatHdd', 'A hard drive is hotter than'),
+      ),
+      group(
+        'Websites',
+        sites &&
+          one(
+            'slow',
+            'A website is slower than usual',
+            'Three times slower than in the last week',
+            () => 'on',
+            toggle('A website is slower than usual', a.slow, change('slow')),
+          ),
+        sites &&
+          one(
+            'cert',
+            'A certificate stops working soon',
+            'Two weeks before',
+            () => 'on',
+            toggle('A certificate stops working soon', a.cert, change('cert')),
+          ),
+        sites &&
+          one(
+            'domain',
+            'A domain ends soon',
+            '21 days before, then 7, then 1',
+            () => 'on',
+            toggle('A domain ends soon', a.domain, change('domain')),
+          ),
+      ),
+      group(
+        'Backups',
+        app.state.proxmox && list('backup', 'A backup is older than', BACKUP, 'Only for your backup jobs in Proxmox'),
+      ),
     ];
   },
 
@@ -361,57 +410,43 @@ const PARTS = {
       return (await save({ quiet: { [part]: v } }, f)) && again();
     };
     const hours = Array.from({ length: 24 }, (_, i) => [i, hourName(i)]);
-    return [
-      choice({
-        name: 'Use quiet hours',
-        help: 'Messages still come, but without a sound',
-        field: toggle('Use quiet hours', q.on, change('on')),
-      }),
-      q.on && choice({ name: 'From', field: select('From', hours, q.from, change('from')) }),
-      q.on && choice({ name: 'Until', field: select('Until', hours, q.until, change('until')) }),
-      q.on &&
-        h(
-          'div',
-          { class: 'choice tall' },
-          h('span', { class: 'strong' }, 'These still make a sound'),
-          h(
-            'div',
-            { class: 'chips', style: 'margin-top: 12px' },
-            app.state.things
-              .filter((t) => t.kind !== 'container' || q.loud.includes(t.id))
-              .map((t) => {
-                const on = q.loud.includes(t.id);
-                return h(
-                  'button',
-                  {
-                    class: 'chip',
-                    'aria-pressed': String(on),
-                    onclick: async () => {
-                      const loud = on ? q.loud.filter((x) => x !== t.id) : [...q.loud, t.id];
-                      const words = [`${t.name} makes no sound at night`, `${t.name} can make a sound at night`];
-                      const card = { title: words[on ? 0 : 1], back: words[on ? 1 : 0] };
-                      return (await save({ quiet: { loud } }, null, card)) && again();
-                    },
-                  },
-                  t.name,
-                );
-              }),
-          ),
-        ),
-      choice({
-        name: 'Pause everything',
-        help: 'No messages at all, while you work on something big',
-        field: pauseButton(
-          '',
-          app.state.settings.paused[''] || 0,
-          async () => {
-            await app.refresh();
-            again();
-          },
-          'Everything',
-        ),
-      }),
-    ];
+    // Both are in one row, so each one has its own name on the card.
+    const named = (name, field) => {
+      field.dataset.name = name;
+      return field;
+    };
+    const page = oneAtATime('Quiet hours');
+    const button = h('button', { class: 'button', type: 'button' }, 'Choose');
+    button.addEventListener('click', () =>
+      page.open(
+        'These still make a sound',
+        'In your quiet hours, all the others come without a sound.',
+        () => loudList(app, save),
+        button,
+      ),
+    );
+    page.list.append(
+      ...[
+        choice({
+          name: 'Use quiet hours',
+          help: 'Messages still come, but without a sound',
+          field: toggle('Use quiet hours', q.on, change('on')),
+        }),
+        q.on &&
+          choice({
+            name: 'Time',
+            field: h(
+              'span',
+              { class: 'from-until' },
+              named('Quiet hours from', select('From', hours, q.from, change('from'))),
+              h('span', { class: 'soft' }, 'until'),
+              named('Quiet hours until', select('Until', hours, q.until, change('until'))),
+            ),
+          }),
+        q.on && choice({ name: 'These still make a sound', help: loudWords(app), field: button }),
+      ].filter(Boolean),
+    );
+    return page.el;
   },
 
   overview(app, save) {
@@ -453,8 +488,10 @@ const PARTS = {
         tell({
           key: 'order',
           title: 'New order on the Overview',
-          undo: async () => {
-            await ask('POST', 'order', before);
+          was: before,
+          now: app.state.things.map((t) => t.id),
+          undo: async (first) => {
+            await ask('POST', 'order', first);
             await app.refresh();
             app.redraw();
             return 'The order is like before';
@@ -464,6 +501,13 @@ const PARTS = {
       return [h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, title), list];
     };
     return [
+      h('p', { class: 'soft small', style: 'margin: 12px 0 4px' }, 'Also show'),
+      h(
+        'div',
+        {},
+        hasHeat(app.state) && part('heat', 'Temperature', 'Beside CPU and Disk, for servers that have it'),
+        part('lately', 'Lately', 'The last five things that happened'),
+      ),
       group(
         'Servers',
         app.state.things.filter((t) => t.server),
@@ -471,13 +515,6 @@ const PARTS = {
       group(
         'Websites and services',
         app.state.things.filter((t) => !t.server && t.kind !== 'container'),
-      ),
-      h('p', { class: 'soft small', style: 'margin: 18px 0 4px' }, 'Also show'),
-      h(
-        'div',
-        {},
-        hasHeat(app.state) && part('heat', 'Temperature', 'Beside CPU and Disk, for servers that have it'),
-        part('lately', 'Lately', 'The last five things that happened'),
       ),
     ];
   },
@@ -531,7 +568,9 @@ const PARTS = {
   },
 
   look(app, save, again) {
-    const l = app.state.settings.look;
+    const s = app.state.settings;
+    const l = s.look;
+    const zones = Intl.supportedValuesOf?.('timeZone') || [s.zone];
     const row = (key, name, options) =>
       choice({
         name,
@@ -550,6 +589,16 @@ const PARTS = {
         ['12', '12 hour'],
         ['24', '24 hour'],
       ]),
+      choice({
+        name: 'Time zone',
+        help: connected(app.state).length ? 'For quiet hours and messages' : 'For the times in messages',
+        field: select(
+          'Time zone',
+          zones.map((z) => [z, z.replaceAll('_', ' ')]),
+          s.zone,
+          (v, f) => save({ zone: v }, f),
+        ),
+      }),
       hasHeat(app.state) &&
         row('heat', 'Temperature', [
           ['c', 'Celsius'],
@@ -561,7 +610,6 @@ const PARTS = {
 
   checks(app, save) {
     const s = app.state.settings;
-    const zones = Intl.supportedValuesOf?.('timeZone') || [s.zone];
     return [
       choice({
         name: 'Check everything every',
@@ -580,7 +628,7 @@ const PARTS = {
       }),
       choice({
         name: 'Keep history for',
-        help: 'Using ' + bytes(app.state.size) + ' now',
+        help: `Using ${bytes(app.state.size)} now` + (app.state.oldForm ? TIGHT : ''),
         field: select(
           'Keep history for',
           [
@@ -593,17 +641,6 @@ const PARTS = {
           (v, f) => save({ keep: v }, f),
         ),
       }),
-      choice({
-        name: 'Time zone',
-        help: connected(app.state).length ? 'For quiet hours and messages' : 'For the times in messages',
-        field: select(
-          'Time zone',
-          zones.map((z) => [z, z.replaceAll('_', ' ')]),
-          s.zone,
-          (v, f) => save({ zone: v }, f),
-        ),
-      }),
-      connected(app.state).length > 0 && watchRows(app),
     ];
   },
 

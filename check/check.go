@@ -227,6 +227,13 @@ func checkDNS(ctx context.Context, server string) Result {
 	return Result{OK: true, MS: timed(start)}
 }
 
+// What a DNS server says when it does not know a name. For a name that was right before, only
+// the second one is true.
+const (
+	NoSuchName  = "That name does not exist. Check the spelling."
+	NotFoundNow = "Your DNS server does not find it. Is the internet working?"
+)
+
 // PlainError turns a network error into words anyone can read.
 func PlainError(err error) string {
 	var dns *net.DNSError
@@ -235,7 +242,7 @@ func PlainError(err error) string {
 	case errors.Is(err, errBlocked):
 		return "Your DNS server blocks that name."
 	case noSuchName(err):
-		return "That name does not exist. Check the spelling."
+		return NoSuchName
 	case errors.As(err, &dns):
 		return "Your DNS server does not answer, so nobody can find that name."
 	case errors.As(err, &cert):
@@ -255,7 +262,7 @@ func PlainError(err error) string {
 // serviceError is for names that we know are right, so the owner has no spelling to check.
 func serviceError(err error) string {
 	if noSuchName(err) {
-		return "Your DNS server does not find it. Is the internet working?"
+		return NotFoundNow
 	}
 	return PlainError(err)
 }

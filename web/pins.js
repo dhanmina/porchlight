@@ -2,7 +2,7 @@
 import { ask, big, h, icon, menuButton, s, say } from './ui.js';
 import { draw, fromWhen } from './chart.js';
 import { linesFor } from './compare.js';
-import { MOST, MOST_PINNED, RANGES, historyOf, titleOf } from './lines.js';
+import { MOST, MOST_PINNED, RANGES, gapsFor, historyOf, titleOf } from './lines.js';
 import { notSaved, tell } from './toast.js';
 
 const HEIGHT = 150;
@@ -94,10 +94,12 @@ export async function farBack(app, g, range) {
   tell({
     key: 'range ' + g.id,
     title: words(range),
-    undo: async () => {
-      await send(was);
+    was,
+    now: range,
+    undo: async (first) => {
+      await send(first);
       app.redraw();
-      return words(was);
+      return words(first);
     },
   });
 }
@@ -124,6 +126,7 @@ export function pinsPart(app) {
           step: d.step,
           height: HEIGHT,
           filled: true,
+          gaps: gapsFor(lines, d),
           label: titleOf(g, app.state),
           fit: g.scale !== 'all',
         });
@@ -170,7 +173,7 @@ export function pinsPart(app) {
               number,
               menuButton(
                 [big(g.range), icon('next', 14)],
-                RANGES.map((r) => [big(r), () => farBack(app, g, r)]),
+                RANGES.map((r) => [big(r), () => farBack(app, g, r), r === g.range]),
                 'pin-range',
               ),
             ),

@@ -1,5 +1,5 @@
 // Rows with a name on the left and a choice on the right. Every change is saved right away.
-import { h, icon } from './ui.js';
+import { h, icon, isPhone } from './ui.js';
 import { notSaved, short, tell } from './toast.js';
 
 // What stands in a box, in words.
@@ -65,20 +65,24 @@ export function saver(app, send, from, of = '') {
       field?.classList.remove('wrong');
       if (field) field.dataset.was = now;
       if (same(before, after)) return true;
+      const old = was ?? (now === 'on' ? 'off' : 'on');
       tell({
-        key: of + JSON.stringify(Object.keys(change)) + name,
+        key: of + JSON.stringify(change, (_, v) => (isObject(v) ? v : null)) + name,
         title: words?.title ?? line(now),
-        text: words
-          ? words.text
-          : was !== undefined && was !== now && field.type !== 'checkbox'
-            ? 'Before: ' + short(was || 'empty')
-            : '',
-        undo: async () => {
+        text: (first) =>
+          words
+            ? words.text
+            : field && first.words !== now && field.type !== 'checkbox'
+              ? 'Before: ' + short(first.words || 'empty')
+              : '',
+        was: { value: before, words: old },
+        now: { value: after, words: now },
+        undo: async (first) => {
           await app.refresh();
           if (!same(partOf(from(), change), after)) throw new Error('It was changed on another device since then.');
-          await send(before);
+          await send(first.value);
           app.redraw();
-          return words ? words.back : was === undefined ? line(now === 'on' ? 'off' : 'on') : line(was);
+          return words ? words.back : line(first.words);
         },
       });
       return true;
@@ -138,6 +142,13 @@ export function openers(place, word = 'Close', kind = 'link') {
     return button;
   };
   return { opener, close };
+}
+
+// The small cards are in the lower right corner. What scrolls there gets space at its end, so
+// a card never covers the last row.
+export function roomForCards(el) {
+  el.classList.remove('has-room');
+  el.classList.toggle('has-room', !isPhone() && el.scrollHeight > el.clientHeight + 2);
 }
 
 // All choice boxes on a page are as wide as the widest one, so their sides line up.

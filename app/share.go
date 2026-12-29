@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"cmp"
 	"crypto/subtle"
+	"encoding/json"
 	"html"
+	"io"
 	"io/fs"
 	"net/http"
 	"slices"
@@ -37,8 +40,10 @@ type SharedRow struct {
 
 // sharedCopy is the finished page. A thousand visitors cost as much as one.
 type sharedCopy struct {
-	page []byte
-	at   time.Time
+	page  []byte
+	owner int // where the line for the owner goes
+	data  []byte
+	at    time.Time
 }
 
 const sharedLasts = 10 * time.Second
@@ -63,7 +68,7 @@ func (v SharedView) html() []byte {
 		rows = `<ul>` + rows + `</ul>`
 	}
 	// It goes over the page once, so a note with "%ROWS%" in it stays a note.
-	fill := strings.NewReplacer("%TITLE%", safe(v.Title), "%BIG%", safe(v.Big), "%LIGHT%", light, "%NOTE%", note, "%ROWS%", rows, "%AGO%", safe(v.Ago))
+	fill := strings.NewReplacer("%TITLE%", safe(v.Title), "%BIG%", safe(v.Big), "%LIGHT%", light, "%NOTE%", note, "%ROWS%", rows, "%AGO%", safe(v.Ago), "%OWNER%", "")
 	return []byte(fill.Replace(web.SharePage))
 }
 
@@ -76,6 +81,10 @@ func (a *App) sharedView(now time.Time) (SharedView, error) {
 		v.Note = ""
 	}
 	outages, err := a.store.AllOutages(now.Add(-recently))
+	if err != nil {
+		return v, err
+	}
+	gaps, err := a.store.Gaps(now.Add(-recently))
 	if err != nil {
 		return v, err
 	}
@@ -101,7 +110,7 @@ func (a *App) sharedView(now time.Time) (SharedView, error) {
 		if row.Word != "Not known right now" {
 			known++
 		}
-		row.Lately = sharedLately(t, outages[t.ID], now)
+		row.Lately = a.sharedLately(t, outages[t.ID], gaps, now)
 		v.Rows = append(v.Rows, row)
 	}
 	switch {
@@ -165,7 +174,7 @@ func (a *App) sharedStatus(row *SharedRow, t model.Thing, outages []store.Outage
 }
 
 // sharedLately says how it was, and not for more days than Porchlight knows the thing.
-func sharedLately(t model.Thing, outages []store.Outage, now time.Time) string {
+func (a *App) sharedLately(t model.Thing, outages []store.Outage, gaps []store.Gap, now time.Time) string {
 	from := max(now.Add(-recently).Unix(), t.Since())
 	days := int((now.Unix() - from) / 86400)
 	long := "in " + model.Count(days, "day")
@@ -181,44 +190,124 @@ func sharedLately(t model.Thing, outages []store.Outage, now time.Time) string {
 		count++
 		whole += end - max(o.Start, from)
 	}
-	times := model.Count(count, "time")
-	switch count {
-	case 0:
-		return "No problems " + long
-	case 1:
-		times = "once"
+	often := func(n int) string {
+		if n == 1 {
+			return "once"
+		}
+		return model.Count(n, "time")
 	}
-	return "Down " + times + " " + long + ", for " + model.SpanWords(time.Duration(whole)*time.Second)
+	words := func(seconds int64) string { return model.SpanWords(time.Duration(seconds) * time.Second) }
+	offs, off, unseen, _ := a.awayOf(t, gaps, from)
+	out := "No problems " + long
+	switch {
+	case count > 0:
+		out = "Down " + often(count) + " " + long + ", for " + words(whole)
+		if offs > 0 {
+			out += ". Off " + often(offs) + ", for " + words(off)
+		}
+	case offs > 0:
+		out = "Off " + often(offs) + " " + long + ", for " + words(off)
+	}
+	if unseen > 0 {
+		out += ". Not checked for " + words(unseen)
+	}
+	return out
 }
 
-// sharedPage is open to everybody who has the link, and only while it is on. The owner can
-// look at it before.
-func (a *App) sharedPage(w http.ResponseWriter, r *http.Request) {
+const (
+	goneTitle = "This page is not here"
+	goneText  = "Ask the person who gave you the link."
+	onlyOwner = "The page is off. Only you can see this."
+)
+
+// The same answer for a wrong link, an old one and a page that is off, so nobody finds out more.
+var gonePage = strings.NewReplacer("%TITLE%", goneTitle, "%TEXT%", goneText).Replace(web.GonePage)
+
+const sharedPolicy = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+func sharedHead(w http.ResponseWriter, kind, more string) {
+	h := w.Header()
+	h.Set("Content-Type", kind+"; charset=utf-8")
+	h.Set("Content-Security-Policy", sharedPolicy+more)
+	h.Set("X-Robots-Tag", "noindex, nofollow")
+	h.Set("Cache-Control", "no-store")
+}
+
+func noSharedPage(w http.ResponseWriter, r *http.Request) {
+	sharedHead(w, "text/html", "")
+	w.WriteHeader(404)
+	w.Write([]byte(gonePage))
+}
+
+// sharedFor gives the page to everybody who has the link, and only while it is on. The owner can
+// look at it before, and then own says so. That line is never in the copy that others get.
+func (a *App) sharedFor(r *http.Request) (page sharedCopy, own string, there bool, err error) {
 	owner := a.signedIn(r)
 	now := time.Now()
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.settings.Share
 	right := s != nil && subtle.ConstantTimeCompare([]byte(r.PathValue("link")), []byte(s.Link)) == 1
-	if !right || !owner && (!s.On || a.settings.Trying) {
-		http.NotFound(w, r)
-		return
+	on := right && s.On && !a.settings.Trying
+	if !right || !owner && !on {
+		return page, "", false, nil
 	}
 	if age := now.Sub(a.shared.at); a.shared.page == nil || age < 0 || age > sharedLasts {
 		v, err := a.sharedView(now)
 		if err != nil {
-			logs.Error("page", "could not make the page for others", err)
-			http.Error(w, "This page does not work right now.", 500)
-			return
+			return page, "", true, err
 		}
-		a.shared = sharedCopy{v.html(), now}
+		data, err := json.Marshal(v)
+		if err != nil {
+			return page, "", true, err
+		}
+		body := v.html()
+		a.shared = sharedCopy{body, bytes.Index(body, []byte("<header>")), data, now}
 	}
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
-	h.Set("X-Robots-Tag", "noindex, nofollow")
-	h.Set("Cache-Control", "no-store")
-	w.Write(a.shared.page)
+	if !on {
+		own = onlyOwner
+	}
+	return a.shared, own, true, nil
+}
+
+func (a *App) sharedPage(w http.ResponseWriter, r *http.Request) {
+	page, own, there, err := a.sharedFor(r)
+	if err != nil {
+		logs.Error("page", "could not make the page for others", err)
+		http.Error(w, "This page does not work right now.", 500)
+		return
+	}
+	if !there {
+		noSharedPage(w, r)
+		return
+	}
+	line := ""
+	if own != "" {
+		line = `<p class="owner">` + html.EscapeString(own) + `</p>`
+	}
+	sharedHead(w, "text/html", "; connect-src 'self'; script-src '"+shareScript+"'")
+	w.Write(page.page[:page.owner])
+	io.WriteString(w, line)
+	w.Write(page.page[page.owner:])
+}
+
+var shareScript = web.ShareScript()
+
+// sharedNow is the same page as data, for the script that keeps it fresh.
+func (a *App) sharedNow(w http.ResponseWriter, r *http.Request) {
+	page, own, there, err := a.sharedFor(r)
+	if err != nil {
+		logs.Error("page", "could not make the page for others", err)
+		http.Error(w, "{}", 500)
+		return
+	}
+	sharedHead(w, "application/json", "")
+	if !there {
+		w.WriteHeader(404)
+		json.NewEncoder(w).Encode(map[string]any{"gone": map[string]string{"title": goneTitle, "text": goneText}})
+		return
+	}
+	json.NewEncoder(w).Encode(map[string]any{"page": json.RawMessage(page.data), "own": own})
 }
 
 // sharedFont is under the same address, so a proxy can let through only /status/.

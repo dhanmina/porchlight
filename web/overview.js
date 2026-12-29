@@ -19,7 +19,8 @@ import { containerRows, containersOf } from './containers.js';
 import { pauseButton } from './pause.js';
 import { lastView } from './nav.js';
 import { pinsPart } from './pins.js';
-import { noteHint } from './share.js';
+import { isKnown, knownWords, tellAgain } from './known.js';
+import { noteHint, noteOpen } from './share.js';
 import { tell } from './toast.js';
 import { heading, pointed, sorted, titles } from './sort.js';
 import {
@@ -27,6 +28,7 @@ import {
   backups,
   cameBack,
   codeGone,
+  nobodyChecked,
   freshGuests,
   links,
   lookingAround,
@@ -63,6 +65,7 @@ export function overviewPage(app) {
       s.unsaved,
       s.oldHealth,
       s.lately,
+      s.away,
       s.settings,
       s.settings.holdUntil > s.now, // messages start again
       s.before,
@@ -71,12 +74,14 @@ export function overviewPage(app) {
     ]);
     if (now !== last && !el.querySelector('.popup:not([hidden])')) {
       last = now;
+      const typing = noteOpen.typing();
       const [first, rest] = build(app, again, peek, () => {
         peek = !peek;
         again();
         if (peek) el.querySelector('.hidden-list')?.scrollIntoView({ block: 'end', behavior: 'smooth' });
       });
       top.replaceChildren(...first);
+      typing();
       lists.replaceChildren(...rest);
       filterBar(app, bar, again);
     }
@@ -112,7 +117,12 @@ export function topLine(app) {
   const old = nowOf(s) - s.checked;
   if (old > s.settings.often + 60) return { text: `Last checked ${span(old)} ago`, late: true };
   const n = s.problems.length;
-  if (n) return { text: n === 1 ? '1 problem' : n + ' problems', small: true };
+  const known = s.problems.filter(isKnown);
+  if (n > known.length) {
+    const also = known.length ? `, you know about ${known.length}` : '';
+    return { text: (n === 1 ? '1 problem' : n + ' problems') + also, small: true };
+  }
+  if (n) return { text: n === 1 ? `${known[0].title}, and you know it.` : `${n} problems, and you know about them.` };
   if (s.settings.paused[''] > s.now) return { text: 'Everything is paused.' };
   // "Everything" is only said when Porchlight knows it about everything.
   const some = (status, one, more) => {
@@ -239,16 +249,23 @@ function build(app, again, peek, togglePeek) {
     'sites',
     seen.filter((t) => !t.server),
   );
+  // What you know has a row that says it. Without a row it must not be forgotten.
+  const fresh = s.problems.filter((p) => !isKnown(p));
+  const known = s.problems.filter(isKnown);
+  const rowed = (p) => p.kind === 'down' && [...servers, ...sites].some((t) => t.id === p.thing);
+  const quiet = known.filter((p) => !rowed(p));
   const only = s.things.length === 1 && !s.settings.docker.first;
   const first = [
     h('div', { class: 'calm' }, mark(24, moodOf(app)), h('h1', { class: 'checked' })),
-    s.problems.length > 0 &&
+    (fresh.length > 0 || quiet.length > 0 || noteHint(app)) &&
       h(
         'div',
         { class: 'trouble' },
-        s.problems.map((p) => (isOpenCard(s, p) ? problemCard(app, p) : problemLine(app, p, again))),
-        noteHint(s),
+        fresh.map((p) => (isOpenCard(s, p) ? problemCard(app, p) : problemLine(app, p, again))),
+        quiet.length > 0 && knownPart(app, quiet, fresh.length + known.length > quiet.length, again),
+        noteHint(app),
       ),
+    nobodyChecked(app),
     cameBack(app),
     lookingAround(app),
     pauses(app),
@@ -385,9 +402,49 @@ const REMIND = [
 
 // Many problems would push everything else off the screen, so only one is open.
 function isOpenCard(s, p) {
-  const waiting = s.problems.filter((x) => !x.choices.includes('undo'));
+  const waiting = s.problems.filter((x) => !isKnown(x));
   if (waiting.length < 2 || !waiting.includes(p)) return true;
   return p === (waiting.find((x) => x.id === OPEN.id) ?? waiting[0]);
+}
+
+let allKnown = false;
+function knownPart(app, list, more, again) {
+  const n = list.length;
+  const flip = () => {
+    allKnown = !allKnown;
+    again();
+  };
+  const what = more ? `${n} more` : `${n} problem${n === 1 ? '' : 's'}`;
+  return h(
+    'div',
+    { class: 'known-part' },
+    h(
+      'p',
+      { class: 'soft' },
+      `You know about ${what}. `,
+      h(
+        'button',
+        { class: 'link', type: 'button', 'data-key': 'known', 'aria-expanded': String(allKnown), onclick: flip },
+        allKnown ? 'Close' : n === 1 ? 'Show it' : 'Show them',
+      ),
+    ),
+    allKnown && list.map((p) => knownCard(app, p)),
+  );
+}
+
+function knownCard(app, p) {
+  const thing = app.state.things.some((t) => t.id === p.thing);
+  return h(
+    'div',
+    { class: 'problem is-known' },
+    h('span', {}, h('b', { class: 'strong' }, p.title + '. '), h('span', { class: 'soft' }, knownWords(p))),
+    h(
+      'span',
+      { class: 'buttons' },
+      thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
+      h('button', { class: 'button plain', type: 'button', onclick: tellAgain(app, p) }, 'Tell me again'),
+    ),
+  );
 }
 
 function problemLine(app, p, again) {
@@ -420,7 +477,6 @@ function problemCard(app, p) {
   };
   const said = {
     know: () => ({ title: `No more messages about ${about}`, text: 'Until something new happens', undo }),
-    undo: () => ({ title: `Messages about ${about} come again` }),
     out: () => ({
       title: p.kind === 'lost' ? `${p.members.join(', ')}: removed from Porchlight` : `${about}: off the list`,
       text: p.kind === 'lost' ? '' : 'It comes back when you plug it in',
@@ -434,28 +490,6 @@ function problemCard(app, p) {
     tell({ key: 'problem ' + p.id, ...card });
   };
   const can = (what) => p.choices.includes(what);
-  if (can('undo')) {
-    return h(
-      'div',
-      { class: 'problem is-known' },
-      h(
-        'span',
-        {},
-        h(
-          'b',
-          { class: 'strong' },
-          p.next ? p.title + '. ' : p.by ? `${p.by} knows about ${p.name}. ` : `You know about ${p.name}. `,
-        ),
-        h('span', { class: 'soft' }, p.next ? `Next reminder ${p.next}.` : 'No more reminders.'),
-      ),
-      h(
-        'span',
-        { class: 'buttons' },
-        thing && h('a', { class: 'button', href: '/thing/' + p.thing }, 'See details'),
-        h('button', { class: 'button plain', onclick: choose('undo') }, 'Undo'),
-      ),
-    );
-  }
   return h(
     'section',
     { class: 'problem' + (p.kind === 'down' || p.kind === 'blind' ? ' is-down' : '') },
@@ -537,7 +571,8 @@ const chip = (t, s) => {
   const together = s && downWith(s, t);
   if (together) return h('span', { class: 'status bad' }, together);
   const [word, tone] = statusOf(t);
-  return h('span', { class: 'status ' + tone }, word);
+  const known = s?.problems.some((p) => p.thing === t.id && p.kind === 'down' && isKnown(p));
+  return h('span', { class: 'status ' + tone }, word + (known ? ', you know' : ''));
 };
 
 function serverRow(s, t) {
@@ -581,6 +616,8 @@ const hiddenRow = (t) =>
 function problemWords(s, t) {
   if (t.downs === 1) return 'Down once, ' + span(t.downFor);
   if (t.downs) return `Down ${t.downs} times, ${span(t.downFor)} in total`;
+  if (t.offs === 1) return 'Off once, ' + span(t.offFor);
+  if (t.offs) return `Off ${t.offs} times, ${span(t.offFor)} in total`;
   const days = Math.min(30, Math.floor((s.now - Math.max(t.added, t.cleared || 0)) / 86400));
   return days < 1 ? 'None so far' : `None in ${days} day${days === 1 ? '' : 's'}`;
 }

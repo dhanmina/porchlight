@@ -17,7 +17,7 @@ sh build.sh
 - `logs` writes what happens, without secrets, and the same line only once.
 - `swap` is the helper: it puts a new version in the place of the old one, and back when it does not work. It also listens to Docker.
 
-`tools/try` has a whole pretend home, so you need no server to try something. You need Python, and Playwright for `pages.py`, `press.py`, `refuse.py`, `signin.py` and `undo.py`:
+`tools/try` has a whole pretend home, so you need no server to try something. You need Python, and Playwright for `pages.py`, `press.py`, `live.py`, `refuse.py`, `signin.py` and `undo.py`:
 
 ```
 python3 tools/try/home.py ./porchlight              # a home with a year of history, to look at
@@ -26,6 +26,7 @@ python3 tools/try/press.py ./porchlight             # presses random buttons
 python3 tools/try/refuse.py ./porchlight            # a press that did not work must say so
 python3 tools/try/signin.py ./porchlight            # the code from the phone, and spare codes
 python3 tools/try/undo.py ./porchlight              # each change has a card, and Undo works
+python3 tools/try/live.py ./porchlight              # what moves by itself: cards, the page to share, lists
 python3 tools/try/attack.py ./porchlight            # what a stranger could do
 python3 tools/try/old.py ./porchlight               # data from every old version
 ```

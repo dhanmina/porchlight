@@ -22,6 +22,7 @@ import { settingsPanel } from './panel.js';
 import { pinButton } from './pins.js';
 import { RANGES } from './lines.js';
 import { graphCard, heatCard, noteFor } from './cards.js';
+import { isKnown, knownWords, tellAgain } from './known.js';
 
 export function thingPage(app, id, more) {
   const el = h('div');
@@ -58,6 +59,18 @@ export function thingPage(app, id, more) {
       ...domainWords(t),
     );
   };
+  // What you know about is not at the top of the Overview any more, so the way back is here.
+  const known = () =>
+    app.state.problems
+      .filter((p) => p.thing === id && isKnown(p))
+      .map((p) =>
+        h(
+          'div',
+          { class: 'card notice known' },
+          h('span', {}, h('b', { class: 'strong' }, p.title + '. '), h('span', { class: 'soft' }, knownWords(p))),
+          h('button', { class: 'button', type: 'button', onclick: tellAgain(app, p) }, 'Tell me again'),
+        ),
+      );
   const showTop = () => {
     const t = find();
     if (!t) return;
@@ -89,6 +102,7 @@ export function thingPage(app, id, more) {
           ),
         ),
       ),
+      ...known(),
     );
   };
   const showBody = () => {
@@ -207,6 +221,7 @@ export function thingPage(app, id, more) {
     }
     const now = JSON.stringify({
       ...find(),
+      known: app.state.problems.filter((p) => p.thing === id && isKnown(p)).map((p) => [p.id, p.title, p.next]),
       ms: 0,
       cpu: 0,
       memory: 0,
@@ -264,11 +279,12 @@ function howLong(state, t) {
   if (t.status !== 'working') return why;
   const backup = t.backup ? ` Last backup ${moment(t.backup)}.` : '';
   if (t.uptime) return `On for ${span(t.uptime)}.${backup}`;
+  const unseen = t.unseen ? ` Not checked for ${span(t.unseen)}.` : '';
   if (t.since === Math.max(t.added, t.cleared || 0)) {
     if (state.now - t.since < 3600) return t.cleared ? 'Its history starts now.' : 'Just added.';
-    return `No problems so far, in ${span(state.now - t.since)}.`;
+    return `No problems so far, in ${span(state.now - t.since)}.${unseen}`;
   }
-  return `No problems for ${span(state.now - t.since)}.`;
+  return `No problems for ${span(state.now - t.since)}.${unseen}`;
 }
 
 // The short names on the buttons of a phone.
@@ -321,6 +337,7 @@ function graphsAndEvents(app, t, data, range, pick, view, drives) {
       t: o.start,
       text: o.end ? 'Down for ' + span(o.end - o.start) : 'Went down, not back yet',
     })),
+    ...data.gaps.filter((g) => g.word).map((g) => ({ t: g.start, text: `${g.word} for ${span(g.end - g.start)}` })),
     ...data.notes,
   ].sort((a, b) => b.t - a.t);
   const events = happenings.slice(0, 100);

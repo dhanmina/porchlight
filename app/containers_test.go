@@ -216,6 +216,7 @@ func TestDomains(t *testing.T) {
 	}
 	tried := map[string]time.Time{}
 	now := time.Date(2030, 4, 1, 0, 0, 0, 0, time.UTC)
+	a.away.ran = time.Hour
 	a.askDomains(context.Background(), tried, now)
 	if len(a.domains) != 4 || a.domains["www.example.co.uk"].Name != "example.co.uk" || !a.domains["example.ph"].Silent || a.domains["www.example.com"].End == 0 {
 		t.Fatal(a.domains)
@@ -273,7 +274,7 @@ func TestContainersThatAreNotHereYet(t *testing.T) {
 	h.app.store.EndOutage(ids["web"], h.now.Add(time.Second))
 	h.app.settings.Docker.Missing = []string{"web", "db"}
 	h.app.docker = Containers{}
-	status := func() string { return h.app.viewOf(mustThing(t, h.app, ids["web"]), nil, h.now).Status }
+	status := func() string { return h.app.viewOf(mustThing(t, h.app, ids["web"]), nil, nil, h.now).Status }
 	page := func(long time.Duration, list ...model.Container) {
 		for end := h.now.Add(long); h.now.Before(end); h.now = h.now.Add(20 * time.Second) {
 			if list != nil {
