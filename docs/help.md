@@ -1,6 +1,6 @@
 # When something does not work
 
-**No messages come.** Open Settings, "Where they go". "Working" stands beside each way that works. Press "Send a test". Nothing comes? The line under it says why. Also look if quiet hours or a pause are on. A message that could not be sent waits, and comes when it works again.
+**No messages come.** Open Settings, "Send to". "Working" stands beside each way that works. Press "Send a test". Nothing comes? The line under it says why. Also look if quiet hours or a pause are on. A message that could not be sent waits, and comes when it works again.
 
 **It says that something is down, but it works for me.** Porchlight looks from its own server, not from your device. Open the page of that thing, the first line says what Porchlight saw. A website that asks for a certificate or another address at home is often the reason.
 

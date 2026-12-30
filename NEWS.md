@@ -3,6 +3,26 @@
 <!-- Porchlight shows these lines to people. A new thing is "- What you can do now: why it helps, and where it is."
 What was wrong goes under "### Fixed": "- How it is now: how it was." Say everything that people can notice. -->
 
+## v1.21
+- Read the graphs on your Overview: Point at one or tap it, like on every other page. Its title still opens it.
+- See the number beside each dot: In every graph with up to three lines, in the color of the line.
+- Read a graph with your finger in peace: What you tapped stays for 10 seconds, or until you tap somewhere else.
+- See what a calm CPU does: Its graph ends at 10, 20, 40 or 60% when that is enough. Before, it was a flat line at the bottom.
+- Push a small card away with your finger: Up or to the side. A tap still closes it too.
+- Know when a limit is over already: A line under the number says so before you wonder about the message, like "It is 50 °C now, so you get a message right away."
+- Find where messages go under a shorter name: "Where they go" in Settings is now "Send to".
+- Find the page that you share under its own name: "A page to share" in Settings is now "Porch window". Its address and your links stay the same.
+- Find Porchlight on Docker Hub too: As dhanmina/porchlight, the same image. Your updates still come from GitHub.
+- Start with a calm Overview: A new home does not show temperatures there. Yours stays as it is, and you choose in Settings, Overview.
+
+### Fixed
+- The page that you share opens and closes by itself for others: Before, who had it open while you turned it on had to load it again.
+- Long times without a check from before v1.20 are grey too: The graph says "Not checked". Before, it was an empty hole.
+- A limit must make sense: From 10 to 100%, and from 30 to 100 °C. Before, 1% and 1 °C were fine, and a message came all the time. Such a limit goes back to the normal one with this update.
+- Too hot is always red on your Overview: Before, with temperatures turned off, nothing showed there.
+- A long press on a graph does not mark the text around it: Before, it did on a phone.
+- The scrollbar does not lie over the lower menu on a phone: Before, it did.
+
 ## v1.20
 - Know when your server was off: After a power cut you get one message without a sound, with how long it took and what is still down. A box on your Overview says it too.
 - See in every graph when nobody checked: That part is grey, with "Off" or "Not checked". It never counts as down.

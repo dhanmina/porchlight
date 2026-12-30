@@ -17,6 +17,7 @@ import { pauseButton } from './pause.js';
 import { backLink, cameFrom } from './nav.js';
 import { sortable } from './drag.js';
 import { roomForCards, saver, choice, select, toggle, number, oneAtATime, AFTER, wordFor, sameWidth } from './rows.js';
+import { PERCENTS, degrees, overAll } from './limits.js';
 import { loudList, loudWords } from './loud.js';
 import { WAYS, broken, connected, messagesPart } from './messages.js';
 import { lookAgain, moveSteps, updateMood, updatesPart } from './updates.js';
@@ -34,17 +35,12 @@ import { tell } from './toast.js';
 // The menu in three groups. The addresses are the old ones.
 const GROUPS = { messages: 'Messages', overview: 'Pages', proxmox: 'Porchlight', checks: 'Porchlight' };
 const SECTIONS = [
-  [
-    'messages',
-    'Where they go',
-    'plane',
-    'How Porchlight tells you when something is wrong. You can use more than one.',
-  ],
+  ['messages', 'Send to', 'plane', 'How Porchlight tells you when something is wrong. You can use more than one.'],
   ['alerts', 'Alerts', 'bell', 'These are for everything. To change them for one server, open it and press its gear.'],
   ['quiet', 'Quiet hours', 'moon', 'Sleep, unless it is something important.'],
   ['overview', 'Overview', 'list', 'Drag to change the order. Turn off what you do not want to see.'],
   ['look', 'Look', 'look', 'The same on all your devices.'],
-  ['share', 'A page to share', 'share', 'Others see if things work, without your password.'],
+  ['share', 'Porch window', 'share', 'Others see if things work, without your password.'],
   ['proxmox', 'Proxmox', 'boxes', 'Where the numbers of your containers and VMs come from.'],
   ['checks', 'Checks and history', 'clock', 'How often it looks, and how much it remembers.'],
   ['safety', 'Password and backup', 'lock', 'Your password, and one file to get everything back.'],
@@ -297,11 +293,12 @@ function undoRow(app) {
 const PARTS = {
   alerts(app, save, again) {
     const a = { back: '', ...app.state.settings.alerts };
-    const one = (key, name, help, show, field) =>
+    const one = (key, name, help, show, field, over = '') =>
       choice({
         name,
         help,
         field,
+        over,
         normal: a[key] !== NORMAL[key] && show(NORMAL[key]),
       });
     const change = (key) => async (v, field) => {
@@ -309,14 +306,29 @@ const PARTS = {
     };
     const list = (key, name, options, help) =>
       one(key, name, help, (v) => wordFor(options, v), select(name, options, a[key], change(key)));
-    const amount = (key, name, help) => one(key, name, help, (v) => v + '%', number(name, a[key], '%', change(key)));
-    const degrees = (key, name, help) =>
+    const amount = (key, name, help) =>
+      one(
+        key,
+        name,
+        help,
+        (v) => v + '%',
+        number(name, a[key], '%', change(key), PERCENTS),
+        overAll(app.state, key, a[key]),
+      );
+    const warmth = (key, name, help) =>
       one(
         key,
         name,
         help,
         (v) => Math.round(toHeat(v)) + ' ' + heatUnit(),
-        number(name, Math.round(toHeat(a[key])), heatUnit(), (v, f) => change(key)(Math.round(fromHeat(v)), f), 300),
+        number(
+          name,
+          Math.round(toHeat(a[key])),
+          heatUnit(),
+          (v, f) => change(key)(Math.round(fromHeat(v)), f),
+          degrees(),
+        ),
+        overAll(app.state, key, a[key]),
       );
     const things = app.state.things;
     const servers = things.some((t) => t.server);
@@ -355,7 +367,7 @@ const PARTS = {
         servers && amount('disk', 'Disk is above'),
         servers && amount('memory', 'Memory is above', 'For longer than 10 minutes'),
         servers && list('cpuFor', 'CPU stays above 90%', CPU),
-        hot && degrees('heat', 'CPU is hotter than'),
+        hot && warmth('heat', 'CPU is hotter than'),
       ),
       group(
         'Drives',
@@ -367,8 +379,8 @@ const PARTS = {
             () => 'on',
             toggle('A drive gets worse', a.health, change('health')),
           ),
-        drives.some((d) => d.kind !== 'hdd') && degrees('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
-        drives.some((d) => d.kind === 'hdd') && degrees('heatHdd', 'A hard drive is hotter than'),
+        drives.some((d) => d.kind !== 'hdd') && warmth('heatNvme', 'An SSD is hotter than', 'NVMe and SATA'),
+        drives.some((d) => d.kind === 'hdd') && warmth('heatHdd', 'A hard drive is hotter than'),
       ),
       group(
         'Websites',

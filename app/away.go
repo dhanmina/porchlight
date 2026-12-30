@@ -169,6 +169,8 @@ func (a *App) gapsOf(t model.Thing, gaps []store.Gap) []gapView {
 			if v.Word = "Not checked"; a.wasOff(t, g) {
 				v.Word = "Off"
 			}
+		} else if g.Long() >= longAway {
+			v.Word = "Not checked" // from before v1.20, so nobody knows who was off
 		}
 		out = append(out, v)
 	}

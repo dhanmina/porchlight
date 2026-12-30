@@ -44,6 +44,13 @@
 }
 
 @media (max-width: 760px) {
+  /* It would lie over the lower menu. */
+  html {
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar {
+    display: none;
+  }
   h1 {
     font-size: 28px;
   }

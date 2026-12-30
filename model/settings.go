@@ -413,15 +413,14 @@ func (s *Settings) Check() error {
 	if s.Alerts.After < 10 || s.Alerts.After > 86400 {
 		return errors.New("The time before a message can be from 10 seconds to a day.")
 	}
-	for _, v := range []int{s.Alerts.Disk, s.Alerts.Memory} {
-		if v < 1 || v > 100 {
-			return errors.New("Type a number from 1 to 100.")
+	for _, l := range s.limits() {
+		if v := l.value(); v == nil || l.fits(*v) {
+			continue
 		}
-	}
-	for _, v := range []int{s.Alerts.Heat, s.Alerts.HeatNVMe, s.Alerts.HeatHDD} {
-		if v < 1 || v > 150 {
-			return errors.New("Type a temperature from 1 to 150 °C.")
+		if l.heat {
+			return fmt.Errorf("Type a temperature from %s to %s.", strings.Fields(HeatWords(leastHeat, s.Look))[0], HeatWords(mostHeat, s.Look))
 		}
+		return fmt.Errorf("Type a number from %d to %d.", leastPart, mostPart)
 	}
 	if s.Alerts.Back != "" && s.Alerts.Back != BackSound && s.Alerts.Back != BackChange {
 		return errors.New("Porchlight did not understand that.")
@@ -540,16 +539,6 @@ func (t *Thing) Check() error {
 			delete(t.OwnDrives, id)
 		}
 	}
-	for _, own := range append(slices.Collect(maps.Values(t.OwnDrives)), t.Own) {
-		for _, v := range []*int{own.Disk, own.Memory} {
-			if v != nil && (*v < 1 || *v > 100) {
-				return errors.New("Type a number from 1 to 100.")
-			}
-		}
-		if v := own.Heat; v != nil && (*v < 1 || *v > 150) {
-			return errors.New("Type a temperature from 1 to 150 °C.")
-		}
-	}
 	if v := t.Own.After; v != nil && (*v < 10 || *v > 86400) {
 		return errors.New("The time before a message can be from 10 seconds to a day.")
 	}
@@ -603,6 +592,10 @@ func (f Files) Load() (settings Settings, secrets Secrets, known bool, err error
 	if secrets.Reports == nil {
 		secrets.Reports = map[string]string{}
 	}
+	if !known {
+		settings.Overview.Heat = false // a new home starts calm, and one from before keeps what it has
+	}
+	settings.fixLimits()
 	return settings, secrets, known, settings.Check()
 }
 

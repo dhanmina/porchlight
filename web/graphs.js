@@ -261,7 +261,6 @@ function browsePage(app) {
                 ? missing(secondsAt(at, values.length, end, step), thing?.added ?? 0, downs[r.id], gaps[r.id], step)
                 : say(data.what, values[at])),
       );
-      chart.classList.toggle('pointing', at !== null);
       draw(chart, {
         lines: [{ values, color: colorOf(r), fill: lookNow().style }],
         what: data.what,

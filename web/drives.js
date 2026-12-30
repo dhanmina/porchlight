@@ -15,6 +15,7 @@ import {
   kept,
   keepHere,
 } from './ui.js';
+import { PERCENTS, degrees, isMainDisk, overNow } from './limits.js';
 import { choice, number, saver } from './rows.js';
 import { tell } from './toast.js';
 import { graphCard, peak } from './cards.js';
@@ -206,9 +207,10 @@ function driveDetails(app, t, d, data, range, { hot, full, mine, normal, again, 
           const mine = v === show(normal[key]) ? null : read(v);
           return (await save({ [key]: mine }, f)) && again();
         },
-        300,
+        key === 'heat' ? degrees() : PERCENTS,
       ),
       normal: show(value) !== show(normal[key]) && show(normal[key]) + (unit === '%' ? '' : ' ') + unit,
+      over: !(key === 'disk' && isMainDisk(t, d)) && overNow(app.state, key, [{ t, d, v: d[key], limit: value }]),
     });
   const same = (v) => v;
   const card = (what, name, now, calm) =>

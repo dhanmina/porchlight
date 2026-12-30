@@ -1,7 +1,7 @@
 // The graphs that people put on the Overview, up to four.
 import { ask, big, h, icon, menuButton, s, say } from './ui.js';
-import { draw, fromWhen } from './chart.js';
-import { linesFor } from './compare.js';
+import { draw, follow, fromWhen } from './chart.js';
+import { linesFor, momentOf } from './compare.js';
 import { MOST, MOST_PINNED, RANGES, gapsFor, historyOf, titleOf } from './lines.js';
 import { notSaved, tell } from './toast.js';
 
@@ -114,35 +114,48 @@ export function pinsPart(app) {
     const mine = ++turn;
     asked = Date.now();
     await Promise.all(
-      cards.map(async ({ g, chart, now, number: big, from }) => {
+      cards.map(async (card) => {
+        const { g, chart, now, number: big, from } = card;
         const d = await historyOf(g.what, g.range, g.things).catch(() => null);
         if (!d || mine !== turn) return;
         const lines = linesFor(app.state, g, d);
-        if (lines.length) from.textContent = fromWhen(d, lines[0].values.length, g.range);
-        draw(chart, {
-          lines,
-          what: g.what,
-          end: d.end,
-          step: d.step,
-          height: HEIGHT,
-          filled: true,
-          gaps: gapsFor(lines, d),
-          label: titleOf(g, app.state),
-          fit: g.scale !== 'all',
-        });
-        const number = (l) => (l.now == null ? '–' : say(g.what, l.now));
-        // One line has its number beside the title. More lines need their names.
-        const one = lines.length === 1;
-        big.textContent = one ? number(lines[0]) : '';
-        now.hidden = one;
-        now.replaceChildren(
-          ...lines.map((l) =>
-            h('span', { style: `color: ${l.color}` }, l.name, ' ', h('b', { class: 'strong' }, number(l))),
-          ),
-          ...(g.things.length > lines.length
-            ? [h('span', { class: 'soft' }, `${g.things.length - lines.length} more`)]
-            : []),
-        );
+        card.show = (at) => {
+          // Other words may need less space, and the card must not move because of that.
+          if (at !== null) from.style.minHeight ||= from.getBoundingClientRect().height + 'px';
+          if (lines.length) {
+            const count = lines[0].values.length;
+            from.textContent = at === null ? fromWhen(d, count, g.range) : momentOf(app.state, lines, d, at);
+          }
+          draw(chart, {
+            lines,
+            what: g.what,
+            end: d.end,
+            step: d.step,
+            height: HEIGHT,
+            filled: true,
+            gaps: gapsFor(lines, d),
+            label: titleOf(g, app.state),
+            fit: g.scale !== 'all',
+            at,
+          });
+          const number = (l) => {
+            const v = at === null ? l.now : l.values[at];
+            return v == null ? '–' : say(g.what, v);
+          };
+          // One line has its number beside the title. More lines need their names.
+          const one = lines.length === 1;
+          big.textContent = one ? number(lines[0]) : '';
+          now.hidden = one;
+          now.replaceChildren(
+            ...lines.map((l) =>
+              h('span', { style: `color: ${l.color}` }, l.name, ' ', h('b', { class: 'strong' }, number(l))),
+            ),
+            ...(g.things.length > lines.length
+              ? [h('span', { class: 'soft' }, `${g.things.length - lines.length} more`)]
+              : []),
+          );
+        };
+        card.show(card.reading.at(lines[0]?.values.length ?? 0, d.end, d.step));
       }),
     );
   };
@@ -160,7 +173,10 @@ export function pinsPart(app) {
         now: h('div', { class: 'small pin-now' }),
         number: h('b', {}),
         from: h('div', { class: 'small soft' }),
+        show: (_at) => {},
+        reading: null,
       }));
+      for (const card of cards) card.reading = follow(card.chart, (at) => card.show(at));
       el.replaceChildren(
         ...cards.map(({ g, chart, now, number, from }) =>
           h(

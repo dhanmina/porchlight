@@ -13,7 +13,9 @@ export function sides(what, lists, limit = 0, fit = false) {
   if (what !== 'time' && what !== 'heat') {
     // Low lines get a lower top, so they do not all lie at the bottom.
     const high = Math.max(0, limit, ...all) * 1.04;
-    return [0, (fit && [20, 40, 60].find((n) => n >= high)) || 100];
+    // A CPU that does nothing all day would be a flat line, but 2% must not look like a mountain.
+    const tops = what === 'cpu' ? [10, 20, 40, 60] : [20, 40, 60];
+    return [0, (fit && tops.find((n) => n >= high)) || 100];
   }
   if (what === 'heat') {
     const shown = [...all, ...(limit > 0 ? [limit] : [])].map(toHeat);
@@ -114,6 +116,34 @@ function endNames(lines, what, y, x, top, floor, faded, width, onlyNames) {
   });
 }
 
+// readings writes the number beside each dot. More than three lie on each other, and the list
+// under the graph has them already.
+function readings(list, what, x, y, { left, right, top, floor }) {
+  if (list.length > 3) return [];
+  const all = list.toSorted((a, b) => b.v - a.v).map(({ l, v }) => ({ l, words: say(what, v), y: y(v) }));
+  const GAP = 17;
+  let last = top - GAP + 8;
+  for (const n of all) last = n.y = Math.max(n.y, last + GAP);
+  last = floor - 8 + GAP;
+  for (const n of all.toReversed()) last = n.y = Math.min(n.y, last - GAP);
+  // All on the same side, and never outside of the graph.
+  const wide = Math.max(0, ...all.map((n) => n.words.length)) * 8.4;
+  const before = x + 11 + wide > right - 4 && x - 11 - wide >= left;
+  return all.map((n) =>
+    s(
+      'text',
+      {
+        x: before ? x - 11 : x + 11,
+        y: n.y + 5,
+        'text-anchor': before ? 'end' : 'start',
+        class: 'reading',
+        style: `fill: ${n.l.color}`,
+      },
+      n.words,
+    ),
+  );
+}
+
 // draw fills one svg. It draws again when the page gets wider or narrower.
 export function draw(svg, data) {
   const paint = () => {
@@ -148,7 +178,8 @@ export function draw(svg, data) {
     const ticks = [];
     const fills = []; // under the light lines
     const faded = (l) => data.only && l.id !== data.only;
-    for (const share of plain ? [0] : height < 180 ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]) {
+    const few = height < 180 || most - least === 10; // 2.5% would be a broken number
+    for (const share of plain ? [0] : few ? [0, 0.5, 1] : [0, 0.25, 0.5, 0.75, 1]) {
       const v = least + (most - least) * share;
       parts.push(s('path', { d: `M${left} ${y(v)}H${width - right}`, stroke: 'var(--grid)' }));
       if (!plain) parts.push(s('text', { x: 0, y: y(v) + 4 }, say(what, v).replace('under 1 ms', '0 ms')));
@@ -254,11 +285,20 @@ export function draw(svg, data) {
       const dot = { cx: x(at), cy: y(l.values[at]), r: 5, fill: l.color, stroke: 'var(--card)', 'stroke-width': 2 };
       parts.push(s('circle', { ...dot, opacity: faded(l) ? 0.15 : 1 }));
     }
+    if (!plain) {
+      const seen = here.filter((l) => !faded(l)).map((l) => ({ l, v: l.values[at] }));
+      parts.push(...readings(seen, what, x(at), y, { left, right: width - right, top, floor }));
+    }
     if (names)
       parts.push(...endNames(lines, what, y, width - right + 10, top, floor, faded, width, data.names === 'only'));
     svg.replaceChildren(...fills, ...ticks, ...parts);
+    // The line must not go through its own number.
+    for (const text of svg.querySelectorAll('.reading')) {
+      const { x, y, width, height } = text.getBBox();
+      text.before(s('rect', { x: x - 4, y, width: width + 8, height, rx: 5, fill: 'var(--card)' }));
+    }
     svg.at = (px) => Math.max(0, Math.min(count - 1, Math.round(((px - left) / (width - left - right)) * (count - 1))));
-    svg.edges = { left, right };
+    svg.time = (i) => end - (count - 1 - i) * step;
   };
   svg.paint = paint;
   if (!svg.watching) {
@@ -290,13 +330,48 @@ export function fromWhen({ end, step }, count, range) {
   return long < SECONDS[range] * 0.95 ? `${from} That is all there is so far, ${span(long)}.` : from;
 }
 
-// Calls show with the moment under the mouse or finger, and with null when it leaves.
+const STAYS = 10_000;
+
+// Calls show with the moment under the mouse or finger, and with null when it is over. A mouse
+// ends it when it leaves. After a finger it stays for a while, or until a tap somewhere else.
+// It remembers the time, because the place in the list is another time when new numbers come.
 export function follow(chart, show) {
-  const point = (e) => chart.at && show(chart.at(e.clientX - chart.getBoundingClientRect().left));
-  chart.addEventListener('pointermove', point);
-  chart.addEventListener('pointerdown', point);
-  chart.addEventListener('pointerleave', () => {
+  let when = null;
+  let timer = 0;
+  const end = () => {
+    if (when === null) return;
+    clearTimeout(timer);
+    removeEventListener('pointerdown', outside, true);
+    when = null;
+    chart.classList.remove('pointing');
     knowsGraphs();
     show(null);
-  });
+  };
+  const outside = (e) => chart.contains(e.target) || end();
+  const wait = (e) => {
+    clearTimeout(timer);
+    if (e.pointerType !== 'mouse') timer = setTimeout(end, STAYS);
+  };
+  const point = (e) => {
+    if (!chart.at) return;
+    const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    if (when === null) addEventListener('pointerdown', outside, true);
+    when = chart.time(i);
+    chart.classList.add('pointing');
+    show(i);
+    wait(e);
+  };
+  chart.addEventListener('pointermove', point);
+  chart.addEventListener('pointerdown', point);
+  chart.addEventListener('pointercancel', end); // the finger scrolls the page
+  chart.addEventListener('pointerleave', (e) => (e.pointerType === 'mouse' ? end() : when !== null && wait(e)));
+  // Where that moment is in new numbers.
+  const at = (count, last, step) => {
+    if (when === null) return null;
+    const i = count - 1 - Math.round((last - when) / step);
+    if (i >= 0 && i < count) return i;
+    end();
+    return null;
+  };
+  return { at };
 }

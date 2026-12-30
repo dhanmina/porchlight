@@ -23,10 +23,10 @@ var (
 	shareLive string
 
 	SharePage = strings.NewReplacer("%STYLE%", shareStyle, "%LIVE%", shareLive).Replace(sharePage)
-	GonePage  = strings.NewReplacer("%STYLE%", shareStyle).Replace(goneForOthers)
+	GonePage  = strings.NewReplacer("%STYLE%", shareStyle, "%LIVE%", shareLive).Replace(goneForOthers)
 )
 
-// ShareScript is the only script that the browser may run on that page. The spaces around it count.
+// ShareScript is the only script that the browser may run on these two pages. The spaces around it count.
 func ShareScript() string {
 	_, rest, _ := strings.Cut(SharePage, "<script>")
 	script, _, _ := strings.Cut(rest, "</script>")

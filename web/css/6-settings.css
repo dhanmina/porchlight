@@ -21,6 +21,11 @@
 .pin-title:focus-visible::after {
   outline: 3px solid var(--focus, currentcolor);
 }
+/* You read the graph, and the rest of the card opens it. */
+.pin .chart {
+  position: relative;
+  z-index: 1;
+}
 .pin .graph-top > :last-child {
   z-index: 2;
 }

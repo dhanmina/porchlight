@@ -3,6 +3,7 @@
 (() => {
   const EVERY = 10_000;
   const LATER = 60_000;
+  const LONG = 600_000;
   const $ = (name) => document.querySelector(name);
   const make = (tag, text, look) => {
     const el = document.createElement(tag);
@@ -31,6 +32,8 @@
   let fails = 0;
   let timer = 0;
   let turn = 0;
+  // Without a footer there is no page now. This script is on that page too, and waits for it.
+  let away = $('footer') ? 0 : Date.now();
 
   const show = ({ page, own }) => {
     document.body.className = '';
@@ -63,6 +66,7 @@
     light('wait');
     $('main').replaceChildren(make('p', text, 'note'));
     $('footer')?.remove();
+    away ||= Date.now();
   };
 
   const lost = () => {
@@ -84,15 +88,17 @@
       const answer = await fetch(location.pathname + '/now', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
       const data = await answer.json();
       if (mine !== turn) return;
-      if (data.gone) return gone(data.gone);
-      if (!data.page) throw new Error();
+      if (data.gone) gone(data.gone);
+      else if (!data.page) throw new Error();
+      else if (away) return location.reload();
+      else show(data);
       fails = 0;
-      show(data);
     } catch {
       if (mine !== turn) return;
-      lost();
+      if (!away) lost();
     }
-    timer = setTimeout(look, fails >= 5 ? LATER : EVERY);
+    const slow = away ? Date.now() - away > LONG : fails >= 5;
+    timer = setTimeout(look, slow ? LATER : EVERY);
   };
   document.addEventListener('visibilitychange', look);
   addEventListener('pageshow', (e) => e.persisted && look());

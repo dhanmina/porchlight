@@ -234,7 +234,7 @@ func sharedHead(w http.ResponseWriter, kind, more string) {
 }
 
 func noSharedPage(w http.ResponseWriter, r *http.Request) {
-	sharedHead(w, "text/html", "")
+	sharedHead(w, "text/html", scriptPolicy)
 	w.WriteHeader(404)
 	w.Write([]byte(gonePage))
 }
@@ -285,13 +285,16 @@ func (a *App) sharedPage(w http.ResponseWriter, r *http.Request) {
 	if own != "" {
 		line = `<p class="owner">` + html.EscapeString(own) + `</p>`
 	}
-	sharedHead(w, "text/html", "; connect-src 'self'; script-src '"+shareScript+"'")
+	sharedHead(w, "text/html", scriptPolicy)
 	w.Write(page.page[:page.owner])
 	io.WriteString(w, line)
 	w.Write(page.page[page.owner:])
 }
 
-var shareScript = web.ShareScript()
+var (
+	shareScript  = web.ShareScript()
+	scriptPolicy = "; connect-src 'self'; script-src '" + shareScript + "'"
+)
 
 // sharedNow is the same page as data, for the script that keeps it fresh.
 func (a *App) sharedNow(w http.ResponseWriter, r *http.Request) {

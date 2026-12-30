@@ -1,4 +1,4 @@
-// The page to share: what others see, its link, and a note for them.
+// The Porch window, a page to share: what others see, its link, and a note for them.
 import { h, ask, command, counted, moment, sure } from './ui.js';
 import { choice, oneAtATime, select, toggle } from './rows.js';
 import { tell } from './toast.js';
@@ -141,7 +141,7 @@ export function sharePart(app, _save, again) {
         ),
       );
 
-  const page = oneAtATime('A page to share');
+  const page = oneAtATime('Porch window');
   const open = (name, help, make) => (e) => page.open(name, help, make, e.currentTarget);
   const button = (words, press) => h('button', { class: 'button', type: 'button', onclick: press }, words);
   page.list.append(
@@ -362,10 +362,10 @@ export function shareSwitch(app, t) {
   const { share } = app.state.settings;
   if (!share || t.kind === 'internet') return null;
   return choice({
-    name: 'On the page to share',
+    name: 'On the Porch window',
     help: share.on ? 'Others see its name and if it works' : 'The page is off now',
     field: toggle(
-      'On the page to share',
+      'On the Porch window',
       share.things.some((x) => x.id === t.id),
       async (on) => {
         const things = app.state.settings.share.things.filter((x) => x.id !== t.id);

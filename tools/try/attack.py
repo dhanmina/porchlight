@@ -116,7 +116,7 @@ def shared(home):
     home.ok('POST', '/api/share')
     link = home.ok('GET', '/api/state')['settings']['share']['link']
     page = '/status/' + link
-    ok('the page to share is closed at first', raw(home, 'GET', page)[0] == 404)
+    ok('the Porch window is closed at first', raw(home, 'GET', page)[0] == 404)
     home.ok('PATCH', '/api/share', {'on': True, 'title': '<script>x</script>', 'note': '"><img src=x onerror=alert(1)>'})
     code, text = raw(home, 'GET', page)[:2]
     ok('it is open when it is on', code == 200, code)

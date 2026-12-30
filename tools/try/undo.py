@@ -101,13 +101,13 @@ def main():
                                 else:
                                     twice += 1
                             words = card.inner_text()
-                            if name.lower() not in words.lower() and name not in ('On the Overview', 'On the page to share'):
+                            if name.lower() not in words.lower() and name not in ('On the Overview', 'On the Porch window'):
                                 finds.append(f'{where}: the card says {words!r}')
                             if known(home) == before:
                                 finds.append(f'{where}: a card, but nothing changed')
                             undo = card.get_by_role('button', name='Undo')
                             if not undo.count():
-                                if 'page to share' not in name:
+                                if 'Porch window' not in name:
                                     finds.append(f'{where}: no Undo')
                                 continue
                             undo.click()

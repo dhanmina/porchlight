@@ -167,10 +167,13 @@ const words = (name, help) =>
   h('span', { class: 'words' }, h('span', { class: 'strong' }, name), help && h('small', {}, help));
 
 // normal says what the number is for most people. It only shows next to another number.
-/** @param {{name: any, help?: any, field?: any, normal?: any}} row */
-export function choice({ name, help, field, normal }) {
+// over says that something is above the number already.
+/** @param {{name: any, help?: any, field?: any, normal?: any, over?: any}} row */
+export function choice({ name, help, field, normal, over }) {
   const more = normal ? [help, `Normal is ${normal}`].filter(Boolean).join('. ') : help;
-  return h('div', { class: 'choice' }, words(name, more), field);
+  const says = words(name, more);
+  if (over) says.append(h('small', { class: 'bad' }, over));
+  return h('div', { class: 'choice' }, says, field);
 }
 
 export const tall = ({ name, help, field }) => h('label', { class: 'choice tall' }, words(name, help), field);
@@ -222,7 +225,7 @@ export const toggle = (label, value, change) => {
   });
 };
 
-export function number(label, value, unit, change, most = 100) {
+export function number(label, value, unit, change, [least, most]) {
   // Every press of an arrow is a change. Saving draws the box again, so it waits for the last one.
   let timer = 0;
   const save = () => {
@@ -236,7 +239,7 @@ export function number(label, value, unit, change, most = 100) {
     class: 'field',
     'aria-label': label,
     'data-was': value + (unit === '%' ? '' : ' ') + unit,
-    min: 1,
+    min: least,
     max: most,
     step: 1,
     value,

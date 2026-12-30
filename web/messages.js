@@ -375,7 +375,7 @@ function row(app, page, way) {
 }
 
 export function messagesPart(app) {
-  const page = oneAtATime('Where they go');
+  const page = oneAtATime('Send to');
   page.list.append(...Object.keys(WAYS).map((way) => row(app, page, way)));
   if (connected(app.state).length) page.list.append(watchRows(app));
   return page.el;

@@ -1,14 +1,14 @@
-"""Looks at what moves by itself: the cards, the page to share while it is open, the list for quiet
+"""Looks at what moves by itself: the cards, the Porch window while it is open, the list for quiet
 hours, the note on the Overview, and the numbers of a graph under their names.
 
-  python3 tools/try/live.py ./porchlight [folder for pictures] [lists, cards, or share]
+  python3 tools/try/live.py ./porchlight [folder for pictures] [lists, cards, share, tabs, graphs, or swipe]
 """
 import os, sys, time
 from playwright.sync_api import sync_playwright
 from home import Home, PASSWORD
 from pages import sign_in
 
-PARTS = ('lists', 'cards', 'share')
+PARTS = ('lists', 'cards', 'share', 'tabs', 'graphs', 'swipe')
 ONLY = sys.argv[3:] or PARTS
 home, bad = Home(sys.argv[1], 8195 + PARTS.index(ONLY[0]), 24000 + 1000 * PARTS.index(ONLY[0])), []
 OUT = sys.argv[2] if len(sys.argv) > 2 else ''
@@ -130,6 +130,132 @@ def shared(browser, address):
     page.close()
 
 
+def tabs(browser, address):
+    """Tabs that were open while the owner turned the page off and on."""
+    link = home.ok('GET', '/api/state')['settings']['share']['link']
+    turn = lambda on: home.ok('PATCH', '/api/share', {'on': on})
+    errors, there = [], 'This page is not here'
+
+    def tab(path):
+        page = browser.new_context(viewport={'width': 402, 'height': 780}).new_page()
+        page.on('pageerror', lambda e: errors.append(str(e)))
+        page.on('console', lambda m: errors.append(m.text) if 'Security' in m.text else None)
+        page.goto(address + path)
+        return page
+
+    head = lambda page: page.inner_text('h1')
+    turn(False)
+    early, wrong = tab('/status/' + link), [tab(x) for x in ('/status/wrong', '/status/')]
+    ok('it is off', head(early) == there, head(early))
+    turn(True)
+    until('opened while off, then on', lambda: head(early) != there and early.locator('li').count() > 3, 30)
+    late = tab('/status/' + link)
+    turn(False)
+    until('opened while on, then off', lambda: head(late) == there and not late.locator('li').count(), 30)
+    turn(True)
+    until('and on again in the same tab', lambda: head(late) != there and late.locator('li').count() > 3 and late.locator('footer').count() == 1, 30)
+    home.stop()
+    early.wait_for_timeout(21000)
+    ok('a wrong link never says that something was here', all(head(x) == there for x in wrong), [head(x) for x in wrong])
+    home.start()
+    ok('no errors in these tabs', not errors, errors)
+
+
+def graphs(page, address, size):
+    """Every graph answers to the mouse and to a tap."""
+    phone = size == 'phone'
+    dots, words = page.locator('svg.chart circle'), page.locator('svg.chart .reading')
+
+    def at(chart, part):
+        chart.scroll_into_view_if_needed()
+        box = chart.bounding_box()
+        place = box['x'] + box['width'] * part, box['y'] + box['height'] / 2
+        (page.touchscreen.tap if phone else page.mouse.move)(*place)
+        page.wait_for_timeout(150)
+
+    def inside(name):
+        out = page.evaluate("""() => [...document.querySelectorAll('svg.chart .reading')].filter(t => {
+            const a = t.getBoundingClientRect(), b = t.closest('svg').getBoundingClientRect();
+            return a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1 }).length""")
+        ok(f'{size}: {name}: the numbers are inside of the graph', not out, out)
+
+    nas = home.ids['nas']
+    for name, path, chart, lines in (
+        ('Overview', '/', '.pin svg.chart', 2),
+        ('server', '/thing/' + nas, '.graph svg.chart', 1),
+        ('website', '/thing/' + home.ids['Jellyfin'], '.graph svg.chart', 1),
+        ('compare', '/graphs/g1', '.compare svg.chart', 2),
+        ('Graphs', '/graphs', '.graph-more svg.chart', 1),
+    ):
+        page.goto(address + path)
+        if name == 'Graphs':
+            page.locator('.graph-row').first.click()
+        first = page.locator(chart).first
+        first.locator('path').first.wait_for(state='attached')
+        page.wait_for_timeout(500)
+        tall = page.evaluate('document.body.scrollHeight')
+        for part in (0.14, 0.45, 0.97):
+            at(first, part)
+            ok(f'{size}: {name}: a dot and a number on each line at {part}', dots.count() == words.count() == lines, (dots.count(), words.count()))
+            inside(name)
+            picture(page, f'graph-{size}-{name}-{part}')
+        ok(f'{size}: {name}: nothing jumps', page.evaluate('document.body.scrollHeight') == tall, (tall, page.evaluate('document.body.scrollHeight')))
+        ok(f'{size}: {name}: still the same page', page.url == address + path, page.url)
+        if phone:
+            page.touchscreen.tap(200, 5)
+        else:
+            page.mouse.move(2, 2)
+        page.wait_for_timeout(150)
+        ok(f'{size}: {name}: it ends', not dots.count() and not page.locator('.pointing').count())
+    page.goto(address + '/')
+    page.locator('.pin svg.chart path').first.wait_for(state='attached')
+    page.wait_for_timeout(500)
+    if phone:
+        at(page.locator('.pin svg.chart').first, 0.5)
+        page.wait_for_timeout(8000)
+        ok('phone: it stays after a tap', dots.count() == 2)
+        page.wait_for_timeout(2500)
+        ok('phone: and goes after 10 seconds', not dots.count())
+    ok(f'{size}: a long press marks nothing', page.locator('.pin svg.chart').first.evaluate("e => getComputedStyle(e).userSelect") == 'none')
+    page.locator('.pin-title').first.click()
+    until(f'{size}: the title opens the graph', lambda: page.url == address + '/graphs/g1')
+
+
+def swipe(page):
+    finger = page.context.new_cdp_session(page)
+    show = "import('/toast.js').then(m => { window.undone = 0; m.tell({title: 'A card', undo: async () => { window.undone++; } }) })"
+    card = page.locator('.toast')
+
+    def push(x, y, start=None):
+        page.evaluate(show)
+        card.wait_for()
+        page.wait_for_timeout(300)
+        box = (start or card).bounding_box()
+        a, b = box['x'] + box['width'] / 2, box['y'] + box['height'] / 2
+        send = lambda kind, *at: finger.send('Input.dispatchTouchEvent', {'type': kind, 'touchPoints': [dict(x=at[0], y=at[1])] if at else []})
+        send('touchStart', a, b)
+        for i in range(1, 9):
+            send('touchMove', a + x * i / 8, b + y * i / 8)
+            page.wait_for_timeout(16)
+        send('touchEnd')
+        page.wait_for_timeout(500)
+
+    for name, x, y in (('right', 120, 5), ('left', -120, 5), ('up', 4, -60)):
+        push(x, y)
+        ok(f'a card goes away {name}', not card.count())
+    push(120, 0, page.locator('.toast .link'))
+    ok('from "Undo" too, and that is no press', not card.count() and page.evaluate('window.undone') == 0)
+    push(25, 0)
+    ok('a small push does nothing', card.count() == 1 and card.evaluate('e => e.style.transform') == '')
+    card.locator('.link').tap()
+    until('and "Undo" still works', lambda: page.evaluate('window.undone') == 1)
+    card.first.wait_for()
+    card.first.tap()
+    until('a tap closes it', lambda: not card.count())
+    push(0, 3)
+    ok('a tap that moves a little too', not card.count())
+
+
 def note(page, address):
     home.ok('PATCH', '/api/share', {'on': True, 'note': ''})
     until('something is down', lambda: home.ok('GET', '/api/state')['problems'], 100)
@@ -170,6 +296,18 @@ try:
             compare(page, address, size)
             ok(f'{size}: no errors', not page.errors, page.errors)
             page.close()
+        for size in ('mac', 'phone') if 'graphs' in ONLY else ():
+            page = sign_in(browser, home, size, 'light')
+            graphs(page, address, size)
+            ok(f'{size}: no errors with the graphs', not page.errors, page.errors)
+            page.close()
+        if 'swipe' in ONLY:
+            page = sign_in(browser, home, 'phone', 'light')
+            page.emulate_media(reduced_motion='no-preference')
+            swipe(page)
+            page.close()
+        if 'tabs' in ONLY:
+            tabs(browser, address)
         context = browser.new_context(viewport={'width': 1452, 'height': 770}, color_scheme='light')
         page = context.new_page()  # here things may move
         page.goto(address)

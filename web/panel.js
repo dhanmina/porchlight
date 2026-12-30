@@ -14,6 +14,7 @@ import {
   toggle,
   wordFor,
 } from './rows.js';
+import { PERCENTS, degrees, overNow } from './limits.js';
 import { shareSwitch } from './share.js';
 import { tell } from './toast.js';
 import { hide } from './settings.js';
@@ -71,13 +72,14 @@ export function settingsPanel(app, id, panel, cleared) {
           key === 'heat' ? Math.round(toHeat(value)) : value,
           unit,
           (v, f) => change(key === 'heat' ? Math.round(fromHeat(v)) : v, f),
-          key === 'heat' ? 300 : 100,
+          key === 'heat' ? degrees() : PERCENTS,
         );
     return choice({
       name,
       help,
       field,
       normal: value !== normal[key] && show(normal[key]),
+      over: !options && overNow(app.state, key, [{ t, v: t[key], limit: value }]),
     });
   };
   const above = (thing) => {

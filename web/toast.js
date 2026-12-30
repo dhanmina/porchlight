@@ -35,14 +35,14 @@ function remove(card) {
 }
 
 // quick is for a press. A card that goes by itself comes back when the mouse is on it.
-function drop(card, quick = false) {
+function drop(card, quick = false, to = `translateY(${FAR()}px)`) {
   clearTimeout(card.timer);
   cards = cards.filter((x) => x !== card);
   if (!card.el.isConnected) return;
   if (calm()) return remove(card);
   card.el.inert = quick;
-  const end = { opacity: 0, transform: `translateY(${FAR()}px)` };
-  card.leaves = card.el.animate([{ opacity: 1, transform: 'none' }, end], {
+  const end = { opacity: 0, transform: to };
+  card.leaves = card.el.animate([{ opacity: 1, transform: card.el.style.transform || 'none' }, end], {
     duration: quick ? 150 : 300,
     easing: 'ease-in',
     fill: 'forwards',
@@ -76,6 +76,61 @@ function hold(yes) {
 }
 place.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && hold(true));
 place.addEventListener('pointerleave', () => hold(false));
+
+// A finger pushes a card away, up or sideways. A short move is still a tap.
+const MOVES = 8;
+const AWAY = 48;
+function swipe(card) {
+  const { el } = card;
+  let from = null; // where the finger came down
+  let side = ''; // it goes only one way, x or y
+  let far = 0;
+  const back = () => {
+    from = null;
+    if (!side) return;
+    side = '';
+    const was = el.style.transform;
+    el.style.transform = '';
+    if (!calm()) el.animate([{ transform: was }, { transform: 'none' }], { duration: 150, easing: 'ease-out' });
+    wait(card);
+  };
+  el.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' || !e.isPrimary) return;
+    from = { x: e.clientX, y: e.clientY };
+    side = '';
+    far = 0;
+  });
+  el.addEventListener('pointermove', (e) => {
+    if (!from || !e.isPrimary) return;
+    const x = e.clientX - from.x;
+    const y = Math.min(0, e.clientY - from.y);
+    if (!side) {
+      if (Math.max(Math.abs(x), -y) < MOVES) return;
+      side = Math.abs(x) > -y ? 'x' : 'y';
+      el.setPointerCapture(e.pointerId);
+      clearTimeout(card.timer);
+    }
+    far = side === 'x' ? x : y;
+    el.style.transform = `translate${side.toUpperCase()}(${far}px)`;
+  });
+  el.addEventListener('pointerup', () => {
+    if (!side || Math.abs(far) < AWAY) return back();
+    from = null;
+    drop(card, true, `translate${side.toUpperCase()}(${Math.sign(far) * (side === 'x' ? innerWidth : 160)}px)`);
+  });
+  el.addEventListener('pointercancel', back);
+  // The finger let go on "Undo", but it was no press.
+  el.addEventListener(
+    'click',
+    (e) => {
+      if (!far) return;
+      far = 0;
+      e.stopPropagation();
+      e.preventDefault();
+    },
+    true,
+  );
+}
 
 // A bad one is never pushed out by a good one.
 function makeSpace() {
@@ -130,6 +185,7 @@ function add(what) {
     undo && h('button', { class: 'link', type: 'button', onclick: () => press(back) }, 'Undo'),
     action && h('button', { class: 'link', type: 'button', onclick: () => press(action[1]) }, action[0]),
   );
+  swipe(card);
   if (old) {
     clearTimeout(old.timer);
     old.el.replaceWith(card.el);

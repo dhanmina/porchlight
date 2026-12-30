@@ -74,6 +74,9 @@ def main(binary, tags):
             ids = {t['name']: t['id'] for t in a.call('GET', '/api/state')[1]['things']}
             a.call('PATCH', '/api/things/' + ids['Wiki'], {'fix': 'Restart it.'})
             a.call('PATCH', '/api/settings', {'alerts': {'disk': 77}})
+            # Before v1.21 such a limit was fine, and the new version has to start with it.
+            a.call('PATCH', '/api/settings', {'alerts': {'memory': 1}})
+            a.call('PATCH', '/api/things/' + ids['nas'], {'own': {'heat': 1}})
             time.sleep(1.5)
             before, cookie = seen(a.call('GET', '/api/state')[1]), a.cookie
             a.stop()
@@ -83,6 +86,8 @@ def main(binary, tags):
             status, state = b.call('GET', '/api/state')
             assert status == 200, (tag, 'the sign-in is lost', state)
             after = seen(state)
+            assert state['settings']['alerts']['memory'] >= 10, (tag, 'a limit of 1%')
+            assert all((t.get('own') or {}).get('heat') is None for t in state['things']), (tag, 'a limit of 1 degree')
             assert before == after, (tag, before, after)
             b.cookie = None
             assert b.call('POST', '/api/login', {'password': PASSWORD})[0] == 200, (tag, 'the password is lost')

@@ -109,11 +109,17 @@ func TestSharedPageHasNoSecrets(t *testing.T) {
 	if code != 200 || strings.Contains(live, "SECRET") || strings.Contains(live, onlyOwner) || !strings.Contains(live, "is down") || head.Get("Cache-Control") != "no-store" {
 		t.Error(code, live)
 	}
-	same := ""
+	_, _, head = get("/status/" + page.Link)
+	same, policy := "", head.Get("Content-Security-Policy")
 	for _, path := range []string{"/status/x", "/status/" + page.Link + "0", "/status/" + page.Link[1:], "/status/", "/status/home", "/status/" + strings.Repeat("a", 5000), "/status/..%2f" + page.Link, "/status/" + page.Link + "/x"} {
-		code, text, _ := get(path)
+		code, text, head := get(path)
 		if same == "" {
 			same = text
+		}
+		// It waits for the page with the same script, and the browser runs nothing else.
+		found := regexp.MustCompile(`(?s)<script>(.*?)</script>`).FindAllStringSubmatch(text, -1)
+		if len(found) != 1 || found[0][1] != script[0][1] || head.Get("Content-Security-Policy") != policy {
+			t.Errorf("%.40s has another script", path)
 		}
 		if code != 404 || text != same {
 			t.Errorf("%.40s gives %d %s", path, code, text)

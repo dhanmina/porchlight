@@ -1,6 +1,6 @@
 // The graphs on the page of one server or website.
-import { WHAT, big, h, heat, knowsGraphs, lighter, lookNow, s, say, span, usedOf } from './ui.js';
-import { draw, fromWhen, missing, secondsAt, timeAt } from './chart.js';
+import { WHAT, big, h, heat, lighter, lookNow, s, say, span, usedOf } from './ui.js';
+import { draw, follow, fromWhen, missing, secondsAt, timeAt } from './chart.js';
 import { paintOf } from './colors.js';
 
 // One graph with its name, the number now, and a line that follows your finger.
@@ -16,30 +16,26 @@ export function graphCard({ what, name = big(WHAT[what]), now, calm, values, t, 
     step: data.step,
     height,
     filled: true,
+    fit: what === 'cpu', // of memory and disk the question is how full
     downs: data.outages,
     gaps: data.gaps,
     label: `${name} for the last ${range}, now ${now}`,
   };
-  const point = (e) => {
+  follow(chart, (i) => {
+    if (i === null) {
+      note.replaceChildren(...calmly());
+      draw(chart, view);
+      return;
+    }
     // Other words may need less space. The page must not move because of that.
-    note.style.minHeight ||= note.offsetHeight + 'px';
-    const i = chart.at(e.clientX - chart.getBoundingClientRect().left);
+    note.style.minHeight ||= note.getBoundingClientRect().height + 'px';
     note.textContent =
       timeAt(i, values.length, data.end, data.step) +
       ': ' +
       (values[i] === null
         ? missing(secondsAt(i, values.length, data.end, data.step), t.added, data.outages, data.gaps, data.step)
         : say(what, values[i]));
-    chart.classList.add('pointing');
     draw(chart, { ...view, at: i });
-  };
-  chart.addEventListener('pointermove', point);
-  chart.addEventListener('pointerdown', point);
-  chart.addEventListener('pointerleave', () => {
-    knowsGraphs();
-    chart.classList.remove('pointing');
-    note.replaceChildren(...calmly());
-    draw(chart, view);
   });
   requestAnimationFrame(() => draw(chart, view));
   return h(
@@ -92,16 +88,8 @@ export function heatCard(lines, t, data, range, height, pin, rest) {
       label: `Temperature for the last ${range}. ${lines.map((l) => `${l.name} ${heat(l.now)}`).join(', ')}`,
     });
   };
-  const point = (e) => {
-    at = chart.at(e.clientX - chart.getBoundingClientRect().left);
-    chart.classList.add('pointing');
-    paint();
-  };
-  chart.addEventListener('pointermove', point);
-  chart.addEventListener('pointerdown', point);
-  chart.addEventListener('pointerleave', () => {
-    at = null;
-    chart.classList.remove('pointing');
+  follow(chart, (i) => {
+    at = i;
     paint();
   });
   const { props } = lighter((id) => {

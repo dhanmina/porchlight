@@ -323,3 +323,21 @@ func TestSpellingIsNotToBlame(t *testing.T) {
 		t.Fatal(why)
 	}
 }
+
+// v1.19 did not save why it was off. Nobody can know who was off then, so nothing says "Off".
+func TestGapFromBefore(t *testing.T) {
+	h := newAway(t)
+	now := h.now.Unix()
+	old := []store.Gap{{Start: now - 9000, End: now - 600}, {Start: now - 500, End: now - 200}}
+	for _, id := range []string{"jelly", "site", "pve"} {
+		if got := h.app.gapsOf(h.thing(id), old); len(got) != 2 || got[0].Word != "Not checked" || got[1].Word != "" {
+			t.Errorf("%s: %+v", id, got)
+		}
+	}
+	if awayBox(old, h.now) != nil || len(nights(old)) != 0 {
+		t.Error("it talks about an old one")
+	}
+	if offs, _, unseen, _ := h.app.awayOf(h.thing("jelly"), old, 0); offs != 0 || unseen != 0 {
+		t.Error("it counts an old one", offs, unseen)
+	}
+}

@@ -38,7 +38,7 @@ Then do these three things:
 
 ## Show others if things work
 
-In Settings, "A page to share" makes a page for family, friends or users. They see names and whether they work, and nothing else. It has its own link and needs no password.
+In Settings, "Porch window" makes a page for family, friends or users. They see names and whether they work, and nothing else. It has its own link and needs no password.
 
 You can keep Porchlight itself at home, and let only this page out. Everything it needs is under `/status/`. With Caddy:
 

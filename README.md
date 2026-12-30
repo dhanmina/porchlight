@@ -20,7 +20,7 @@ docker run --rm --pull always -v /var/run/docker.sock:/var/run/docker.sock ghcr.
 
 **3.** Wait a few seconds. Porchlight finds your server, its containers and the apps on it by itself.
 
-Then open Settings, "Where they go", and choose where it should tell you: Telegram, Discord, ntfy or email.
+Then open Settings, "Send to", and choose where it should tell you: Telegram, Discord, ntfy or email.
 
 Is port 8060 in use already? Then it takes the next free one, and tells you.
 
@@ -64,7 +64,7 @@ Press **Add** and choose. The page shows you each step.
 | **A DNS server**      | Like Pi-hole or AdGuard Home                                        |
 | **A port**            | A database, SSH or a game server                                    |
 
-What if Porchlight itself stops? Another device that is always on can watch it. Settings, "Where they go" shows how, after you connected a way for messages.
+What if Porchlight itself stops? Another device that is always on can watch it. Settings, "Send to" shows how, after you connected a way for messages.
 
 ## Update
 

@@ -26,7 +26,7 @@ python3 tools/try/press.py ./porchlight             # presses random buttons
 python3 tools/try/refuse.py ./porchlight            # a press that did not work must say so
 python3 tools/try/signin.py ./porchlight            # the code from the phone, and spare codes
 python3 tools/try/undo.py ./porchlight              # each change has a card, and Undo works
-python3 tools/try/live.py ./porchlight              # what moves by itself: cards, the page to share, lists
+python3 tools/try/live.py ./porchlight              # what moves by itself: cards, the Porch window, lists
 python3 tools/try/attack.py ./porchlight            # what a stranger could do
 python3 tools/try/old.py ./porchlight               # data from every old version
 ```

@@ -26,6 +26,20 @@ function colorsOf(g) {
   return colors;
 }
 
+// The time that somebody looks at, and why a line has no number there. That is said once.
+export function momentOf(state, lines, data, at) {
+  const count = lines[0].values.length;
+  const empty = lines.filter((l) => l.values[at] === null);
+  const why = Map.groupBy(empty, (l) => {
+    const thing = state.things.find((t) => t.id === l.id.split(':')[0]);
+    const t = secondsAt(at, count, data.end, data.step);
+    return missing(t, thing?.added ?? 0, data.downs[l.id], data.gaps[l.id], data.step);
+  });
+  const time = timeAt(at, count, data.end, data.step);
+  if (why.size === 1 && empty.length === lines.length) return time + ': ' + [...why.keys()][0];
+  return time + [...why].map(([word, list]) => `. ${list.map((l) => l.name).join(', ')}: ${word}`).join('');
+}
+
 // The lines of a saved graph. Old ones may have 8, then only the highest show.
 export function linesFor(state, g, data, all = false) {
   const now = Object.fromEntries(linesOf(state, g.what).map((l) => [l.id, l.now]));
@@ -273,13 +287,14 @@ export function comparePage(app, id) {
       ),
     );
 
-  async function load() {
+  // With keep only new numbers came, so what somebody reads stays.
+  async function load(keep = false) {
     const mine = ++turn;
     try {
       const next = await historyOf(g.what, range, g.things);
       if (mine !== turn) return;
       data = next;
-      at = null;
+      at = keep ? reading.at(Object.values(data.lines)[0]?.length ?? 0, data.end, data.step) : null;
       wrong.textContent = '';
     } catch (e) {
       if (mine === turn) wrong.textContent = e.message;
@@ -303,19 +318,7 @@ export function comparePage(app, id) {
       if (at === null) return l.now == null ? (thing?.status === 'off' ? 'off' : '–') : say(g.what, l.now);
       return l.values[at] === null ? '–' : say(g.what, l.values[at]);
     };
-    // Why there is no number is said once, beside the time.
-    const whyNot = () => {
-      const empty = lines.filter((l) => l.values[at] === null);
-      const why = Map.groupBy(empty, (l) => {
-        const thing = state().things.find((t) => t.id === l.id.split(':')[0]);
-        const t = secondsAt(at, count, data.end, data.step);
-        return missing(t, thing?.added ?? 0, data.downs[l.id], data.gaps[l.id], data.step);
-      });
-      if (why.size === 1 && empty.length === lines.length) return ': ' + [...why.keys()][0];
-      return [...why].map(([word, list]) => `. ${list.map((l) => l.name).join(', ')}: ${word}`).join('');
-    };
-    when.textContent = at === null ? fromWhen(data, count, range) : timeAt(at, count, data.end, data.step) + whyNot();
-    chart.classList.toggle('pointing', at !== null);
+    when.textContent = at === null ? fromWhen(data, count, range) : momentOf(state(), lines, data, at);
     draw(chart, {
       lines: lines
         .map((l) => (l.id === only ? { ...l, width: l.width + 1, fill: l.fill === 'line' ? 'soft' : l.fill } : l))
@@ -707,7 +710,7 @@ export function comparePage(app, id) {
       app.finished('/graphs/' + mine.id);
   }
 
-  follow(chart, (next) => {
+  const reading = follow(chart, (next) => {
     at = next;
     paint();
   });
@@ -723,9 +726,9 @@ export function comparePage(app, id) {
     el: h('div', {}, backLink('/graphs', 'Graphs'), body),
     // A new check came, so the graph moves too.
     fresh: () => {
-      if (state().checked === checked || at !== null) return;
+      if (state().checked === checked) return;
       checked = state().checked;
-      load();
+      load(true);
     },
     leave: () => timer && store(),
   };

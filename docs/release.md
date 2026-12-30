@@ -6,14 +6,15 @@
 4. One commit, then a tag like `v1.18`.
 5. Push the branch and only this one tag, never all of them: `git push origin main v1.18`
 
-GitHub tests it on a normal computer and on ARM, starts the finished image on both, and only then gives it the name `latest`.
+GitHub tests it on a normal computer and on ARM, starts the finished image on both, and only then gives it the name `latest`. Then it copies the same image to Docker Hub, as `dhanmina/porchlight`. "Update now" never asks Docker Hub, so a version is out also when that copy fails. The copy needs two secrets in the repo, `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`, and without them there is none.
 
 ## Take back a bad version
 
 Porchlight offers a version only when its image is there. So a bad one goes away like this:
 
 1. On GitHub open the package `porchlight`, then its versions, and delete the bad one. From that moment nobody gets it any more.
-2. Delete its tag too: `git push origin :refs/tags/v1.18`. Then run the "Image" action of the version before it again, so that one gets the name `latest`.
+   On Docker Hub open `dhanmina/porchlight`, then Tags, and delete it there too.
+2. Delete its tag too: `git push origin :refs/tags/v1.18`. Then run the "Image" action of the version before it again, so that one gets the name `latest` in both places.
 3. Fix it, and give the fix a higher number. Who already has the bad one gets it with one press.
 
 ## Go back to v1.19 or older by hand

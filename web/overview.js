@@ -578,19 +578,22 @@ const chip = (t, s) => {
 function serverRow(s, t) {
   const a = s.settings.alerts;
   const show = s.settings.overview.heat;
-  const [cpuHeat, usual] = show ? [t.heat, t.shown.heat] : [null, null];
+  // Too hot always shows, also when the owner does not want to see temperatures here.
+  const cpuHeat = show || t.hot ? t.heat : null;
   // Another drive than the main one shows only when it needs you, so it says its name.
   const { name, full, hot } = t.shown;
   const note = name && `${hot ? 'Too hot' : full === 'yes' ? 'Too full' : 'Almost full'}: ${name}`;
-  const driveHeat = hot ? t.shown.heat : usual;
+  const driveHeat = show || hot ? t.shown.heat : null;
   const short = [
-    ['CPU', t.cpu, cpuHeat],
+    ['CPU', t.cpu, cpuHeat, t.hot],
     ['memory', t.memory],
-    [name ? 'disk ' + name : 'disk', t.shown.disk, driveHeat],
+    [name ? 'disk ' + name : 'disk', t.shown.disk, driveHeat, hot],
   ]
     .filter(([, v]) => v !== null)
-    .map(([n, v, hot]) => n + ' ' + percent(v) + (hot ? ' ' + heat(hot) : ''))
-    .join(', ');
+    .flatMap(([n, v, degrees, tooHot], i) => [
+      (i ? ', ' : '') + n + ' ' + percent(v),
+      degrees ? h('span', { class: tooHot && 'bad strong' }, ' ' + heat(degrees)) : '',
+    ]);
   return h(
     'a',
     { class: 'row', href: '/thing/' + t.id },
@@ -599,7 +602,7 @@ function serverRow(s, t) {
       {},
       h('span', { class: 'strong' }, t.name),
       t.about && h('div', { class: 'small soft about' }, t.about),
-      h('span', { class: 'short' }, short || (t.status === 'off' ? t.about : t.why || t.about)),
+      h('span', { class: 'short' }, short.length ? short : t.status === 'off' ? t.about : t.why || t.about),
     ),
     chip(t, s),
     meter(t.cpu, false, cpuHeat, t.hot),

@@ -22,6 +22,7 @@
   line-height: 1.35;
   box-shadow: 0 10px 30px rgb(0 0 0 / 0.25);
   pointer-events: auto;
+  touch-action: none; /* a finger pushes it away */
   animation: rise 0.18s ease-out;
 }
 .toast.again {
